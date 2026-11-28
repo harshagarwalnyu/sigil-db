@@ -4,7 +4,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { homeFor, useAuth } from "../auth";
 
 export function Login() {
-  const { user, login } = useAuth();
+  const { user, loading, login } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -45,7 +45,7 @@ export function Login() {
         />
       </label>
       {error && <p className="error">{error}</p>}
-      <button disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      <button disabled={busy || loading}>{busy ? "Signing in…" : "Sign in"}</button>
       <p className="muted">Verifiers don't need an account: use "Verify a proof" above.</p>
     </form>
   );

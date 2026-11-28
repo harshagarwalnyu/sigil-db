@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { api, type Role, type User } from "./api";
 
@@ -15,22 +15,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Bumped on every login/logout so a slower, older /auth/me answer can't
+  // overwrite a newer sign-in or sign-out.
+  const generation = useRef(0);
+
   // Returning users: the session cookie is still valid, so restore who they are.
   useEffect(() => {
+    let cancelled = false;
+    const startedAt = generation.current;
     api<{ user: User | null }>("/auth/me")
-      .then((d) => setUser(d.user))
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+      .then((d) => {
+        if (!cancelled && generation.current === startedAt) setUser(d.user);
+      })
+      .catch(() => {
+        if (!cancelled && generation.current === startedAt) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function login(username: string, password: string) {
     const d = await api<{ user: User }>("/auth/login", { method: "POST", body: { username, password } });
+    generation.current += 1;
     setUser(d.user);
+    setLoading(false);
     return d.user;
   }
 
   async function logout() {
     await api("/auth/logout", { method: "POST" });
+    generation.current += 1;
     setUser(null);
   }
 
