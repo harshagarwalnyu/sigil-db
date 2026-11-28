@@ -8,10 +8,16 @@ export function useApi<T>(path: string | null) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!path) return;
+    // Drop the previous result first so an old answer (e.g. a "Valid" proof)
+    // never shows next to a new request's error.
+    setData(null);
+    setError(null);
+    if (!path) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
-    setError(null);
     api<T>(path)
       .then((d) => !cancelled && setData(d))
       .catch((e: Error) => !cancelled && setError(e.message))

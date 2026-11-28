@@ -5,13 +5,13 @@
   "description": "Sigil web app: Express + React (TypeScript) on top of the sigil MySQL database",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": "22.x"
   },
   "scripts": {
     "dev:server": "tsx watch --env-file-if-exists=.env server/src/index.ts",
     "dev:client": "vite --config client/vite.config.ts",
     "build": "tsc -p server/tsconfig.json && vite build --config client/vite.config.ts",
-    "start": "node server/dist/index.js",
+    "start": "node --env-file-if-exists=.env server/dist/index.js",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
     "hash-password": "tsx server/src/scripts/hashPassword.ts"
   },
