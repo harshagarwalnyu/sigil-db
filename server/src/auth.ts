@@ -52,6 +52,8 @@ export function requireRole(...roles: Role[]) {
 
 export const authRouter = Router();
 
+// TODO (Pratyush, Part 4 app security): login attempts are not throttled yet.
+// Add per-IP and per-username rate limiting (HTTP 429) before the lookup below.
 authRouter.post(
   "/login",
   asyncHandler(async (req, res) => {
