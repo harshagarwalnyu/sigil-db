@@ -1,6 +1,41 @@
-# Sigil: Milestone 3 (DB setup and SQL)
+# Sigil
 
-Due **Mon Nov 9, 11:59pm**. Submit `REPORT.pdf` + `COMMANDS.sql` on Gradescope.
+## Milestone 4: web app (due Mon Nov 30, 11:59pm, no late submissions)
+
+TypeScript everywhere: **Express** API in `server/`, **React + Vite** in `client/`, MySQL database from `build.sql`.
+Live: https://sigil-primary-keys-ea279c830654.herokuapp.com/ (Heroku app `sigil-primary-keys`, JawsDB MySQL 8.4).
+
+| Person | Screens (from Milestone 2) | Files to work in |
+|---|---|---|
+| Harsh | Skeleton, hosting, verifier 13-15 | `server/src/routes/public.ts`, `client/src/pages/Verify.tsx`, `Registry.tsx` |
+| Khalid | Student 2-5 + database security (GRANTs) | `server/src/routes/student.ts`, `client/src/pages/StudentHome.tsx` |
+| Pratyush | Sign in 1, instructor 6-8 + app security | `server/src/auth.ts`, `server/src/routes/instructor.ts`, `client/src/pages/Login.tsx`, `InstructorHome.tsx` |
+| Mohammad | Registrar 9-12 + search/sort/CSV export | `server/src/routes/registrar.ts`, `client/src/pages/RegistrarHome.tsx` |
+
+### Run it locally
+1. Install Node.js 20+ and MySQL 8.4, then build the database: `mysql -u root -p < build.sql`.
+2. `npm install`
+3. Copy `.env.example` to `.env` and fill in your MySQL login.
+4. In two terminals: `npm run dev:server` (API on :3000) and `npm run dev:client` (open the URL it prints).
+5. Production build: `npm run build`, then `npm start` (serves the app on :3000).
+
+Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
+Demo share link for the verifier: `/verify/demo-token-1`.
+
+### How it fits together
+- Every API route checks the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is.
+- All SQL uses `?` placeholders (no string building), so input can't inject SQL.
+- Errors raised by our triggers/procedures (SQLSTATE 45000) come back to the UI as readable messages.
+- Passwords are bcrypt hashes in `APP_USER` (new `sql/01_create/6_app_user.sql`); make one with `npm run hash-password -- <password>`.
+- Heroku builds with `npm run build` and starts with the `Procfile`. Pushing to `main` redeploys once GitHub auto-deploy is turned on.
+
+### Heroku database notes
+JawsDB gives one fixed database, so to reload it skip the first three lines of `build.sql` (DROP/CREATE/USE DATABASE).
+The free JawsDB account can't run `CREATE USER`, so the Part 3 GRANT script has to be demonstrated on a local MySQL.
+
+---
+
+# Milestone 3 (DB setup and SQL)
 
 ## Who does what
 | Person | Tables (CREATE + 10+ rows) |
