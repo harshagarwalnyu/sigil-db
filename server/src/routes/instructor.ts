@@ -1,7 +1,7 @@
 // Instructor screens 6-8 (Pratyush). The instructor id comes from the session.
 import { Router } from "express";
 import { requireRole } from "../auth.js";
-import { query } from "../db.js";
+import { query, termOrder } from "../db.js";
 import { asyncHandler } from "../http.js";
 
 export const instructorRouter = Router();
@@ -18,7 +18,7 @@ instructorRouter.get(
               (SELECT COUNT(DISTINCT g.student_id) FROM GRADE g WHERE g.course_id = c.course_id) AS graded
        FROM COURSE c
        WHERE c.instructor_id = ?
-       ORDER BY c.term DESC, c.course_code`,
+       ORDER BY ${termOrder("c.term", "DESC")}, c.course_code`,
       [instructorId],
     );
     res.json({ courses: rows });

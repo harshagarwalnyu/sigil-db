@@ -16,6 +16,9 @@ interface Course {
   graded: number;
 }
 
+// Deadlines come as UTC "YYYY-MM-DD HH:MM:SS".
+const isPast = (utc: string) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") ? "" : "Z")).getTime() < Date.now();
+
 export function InstructorHome() {
   const { data, apiError, loading, reload } = useApi<{ courses: Course[] }>("/instructor/courses");
   return (
@@ -30,7 +33,7 @@ export function InstructorHome() {
         empty={{ title: "No courses assigned to you yet" }}
       >
         {(d) => (
-          <DataTable caption="Courses you teach" columns={["Term", "Course", "Section", "Graded", "Deadline"]}>
+          <DataTable caption="Courses you teach, newest term first" columns={["Term", "Course", "Section", "Graded", "Deadline"]}>
             {d.courses.map((c) => (
               <tr key={c.course_id}>
                 <td>{c.term}</td>
@@ -41,7 +44,14 @@ export function InstructorHome() {
                 <td>
                   {c.graded} / {c.enrolled}
                 </td>
-                <td>{formatUtc(c.submission_deadline)}</td>
+                <td>
+                  {formatUtc(c.submission_deadline)}{" "}
+                  {c.submission_deadline && (
+                    <span className={`status ${isPast(c.submission_deadline) ? "status-open" : "status-waiting"}`}>
+                      {isPast(c.submission_deadline) ? "Closed" : "Open"}
+                    </span>
+                  )}
+                </td>
               </tr>
             ))}
           </DataTable>

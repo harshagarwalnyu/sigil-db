@@ -14,6 +14,12 @@ export const pool = mysql.createPool({
 
 // Every query goes through placeholders (?), never string concatenation,
 // so user input can't change the SQL (prevents SQL injection).
+// Terms are stored as "<Season> <Year>"; sorting the string puts Fall 2026 before Spring 2026.
+// This orders by year, then season within the year. Use with ASC or DESC.
+export function termOrder(column: string, dir: "ASC" | "DESC" = "ASC"): string {
+  return `CAST(SUBSTRING_INDEX(${column}, ' ', -1) AS UNSIGNED) ${dir}, FIELD(SUBSTRING_INDEX(${column}, ' ', 1), 'Winter', 'Spring', 'Summer', 'Fall') ${dir}`;
+}
+
 export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
   const [rows] = await pool.query(sql, params);
   return rows as T[];

@@ -15,6 +15,7 @@ export interface SessionUser {
   studentId: number | null;
   instructorId: number | null;
   universityId: number | null;
+  displayName: string | null; // student or instructor name; null for registrar accounts
 }
 
 declare module "express-session" {
@@ -31,6 +32,7 @@ interface AppUserRow {
   student_id: number | null;
   instructor_id: number | null;
   university_id: number | null;
+  display_name: string | null;
 }
 
 // Compared against when the username doesn't exist, so a wrong username and a
@@ -87,9 +89,13 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       if (Buffer.byteLength(password, "utf8") > 72) throw new HttpError(401, "Wrong username or password");
 
       const [row] = await query<AppUserRow & { lock_seconds: number | null }>(
-        `SELECT user_id, username, password_hash, role, student_id, instructor_id, university_id,
-                IF(locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), locked_until) + 1, NULL) AS lock_seconds
-         FROM APP_USER WHERE username = ?`,
+        `SELECT a.user_id, a.username, a.password_hash, a.role, a.student_id, a.instructor_id, a.university_id,
+                COALESCE(CONCAT(s.first_name, ' ', s.last_name), NULLIF(CONCAT_WS(' ', i.first_name, i.last_name), '')) AS display_name,
+                IF(a.locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), a.locked_until) + 1, NULL) AS lock_seconds
+         FROM APP_USER a
+         LEFT JOIN STUDENT s ON s.student_id = a.student_id
+         LEFT JOIN INSTRUCTOR i ON i.instructor_id = a.instructor_id
+         WHERE a.username = ?`,
         [username],
       );
       // Account lockout is checked before bcrypt, so a locked account costs no hashing.
@@ -126,6 +132,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       studentId: row.student_id,
       instructorId: row.instructor_id,
       universityId: row.university_id,
+      displayName: row.display_name,
     };
 
       // Record the login first: if this fails, the request fails before any

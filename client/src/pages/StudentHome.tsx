@@ -1,4 +1,5 @@
 // Student area (Khalid): screen 2 transcript. TODO: screens 3-5.
+import { useAuth } from "../auth";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
@@ -16,11 +17,26 @@ interface Row {
   corrected: number;
 }
 
+// What each status means, in the student's terms (shown under the table).
+const statusHelp: [string, string][] = [
+  ["Sealed", "published by the registrar and locked into the term's signed checkpoint. You can share it in a proof."],
+  ["Awaiting publication", "your instructor has recorded it; the registrar hasn't sealed the term yet."],
+  ["In progress", "no grade recorded yet."],
+];
+
+const statusClass: Record<string, string> = {
+  Sealed: "status-sealed",
+  "Awaiting publication": "status-waiting",
+  "In progress": "status-open",
+};
+
 export function StudentHome() {
+  const { user } = useAuth();
   const { data, apiError, loading, reload } = useApi<{ transcript: Row[] }>("/student/transcript");
+  const firstName = user?.displayName?.split(" ")[0];
   return (
     <section>
-      <PageHeader title="My transcript" />
+      <PageHeader title="My transcript" subtitle={firstName ? `Hi ${firstName}. Your courses, oldest term first.` : undefined} />
       <PageState
         loading={loading}
         error={apiError}
@@ -29,24 +45,53 @@ export function StudentHome() {
         isEmpty={(d) => d.transcript.length === 0}
         empty={{ title: "No courses on your transcript yet" }}
       >
-        {(d) => (
-          <DataTable caption="Your courses and grades" columns={["Term", "Course", "Credits", "Grade", "Status"]}>
-            {d.transcript.map((r) => (
-              <tr key={r.course_id}>
-                <td>{r.term}</td>
-                <td>
-                  {r.course_code}: {r.title}
-                </td>
-                <td>{r.credit_hours}</td>
-                <td>
-                  {r.letter_grade ?? "-"}
-                  {r.corrected ? " (corrected)" : ""}
-                </td>
-                <td>{r.grade_status}</td>
-              </tr>
-            ))}
-          </DataTable>
-        )}
+        {(d) => {
+          const sealed = d.transcript.filter((r) => r.grade_status === "Sealed");
+          const credits = sealed.reduce((sum, r) => sum + Number(r.credit_hours), 0);
+          return (
+            <>
+              <ul className="stats" aria-label="Summary">
+                <li>
+                  <strong>{d.transcript.length}</strong> courses
+                </li>
+                <li>
+                  <strong>{sealed.length}</strong> sealed grades
+                </li>
+                <li>
+                  <strong>{credits}</strong> sealed credits
+                </li>
+              </ul>
+              <DataTable caption="Your courses and grades" columns={["Term", "Course", "Credits", "Grade", "Status"]}>
+                {d.transcript.map((r) => (
+                  <tr key={r.course_id}>
+                    <td>{r.term}</td>
+                    <td>
+                      {r.course_code}: {r.title}
+                    </td>
+                    <td>{r.credit_hours}</td>
+                    <td>
+                      {r.letter_grade ?? "-"}
+                      {r.corrected ? " (corrected)" : ""}
+                    </td>
+                    <td>
+                      <span className={`status ${statusClass[r.grade_status] ?? ""}`}>{r.grade_status}</span>
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
+              <dl className="legend">
+                {statusHelp.map(([term, meaning]) => (
+                  <div key={term}>
+                    <dt>
+                      <span className={`status ${statusClass[term]}`}>{term}</span>
+                    </dt>
+                    <dd>{meaning}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          );
+        }}
       </PageState>
       <Notifications />
       <ProofViews />
