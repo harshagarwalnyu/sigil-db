@@ -287,12 +287,16 @@ export function Verify() {
       return {
         kind: "ok",
         headline: "Verified",
-        text: `These ${plural(n, "grade")}${who} match what ${issuer} published and signed, and haven't been changed since.`,
+        text: n === 1
+          ? `This grade${who} matches what ${issuer} published and signed, and hasn't been changed since.`
+          : `These ${n} grades${who} match what ${issuer} published and signed, and haven't been changed since.`,
       };
     return {
       kind: "ok",
       headline: "Matches the published record",
-      text: `These ${plural(n, "grade")}${who} match what was published in Sigil's registry and haven't been changed since.`,
+      text: n === 1
+        ? `This grade${who} matches what was published in Sigil's registry and hasn't been changed since.`
+        : `These ${n} grades${who} match what was published in Sigil's registry and haven't been changed since.`,
       note: sigsValid
         ? "Demo site: signatures use a public demo key, so they can't prove which university signed."
         : "Some university signatures couldn't be checked (demo placeholders, or this browser doesn't support Ed25519).",

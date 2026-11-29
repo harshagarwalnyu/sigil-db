@@ -269,7 +269,7 @@ describe("review fixes", () => {
 describe("usability data", () => {
   const termKey = (t: string) => {
     const [season, year] = t.split(" ");
-    return Number(year) * 10 + ["Winter", "Spring", "Summer", "Fall"].indexOf(season);
+    return Number(year) * 10 + ({ Winter: 1, Spring: 2, Summer: 3, Fall: 4, Autumn: 4 } as Record<string, number>)[season!]!;
   };
 
   it("names the student on a valid proof", async () => {
