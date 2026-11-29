@@ -61,7 +61,7 @@ app.use("/api", (_req, _res, next) => next(new HttpError(404, "Not found")));
 const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../client/dist");
 app.use(express.static(clientDist));
 app.get("/{*splat}", (_req, res) => {
-  res.sendFile(path.join(clientDist, "index.html"));
+  res.sendFile("index.html", { root: clientDist });
 });
 
 app.use(errorHandler);
