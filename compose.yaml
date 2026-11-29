@@ -1,0 +1,35 @@
+# One-command local run:  docker compose up --build   then open http://localhost:3000
+# Starts MySQL 8.4 and the app; the app loads the schema and demo data on first start.
+# Local development only: the database has no password and is not published to your machine.
+services:
+  db:
+    image: mysql:8.4
+    command: --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: sigil
+    healthcheck:
+      # TCP ping only succeeds once MySQL's first-start initialisation has finished.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=tcp", "-uroot"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    volumes:
+      - db-data:/var/lib/mysql
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_USER: root
+      DB_NAME: sigil
+      # Plain http on localhost, so cookies must not be marked Secure.
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+
+volumes:
+  db-data:

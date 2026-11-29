@@ -1,0 +1,25 @@
+{
+  "name": "Sigil",
+  "description": "Merkle-tree grade ledger: students share grade proofs that anyone can verify.",
+  "repository": "https://github.com/harshagarwalnyu/sigil-db",
+  "keywords": ["node", "express", "react", "mysql"],
+  "stack": "heroku-24",
+  "buildpacks": [{ "url": "heroku/nodejs" }],
+  "addons": [{ "plan": "jawsdb:kitefin" }],
+  "env": {
+    "SESSION_SECRET": {
+      "description": "Signs login cookies. Generated for you.",
+      "generator": "secret"
+    },
+    "NODE_ENV": {
+      "description": "Run in production mode (HTTPS-only cookies).",
+      "value": "production"
+    }
+  },
+  "scripts": {
+    "postdeploy": "npm run db:setup -- --if-empty"
+  },
+  "formation": {
+    "web": { "quantity": 1, "size": "basic" }
+  }
+}

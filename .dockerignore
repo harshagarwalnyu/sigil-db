@@ -1,0 +1,12 @@
+node_modules
+.git
+.github
+.env
+client/dist
+server/dist
+*.pdf
+*.docx
+screens
+report-evidence
+ui_src
+docs

@@ -15,3 +15,27 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+
+  # Proves the one-command setup works: builds the image, starts MySQL + app,
+  # lets db-setup load the schema, then signs in and checks a proof.
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 60); do curl -fs localhost:3000/api/health && break; sleep 2; done
+          # Seeded demo account; its password follows the documented <username>-demo pattern.
+          body=$(jq -nc --arg u student1 '{username: $u, password: ($u + "-demo")}')
+          code=$(curl -s -o /dev/null -w '%{http_code}' -c jar -H 'Content-Type: application/json' \
+            -d "$body" localhost:3000/api/auth/login)
+          test "$code" = 200
+          curl -fs -b jar localhost:3000/api/auth/me | grep -q '"role":"student"'
+          curl -fs localhost:3000/api/public/proofs/demo-token-1 | grep -q '"status":"Valid"'
+          echo "PASS"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
