@@ -23,7 +23,7 @@ create TABLE DISCLOSURE_PROOF (
     proof_id        INT         NOT NULL,
     student_id      INT         NOT NULL,
     verifier_id     INT         NOT NULL,
-    status       VARCHAR(10)  NOT NULL CHECK (status IN ('active', 'revoked')),
+    status       VARCHAR(10)  NOT NULL CHECK (status IN ('active', 'revoked', 'expired')),
     created_at      DATETIME    NOT NULL,
     expires_at      DATETIME    NOT NULL,
     share_token     CHAR(64) UNIQUE,

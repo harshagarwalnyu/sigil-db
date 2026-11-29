@@ -1,7 +1,10 @@
 import bcrypt from "bcryptjs";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { query } from "./db.js";
-import { asyncHandler, HttpError } from "./http.js";
+import { rateLimit } from "express-rate-limit";
+import { z } from "zod";
+import { config } from "./config.js";
+import { audit, query } from "./db.js";
+import { asyncHandler, HttpError, parse } from "./http.js";
 
 export type Role = "student" | "instructor" | "registrar";
 
@@ -50,27 +53,71 @@ export function requireRole(...roles: Role[]) {
   };
 }
 
-export const authRouter = Router();
+const LoginBody = z.object({
+  username: z.string().trim().min(1, "Username is required").max(50, "Username is too long"),
+  password: z.string().min(1, "Password is required").max(200, "Password is too long"),
+});
 
-// TODO (Pratyush, Part 4 app security): login attempts are not throttled yet.
-// Add per-IP and per-username rate limiting (HTTP 429) before the lookup below.
-authRouter.post(
-  "/login",
-  asyncHandler(async (req, res) => {
-    const { username, password } = req.body ?? {};
-    if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
-      throw new HttpError(400, "Username and password are required");
-    }
-    // bcrypt only uses the first 72 bytes, so longer passwords are rejected outright.
-    if (Buffer.byteLength(password, "utf8") > 72) throw new HttpError(401, "Wrong username or password");
+// Builds the auth routes. loginLimit = sign-in attempts per IP per 15 minutes
+// (tests pass a small number to check the 429 path).
+export function createAuthRouter(loginLimit = config.loginRateLimit) {
+  const authRouter = Router();
+  const windowMs = 15 * 60 * 1000;
 
-    const [row] = await query<AppUserRow>(
-      `SELECT user_id, username, password_hash, role, student_id, instructor_id, university_id
-       FROM APP_USER WHERE username = ?`,
-      [username.trim()],
-    );
-    const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
-    if (!row || !ok) throw new HttpError(401, "Wrong username or password");
+  // Per-IP throttle, applied before any database lookup or bcrypt work.
+  const loginThrottle = rateLimit({
+    windowMs,
+    limit: loginLimit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(
+        new HttpError(429, "Too many sign-in attempts from this network. Try again in 15 minutes.", {
+          retryAfterSeconds: windowMs / 1000,
+        }),
+      ),
+  });
+
+  authRouter.post(
+    "/login",
+    loginThrottle,
+    asyncHandler(async (req, res) => {
+      const { username, password } = parse(LoginBody, req.body ?? {});
+      // bcrypt only uses the first 72 bytes, so longer passwords are rejected outright.
+      if (Buffer.byteLength(password, "utf8") > 72) throw new HttpError(401, "Wrong username or password");
+
+      const [row] = await query<AppUserRow & { lock_seconds: number | null }>(
+        `SELECT user_id, username, password_hash, role, student_id, instructor_id, university_id,
+                IF(locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), locked_until) + 1, NULL) AS lock_seconds
+         FROM APP_USER WHERE username = ?`,
+        [username],
+      );
+      // Account lockout is checked before bcrypt, so a locked account costs no hashing.
+      if (row?.lock_seconds) {
+        await audit(null, "login_blocked", "APP_USER", row.user_id);
+        throw lockedError(row.lock_seconds);
+      }
+      const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
+      if (!row || !ok) {
+        if (row) {
+          // Count the miss; on the Nth miss in a row, lock the account and reset the count.
+          // (MySQL applies SET left to right, so locked_until reads the old count.)
+          await query(
+            `UPDATE APP_USER
+             SET locked_until = IF(failed_logins + 1 >= ?, NOW() + INTERVAL ? MINUTE, locked_until),
+                 failed_logins = IF(failed_logins + 1 >= ?, 0, failed_logins + 1)
+             WHERE user_id = ?`,
+            [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id],
+          );
+          const [now] = await query<{ locked: number }>(
+            "SELECT locked_until > NOW() AS locked FROM APP_USER WHERE user_id = ?",
+            [row.user_id],
+          );
+          await audit(null, now?.locked ? "login_locked" : "login_failed", "APP_USER", row.user_id);
+          if (now?.locked) throw lockedError(config.lockoutMinutes * 60);
+        }
+        throw new HttpError(401, "Wrong username or password");
+      }
 
     const user: SessionUser = {
       userId: row.user_id,
@@ -81,27 +128,43 @@ authRouter.post(
       universityId: row.university_id,
     };
 
-    // Record the login first: if this fails, the request fails before any
-    // signed-in session exists, so a failed login never leaves a valid cookie.
-    await query("UPDATE APP_USER SET last_login_at = NOW() WHERE user_id = ?", [user.userId]);
-    // New session id on login (prevents session fixation).
-    await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
-    req.session.user = user;
-    // Make sure the session is really stored before telling the browser it's signed in.
-    await new Promise<void>((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
-    res.json({ user });
-  }),
-);
+      // Record the login first: if this fails, the request fails before any
+      // signed-in session exists, so a failed login never leaves a valid cookie.
+      await query(
+        "UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL WHERE user_id = ?",
+        [user.userId],
+      );
+      await audit(user.userId, "login_succeeded", "APP_USER", user.userId);
+      // New session id on login (prevents session fixation).
+      await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
+      req.session.user = user;
+      // Make sure the session is really stored before telling the browser it's signed in.
+      await new Promise<void>((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
+      res.json({ user });
+    }),
+  );
 
-// TODO (Pratyush, Part 4): add CSRF protection (e.g. require a same-origin header) to POST routes, including logout.
-authRouter.post("/logout", (req, res, next) => {
-  req.session.destroy((err) => {
-    if (err) return next(err);
-    res.clearCookie("sigil.sid");
-    res.json({ ok: true });
+  // Cross-site POSTs (CSRF) are refused for all API writes by sameOriginWrites in app.ts.
+  authRouter.post("/logout", (req, res, next) => {
+    req.session.destroy((err) => {
+      if (err) return next(err);
+      res.clearCookie("sigil.sid");
+      res.json({ ok: true });
+    });
   });
-});
 
-authRouter.get("/me", (req, res) => {
-  res.json({ user: req.session.user ?? null });
-});
+  authRouter.get("/me", (req, res) => {
+    res.json({ user: req.session.user ?? null });
+  });
+
+  return authRouter;
+}
+
+function lockedError(seconds: number): HttpError {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  return new HttpError(
+    423,
+    `This account is locked after too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    { retryAfterSeconds: seconds },
+  );
+}

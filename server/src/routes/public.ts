@@ -1,8 +1,10 @@
 // Verifier + public registry (screens 13-15). No login: anyone with a share link can check it.
 import { createHash } from "node:crypto";
 import { Router } from "express";
+import { z } from "zod";
+import { config } from "../config.js";
 import { query } from "../db.js";
-import { asyncHandler, HttpError } from "../http.js";
+import { asyncHandler, HttpError, parse } from "../http.js";
 import { buildTree, merklePath } from "../merkle.js";
 
 interface GradeRow {
@@ -18,8 +20,11 @@ interface GradeRow {
   credit_hours: number;
   term: string;
   checkpoint_id: number;
+  university_id: number;
+  checkpoint_term: string;
   version_no: number;
   root_hash: string;
+  leaf_count: number;
   signature: string;
   published_at: string;
   university_name: string;
@@ -28,39 +33,109 @@ interface GradeRow {
 
 export const publicRouter = Router();
 
-// Screen 15: public checkpoint registry. Contains no student or grade data.
+// --- Screen 15: public checkpoint registry. Contains no student or grade data. ---
+
+const CheckpointQuery = z.object({
+  university_id: z
+    .string()
+    .regex(/^[1-9]\d{0,9}$/, "must be a positive whole number")
+    .refine((v) => Number(v) <= 2147483647, "must be a positive whole number") // MySQL INT max
+    .optional(),
+  term: z.string().trim().max(50, "is too long").optional(),
+  // Comma list of checkpoint ids: the verifier asks only for the roots it needs.
+  ids: z
+    .string()
+    .regex(/^[1-9]\d{0,9}(,[1-9]\d{0,9}){0,49}$/, "must be up to 50 comma-separated checkpoint ids")
+    .optional(),
+});
+
+// Published checkpoints never change (enforced by triggers), so answers can be cached
+// briefly here and in the browser. A new checkpoint shows up within CACHE_MS.
+const CACHE_MS = 30_000;
+const registryCache = new Map<string, { at: number; body: unknown }>();
+export function clearRegistryCache(): void {
+  registryCache.clear();
+}
+
 publicRouter.get(
   "/checkpoints",
   asyncHandler(async (req, res) => {
-    const rawId = req.query.university_id;
-    if (
-      rawId !== undefined &&
-      (typeof rawId !== "string" || !/^[1-9]\d{0,9}$/.test(rawId) || Number(rawId) > 2147483647) // MySQL INT max
-    ) {
-      throw new HttpError(400, "university_id must be a positive whole number");
+    const q = parse(CheckpointQuery, req.query);
+    const universityId = q.university_id ? Number(q.university_id) : null;
+    const term = q.term || null;
+    const ids = q.ids ? [...new Set(q.ids.split(",").map(Number))] : null;
+    const key = JSON.stringify([universityId, term, ids]);
+
+    res.set("Cache-Control", `public, max-age=${CACHE_MS / 1000}`);
+    const hit = registryCache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_MS) {
+      res.json(hit.body);
+      return;
     }
-    const universityId = rawId ? Number(rawId) : null;
-    const term = typeof req.query.term === "string" && req.query.term ? req.query.term : null;
     const rows = await query(
       `SELECT u.university_id, u.name AS university_name, mc.checkpoint_id, mc.term, mc.version_no,
               mc.root_hash, mc.leaf_count, mc.published_at
        FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u ON u.university_id = mc.university_id
        WHERE (? IS NULL OR mc.university_id = ?) AND (? IS NULL OR mc.term = ?)
+         AND (? IS NULL OR mc.checkpoint_id IN (?))
        ORDER BY u.name, mc.term, mc.version_no DESC`,
-      [universityId, universityId, term, term],
+      [universityId, universityId, term, term, ids ? 1 : null, ids ?? [0]],
     );
-    res.json({ checkpoints: rows });
+    const body = { checkpoints: rows };
+    if (registryCache.size > 200) registryCache.clear();
+    registryCache.set(key, { at: Date.now(), body });
+    res.json(body);
   }),
 );
 
-// Screens 13-14: look up a proof by its share token. The database only stores the
-// SHA-256 of the token, so a leaked database can't be turned back into share links.
-// is_proof_valid() (our stored function) decides whether grades may be shown.
+// --- Landing page: which demo accounts exist (password is "<username>-demo"). ---
+publicRouter.get(
+  "/demo",
+  asyncHandler(async (_req, res) => {
+    if (!config.demoMode) {
+      res.json({ enabled: false, accounts: [] });
+      return;
+    }
+    const accounts = await query<{ role: string; username: string }>(
+      `SELECT role, username FROM APP_USER
+       WHERE username IN ('student1', 'instructor1', 'registrar1')
+       ORDER BY FIELD(role, 'student', 'instructor', 'registrar')`,
+    );
+    res.json({ enabled: accounts.length > 0, accounts });
+  }),
+);
+
+// --- Screens 13-14: look up a proof by its share token. ---
+
+// Sealed checkpoints are immutable, so their trees are built once and kept.
+const treeCache = new Map<number, ReturnType<typeof buildTree>>();
+async function treeFor(checkpointId: number, leafCount: number) {
+  const cached = treeCache.get(checkpointId);
+  if (cached) return cached;
+  const leaves = await query<{ leaf_hash: string }>(
+    "SELECT leaf_hash FROM GRADE WHERE checkpoint_id = ? ORDER BY leaf_index",
+    [checkpointId],
+  );
+  const tree = buildTree(leaves.map((l) => l.leaf_hash));
+  // Only cache a complete checkpoint (all of its declared leaves are visible).
+  if (leaves.length === leafCount) {
+    if (treeCache.size >= 500) treeCache.delete(treeCache.keys().next().value!);
+    treeCache.set(checkpointId, tree);
+  }
+  return tree;
+}
+
+const TokenParams = z.object({ token: z.string().min(1).max(200, "Share token is too long") });
+
+// The database only stores the SHA-256 of the token, so a leaked database can't be
+// turned back into share links. is_proof_valid() (our stored function) decides
+// whether grades may be shown. Every lookup is recorded in PROOF_VIEW for the student.
 publicRouter.get(
   "/proofs/:token",
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     res.set("Cache-Control", "no-store"); // proof results must never be cached
-    const tokenHash = createHash("sha256").update(req.params.token).digest("hex");
+    const { token } = parse(TokenParams, req.params);
+    const tokenHash = createHash("sha256").update(token).digest("hex");
     const [proof] = await query<{
       proof_id: number;
       organization_name: string;
@@ -82,7 +157,7 @@ publicRouter.get(
     let status =
       proof.status === "revoked"
         ? "Revoked"
-        : proof.is_expired
+        : proof.is_expired || proof.status === "expired"
           ? "Expired"
           : proof.is_valid
             ? "Valid"
@@ -90,12 +165,13 @@ publicRouter.get(
 
     // Grades are only revealed when the proof is valid. Each grade comes with what a
     // verifier needs to check it without trusting us: the fields that were hashed,
-    // the salt, and the sibling hashes from its leaf up to the checkpoint's root.
+    // the salt, the sibling hashes up to the root, and the signed checkpoint fields.
     const rows = proof.is_valid
       ? await query<GradeRow>(
           `SELECT g.grade_id, g.student_id, g.course_id, g.letter_grade, g.salt, g.leaf_hash, g.leaf_index,
                   c.course_code, c.title, c.credit_hours, c.term,
-                  mc.checkpoint_id, mc.version_no, mc.root_hash, mc.signature, mc.published_at,
+                  mc.checkpoint_id, mc.university_id, mc.term AS checkpoint_term, mc.version_no,
+                  mc.root_hash, mc.leaf_count, mc.signature, mc.published_at,
                   u.name AS university_name, u.public_key
            FROM DISCLOSED_GRADE dg
            JOIN GRADE g ON g.grade_id = dg.grade_id
@@ -109,20 +185,13 @@ publicRouter.get(
         )
       : [];
 
-    // All leaves of each checkpoint, in tree order (superseded grades included: removing
-    // one would change the published root). Only sibling hashes leave the server.
-    const treeByCheckpoint = new Map<number, ReturnType<typeof buildTree>>();
-    for (const id of new Set(rows.map((r) => r.checkpoint_id))) {
-      const leaves = await query<{ leaf_hash: string }>(
-        "SELECT leaf_hash FROM GRADE WHERE checkpoint_id = ? ORDER BY leaf_index",
-        [id],
-      );
-      treeByCheckpoint.set(id, buildTree(leaves.map((l) => l.leaf_hash)));
+    // Only sibling hashes leave the server (superseded grades stay in the tree:
+    // removing one would change the published root).
+    const grades: (GradeRow & { merkle_path: unknown })[] = [];
+    for (const r of rows) {
+      const tree = await treeFor(r.checkpoint_id, r.leaf_count);
+      grades.push({ ...r, merkle_path: merklePath(tree, r.leaf_index) });
     }
-    const grades: (GradeRow & { merkle_path: unknown })[] = rows.map((r) => ({
-      ...r,
-      merkle_path: merklePath(treeByCheckpoint.get(r.checkpoint_id)!, r.leaf_index),
-    }));
 
     // A valid proof always reveals at least one grade. If the re-checked grade query
     // came back empty, the proof stopped being valid between the two queries.
@@ -136,6 +205,11 @@ publicRouter.get(
       }
     }
 
+    // Recording the view must not block or break the verifier's answer.
+    query("INSERT INTO PROOF_VIEW (proof_id, outcome) VALUES (?, ?)", [proof.proof_id, status]).catch((err: Error) =>
+      console.error(JSON.stringify({ level: "error", requestId: res.locals.requestId, msg: "proof view", message: err.message })),
+    );
+
     res.json({
       proof: {
         organization: proof.organization_name,
@@ -145,5 +219,5 @@ publicRouter.get(
       },
       grades,
     });
-  },
+  }),
 );

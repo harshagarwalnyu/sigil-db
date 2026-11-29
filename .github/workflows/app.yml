@@ -16,6 +16,32 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  # API + database tests (Vitest + Supertest) against a fresh MySQL 8.4 loaded by db:setup.
+  api-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DB_HOST: 127.0.0.1
+      DB_USER: root
+      DB_NAME: sigil
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - name: Start MySQL
+        run: |
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ALLOW_EMPTY_PASSWORD=yes \
+            mysql:8.4 --log-bin-trust-function-creators=1
+          for i in $(seq 1 90); do
+            docker exec mysql mysqladmin ping -h 127.0.0.1 --protocol=tcp -uroot --silent && break
+            sleep 2
+          done
+      - run: npm ci
+      - run: npm run db:setup
+      - run: npm test
+
   # Proves the one-command setup works: builds the image, starts MySQL + app,
   # lets db-setup load the schema, then signs in and checks a proof.
   compose:
@@ -35,7 +61,7 @@ jobs:
           test "$code" = 200
           curl -fs -b jar localhost:3000/api/auth/me | grep -q '"role":"student"'
           # Seed expiry dates are fixed; move demo proof 1 into the future so this check never goes stale.
-          docker compose exec -T db mysql -uroot sigil -e "UPDATE DISCLOSURE_PROOF SET expires_at = NOW() + INTERVAL 30 DAY WHERE proof_id = 1"
+          docker compose exec -T db mysql -uroot sigil -e "UPDATE DISCLOSURE_PROOF SET expires_at = NOW() + INTERVAL 30 DAY, status = 'active' WHERE proof_id = 1"
           curl -fs localhost:3000/api/public/proofs/demo-token-1 | grep -q '"status":"Valid"'
           echo "PASS"
       - name: Logs on failure

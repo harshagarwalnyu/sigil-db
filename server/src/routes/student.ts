@@ -3,7 +3,8 @@
 import { Router } from "express";
 import { requireRole } from "../auth.js";
 import { query } from "../db.js";
-import { asyncHandler } from "../http.js";
+import { z } from "zod";
+import { asyncHandler, parse } from "../http.js";
 
 export const studentRouter = Router();
 studentRouter.use(requireRole("student"));
@@ -29,6 +30,59 @@ studentRouter.get(
       [studentId],
     );
     res.json({ transcript: rows });
+  }),
+);
+
+// Notifications about the student's grades (filled by database triggers when a grade
+// is published or corrected). Newest first.
+studentRouter.get(
+  "/notifications",
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT n.notification_id, n.kind, c.course_code, c.title, n.created_at, n.read_at
+       FROM NOTIFICATION n
+       JOIN GRADE g ON g.grade_id = n.grade_id
+       JOIN COURSE c ON c.course_id = g.course_id
+       WHERE n.student_id = ?
+       ORDER BY n.created_at DESC, n.notification_id DESC
+       LIMIT 50`,
+      [req.session.user!.studentId],
+    );
+    res.json({ notifications: rows });
+  }),
+);
+
+const MarkRead = z.object({ ids: z.array(z.number().int().positive()).max(100).optional() }).strict();
+
+// Marks the student's notifications as read (all of them, or just the given ids).
+studentRouter.post(
+  "/notifications/read",
+  asyncHandler(async (req, res) => {
+    const { ids } = parse(MarkRead, req.body ?? {});
+    await query(
+      `UPDATE NOTIFICATION SET read_at = NOW()
+       WHERE student_id = ? AND read_at IS NULL AND (? IS NULL OR notification_id IN (?))`,
+      [req.session.user!.studentId, ids?.length ? 1 : null, ids?.length ? ids : [0]],
+    );
+    res.json({ ok: true });
+  }),
+);
+
+// Who opened the student's share links, and what they saw. Newest first.
+studentRouter.get(
+  "/proof-views",
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT pv.proof_id, v.organization_name AS organization, pv.viewed_at, pv.outcome
+       FROM PROOF_VIEW pv
+       JOIN DISCLOSURE_PROOF dp ON dp.proof_id = pv.proof_id
+       JOIN VERIFIER v ON v.verifier_id = dp.verifier_id
+       WHERE dp.student_id = ?
+       ORDER BY pv.viewed_at DESC, pv.view_id DESC
+       LIMIT 50`,
+      [req.session.user!.studentId],
+    );
+    res.json({ views: rows });
   }),
 );
 
