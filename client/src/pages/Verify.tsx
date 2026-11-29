@@ -1,5 +1,5 @@
 // Screens 13-14 (Harsh): a verifier pastes a share link/token and sees the result.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useApi } from "../useApi";
 
@@ -16,17 +16,35 @@ interface Result {
   }[];
 }
 
+// Accepts a full share link (https://…/verify/<token>, with or without ?query, #hash
+// or a trailing slash) or just the token itself.
+function parseToken(raw: string): string {
+  const text = raw.trim();
+  let pathname = text;
+  try {
+    pathname = new URL(text).pathname;
+  } catch {
+    pathname = text.split(/[?#]/)[0];
+  }
+  const last = pathname.split("/").filter(Boolean).pop() ?? "";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 export function Verify() {
   const { token } = useParams();
   const navigate = useNavigate();
   const [input, setInput] = useState(token ?? "");
+  // Keep the box in sync when Back/Forward changes the token in the URL.
+  useEffect(() => setInput(token ?? ""), [token]);
   const { data, error, loading } = useApi<Result>(token ? `/public/proofs/${encodeURIComponent(token)}` : null);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    // Accept a full share link or just the token at the end of it.
-    const value = input.trim().split("/").pop();
-    if (value) navigate(`/verify/${encodeURIComponent(value)}`);
+    navigate(`/verify/${encodeURIComponent(parseToken(input))}`);
   }
 
   return (

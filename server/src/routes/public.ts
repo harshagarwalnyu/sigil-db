@@ -10,7 +10,11 @@ export const publicRouter = Router();
 publicRouter.get(
   "/checkpoints",
   asyncHandler(async (req, res) => {
-    const universityId = req.query.university_id ? Number(req.query.university_id) : null;
+    const rawId = req.query.university_id;
+    if (rawId !== undefined && (typeof rawId !== "string" || !/^[1-9]\d{0,8}$/.test(rawId))) {
+      throw new HttpError(400, "university_id must be a positive whole number");
+    }
+    const universityId = rawId ? Number(rawId) : null;
     const term = typeof req.query.term === "string" && req.query.term ? req.query.term : null;
     const rows = await query(
       `SELECT u.university_id, u.name AS university_name, mc.checkpoint_id, mc.term, mc.version_no,
@@ -30,6 +34,7 @@ publicRouter.get(
 publicRouter.get(
   "/proofs/:token",
   asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "no-store"); // proof results must never be cached
     const tokenHash = createHash("sha256").update(req.params.token).digest("hex");
     const [proof] = await query<{
       proof_id: number;
@@ -49,7 +54,7 @@ publicRouter.get(
     );
     if (!proof) throw new HttpError(404, "No proof found for this link");
 
-    const status =
+    let status =
       proof.status === "revoked"
         ? "Revoked"
         : proof.is_expired
@@ -74,6 +79,10 @@ publicRouter.get(
           [proof.proof_id],
         )
       : [];
+
+    // A valid proof always reveals at least one grade. If the re-checked grade query
+    // came back empty, the proof stopped being valid between the two queries.
+    if (status === "Valid" && grades.length === 0) status = "Invalid or outdated grades";
 
     res.json({
       proof: {

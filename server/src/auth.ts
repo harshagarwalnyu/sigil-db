@@ -61,6 +61,8 @@ authRouter.post(
     if (typeof username !== "string" || typeof password !== "string" || !username || !password) {
       throw new HttpError(400, "Username and password are required");
     }
+    // bcrypt only uses the first 72 bytes, so longer passwords are rejected outright.
+    if (Buffer.byteLength(password, "utf8") > 72) throw new HttpError(401, "Wrong username or password");
 
     const [row] = await query<AppUserRow>(
       `SELECT user_id, username, password_hash, role, student_id, instructor_id, university_id
@@ -85,10 +87,13 @@ authRouter.post(
     // New session id on login (prevents session fixation).
     await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
     req.session.user = user;
+    // Make sure the session is really stored before telling the browser it's signed in.
+    await new Promise<void>((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
     res.json({ user });
   }),
 );
 
+// TODO (Pratyush, Part 4): add CSRF protection (e.g. require a same-origin header) to POST routes, including logout.
 authRouter.post("/logout", (req, res, next) => {
   req.session.destroy((err) => {
     if (err) return next(err);

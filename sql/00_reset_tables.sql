@@ -16,3 +16,6 @@ DROP TABLE IF EXISTS MERKLE_CHECKPOINT;
 DROP TABLE IF EXISTS INSTRUCTOR;
 DROP TABLE IF EXISTS STUDENT;
 DROP TABLE IF EXISTS UNIVERSITY;
+-- Also drop the app's login sessions so no old cookie survives a rebuild.
+-- Restart the web dyno afterwards (heroku ps:restart) so the table is recreated.
+DROP TABLE IF EXISTS sessions;

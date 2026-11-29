@@ -14,6 +14,9 @@ export function useApi<T>(path: string | null) {
   const [result, setResult] = useState<Result<T> | null>(null);
 
   useEffect(() => {
+    // Forget the old answer when a new request starts, so going back to an
+    // earlier path shows "loading" instead of that path's stale result.
+    setResult(null);
     if (!path) return;
     let cancelled = false;
     api<T>(path)
