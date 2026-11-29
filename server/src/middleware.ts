@@ -12,6 +12,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   res.locals.requestId = id;
   res.set("X-Request-Id", id);
   if (!req.path.startsWith("/api/") || req.path === "/api/health") return next();
+  // Captured now: routers rewrite req.path while handling the request. No query string.
+  const path = req.path.replace(/^\/api\/public\/proofs\/[^/]+/i, "/api/public/proofs/:token");
   const started = process.hrtime.bigint();
   res.on("finish", () => {
     console.log(
@@ -19,7 +21,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
         level: res.statusCode >= 500 ? "error" : "info",
         requestId: id,
         method: req.method,
-        path: req.path.replace(/^\/api\/public\/proofs\/[^/]+/i, "/api/public/proofs/:token"),
+        path,
         status: res.statusCode,
         ms: Number(process.hrtime.bigint() - started) / 1e6,
         userId: req.session?.user?.userId ?? null,

@@ -180,6 +180,10 @@ async function main() {
       }
     }
     await signSeedCheckpoints(db);
+    // The landing page links to demo proof 1; keep it valid for 90 days from setup.
+    await db.query(
+      "UPDATE DISCLOSURE_PROOF SET expires_at = GREATEST(expires_at, NOW() + INTERVAL 90 DAY) WHERE proof_id = 1 AND status = 'active'",
+    );
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
     await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);
     console.log("Done. Demo logins: student1 / student1-demo (see README).");

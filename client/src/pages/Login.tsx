@@ -1,5 +1,5 @@
 // Screen 1: sign in (Pratyush owns hardening: rate limiting, lockout, etc.).
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { toApiError, type ApiError } from "../api";
 import { homeFor, useAuth } from "../auth";
@@ -27,9 +27,10 @@ function loginMessage(err: ApiError): string {
   }
 }
 
-function DemoHelper() {
+function DemoHelper({ formBusy, onBusyChange }: { formBusy: boolean; onBusyChange: (busy: boolean) => void }) {
   const demo = useDemoAccounts();
   const { signInAs, busy, error } = useDemoLogin();
+  useEffect(() => onBusyChange(busy !== null), [busy, onBusyChange]);
   if (demo.accounts.length === 0) return null;
   return (
     <div className="demo-helper">
@@ -38,7 +39,7 @@ function DemoHelper() {
       </p>
       <div className="demo-buttons">
         {demo.accounts.map((a) => (
-          <button key={a.username} type="button" className="btn-secondary" onClick={() => signInAs(a)} disabled={busy !== null}>
+          <button key={a.username} type="button" className="btn-secondary" onClick={() => signInAs(a)} disabled={busy !== null || formBusy}>
             {busy === a.username ? "Signing in…" : roleLabel[a.role]}
           </button>
         ))}
@@ -56,6 +57,7 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   if (user) return <Navigate to={homeFor[user.role]} replace />;
 
@@ -96,11 +98,11 @@ export function Login() {
           {loginMessage(error)}
         </StatusBanner>
       )}
-      <button type="submit" disabled={busy || loading}>
+      <button type="submit" disabled={busy || demoBusy || loading}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
       <p className="muted">Verifiers don't need an account: use "Verify a proof" above.</p>
-      <DemoHelper />
+      <DemoHelper formBusy={busy} onBusyChange={setDemoBusy} />
     </form>
   );
 }
