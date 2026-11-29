@@ -1,5 +1,9 @@
 // Student area (Khalid): screen 2 transcript. TODO: screens 3-5.
+import { DataTable } from "../components/DataTable";
+import { PageHeader } from "../components/PageHeader";
+import { PageState } from "../components/PageState";
 import { useApi } from "../useApi";
+import { Notifications, ProofViews } from "./StudentSections";
 
 interface Row {
   course_id: number;
@@ -13,25 +17,21 @@ interface Row {
 }
 
 export function StudentHome() {
-  const { data, error, loading } = useApi<{ transcript: Row[] }>("/student/transcript");
+  const { data, apiError, loading, reload } = useApi<{ transcript: Row[] }>("/student/transcript");
   return (
     <section>
-      <h1>My transcript</h1>
-      {loading && <p className="muted">Loading…</p>}
-      {error && <p className="error">{error}</p>}
-      {data && (
-        <table>
-          <thead>
-            <tr>
-              <th>Term</th>
-              <th>Course</th>
-              <th>Credits</th>
-              <th>Grade</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.transcript.map((r) => (
+      <PageHeader title="My transcript" />
+      <PageState
+        loading={loading}
+        error={apiError}
+        data={data}
+        onRetry={reload}
+        isEmpty={(d) => d.transcript.length === 0}
+        empty={{ title: "No courses on your transcript yet" }}
+      >
+        {(d) => (
+          <DataTable caption="Your courses and grades" columns={["Term", "Course", "Credits", "Grade", "Status"]}>
+            {d.transcript.map((r) => (
               <tr key={r.course_id}>
                 <td>{r.term}</td>
                 <td>
@@ -45,9 +45,11 @@ export function StudentHome() {
                 <td>{r.grade_status}</td>
               </tr>
             ))}
-          </tbody>
-        </table>
-      )}
+          </DataTable>
+        )}
+      </PageState>
+      <Notifications />
+      <ProofViews />
     </section>
   );
 }

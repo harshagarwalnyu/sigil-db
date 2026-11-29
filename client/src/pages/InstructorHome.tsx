@@ -1,4 +1,8 @@
 // Instructor area (Pratyush): screen 6 courses. TODO: screens 7-8.
+import { DataTable } from "../components/DataTable";
+import { PageHeader } from "../components/PageHeader";
+import { PageState } from "../components/PageState";
+import { formatUtc } from "../format";
 import { useApi } from "../useApi";
 
 interface Course {
@@ -13,25 +17,21 @@ interface Course {
 }
 
 export function InstructorHome() {
-  const { data, error, loading } = useApi<{ courses: Course[] }>("/instructor/courses");
+  const { data, apiError, loading, reload } = useApi<{ courses: Course[] }>("/instructor/courses");
   return (
     <section>
-      <h1>My courses</h1>
-      {loading && <p className="muted">Loading…</p>}
-      {error && <p className="error">{error}</p>}
-      {data && (
-        <table>
-          <thead>
-            <tr>
-              <th>Term</th>
-              <th>Course</th>
-              <th>Section</th>
-              <th>Graded</th>
-              <th>Deadline</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.courses.map((c) => (
+      <PageHeader title="My courses" />
+      <PageState
+        loading={loading}
+        error={apiError}
+        data={data}
+        onRetry={reload}
+        isEmpty={(d) => d.courses.length === 0}
+        empty={{ title: "No courses assigned to you yet" }}
+      >
+        {(d) => (
+          <DataTable caption="Courses you teach" columns={["Term", "Course", "Section", "Graded", "Deadline"]}>
+            {d.courses.map((c) => (
               <tr key={c.course_id}>
                 <td>{c.term}</td>
                 <td>
@@ -41,12 +41,12 @@ export function InstructorHome() {
                 <td>
                   {c.graded} / {c.enrolled}
                 </td>
-                <td>{c.submission_deadline ?? "-"}</td>
+                <td>{formatUtc(c.submission_deadline)}</td>
               </tr>
             ))}
-          </tbody>
-        </table>
-      )}
+          </DataTable>
+        )}
+      </PageState>
     </section>
   );
 }
