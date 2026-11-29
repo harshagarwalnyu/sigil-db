@@ -48,3 +48,23 @@ th { color: var(--muted); font-weight: 600; }
 .error { color: var(--bad); }
 .ok { color: var(--ok); }
 @media (max-width: 640px) { table { font-size: 0.85rem; } }
+
+/* Verify page (screens 14/16): cards that stack on phones */
+.result-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.result-head h2 { margin: 0; }
+button.secondary { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+.grade-cards { display: grid; gap: 12px; margin-top: 12px; }
+.grade-card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.grade-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.grade-letter { font-size: 1.6rem; font-weight: 700; }
+.checks { list-style: none; padding: 0; margin: 10px 0 6px; display: grid; gap: 4px; }
+.small { font-size: 0.75rem; word-break: break-all; }
+details summary { cursor: pointer; color: var(--muted); }
+@media (max-width: 640px) {
+  main { padding: 16px 12px; }
+  .topbar { gap: 10px; }
+  .row { flex-direction: column; }
+  .row button { width: 100%; }
+  .card { padding: 14px; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+}

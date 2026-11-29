@@ -3,6 +3,28 @@ import { createHash } from "node:crypto";
 import { Router } from "express";
 import { query } from "../db.js";
 import { asyncHandler, HttpError } from "../http.js";
+import { merklePath } from "../merkle.js";
+
+interface GradeRow {
+  grade_id: number;
+  student_id: number;
+  course_id: number;
+  letter_grade: string;
+  salt: string;
+  leaf_hash: string;
+  leaf_index: number;
+  course_code: string;
+  title: string;
+  credit_hours: number;
+  term: string;
+  checkpoint_id: number;
+  version_no: number;
+  root_hash: string;
+  signature: string;
+  published_at: string;
+  university_name: string;
+  public_key: string;
+}
 
 export const publicRouter = Router();
 
@@ -66,11 +88,15 @@ publicRouter.get(
             ? "Valid"
             : "Invalid or outdated grades";
 
-    // Grades are only revealed when the proof is valid.
-    const grades = proof.is_valid
-      ? await query(
-          `SELECT c.course_code, c.title, c.credit_hours, c.term, g.letter_grade,
-                  g.leaf_hash, g.leaf_index, mc.version_no, mc.root_hash, u.name AS university_name
+    // Grades are only revealed when the proof is valid. Each grade comes with what a
+    // verifier needs to check it without trusting us: the fields that were hashed,
+    // the salt, and the sibling hashes from its leaf up to the checkpoint's root.
+    const rows = proof.is_valid
+      ? await query<GradeRow>(
+          `SELECT g.grade_id, g.student_id, g.course_id, g.letter_grade, g.salt, g.leaf_hash, g.leaf_index,
+                  c.course_code, c.title, c.credit_hours, c.term,
+                  mc.checkpoint_id, mc.version_no, mc.root_hash, mc.signature, mc.published_at,
+                  u.name AS university_name, u.public_key
            FROM DISCLOSED_GRADE dg
            JOIN GRADE g ON g.grade_id = dg.grade_id
            JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
@@ -82,6 +108,21 @@ publicRouter.get(
           [proof.proof_id],
         )
       : [];
+
+    // All leaves of each checkpoint, in tree order (superseded grades included: removing
+    // one would change the published root). Only sibling hashes leave the server.
+    const leavesByCheckpoint = new Map<number, string[]>();
+    for (const id of new Set(rows.map((r) => r.checkpoint_id))) {
+      const leaves = await query<{ leaf_hash: string }>(
+        "SELECT leaf_hash FROM GRADE WHERE checkpoint_id = ? ORDER BY leaf_index",
+        [id],
+      );
+      leavesByCheckpoint.set(id, leaves.map((l) => l.leaf_hash));
+    }
+    const grades = rows.map((r) => ({
+      ...r,
+      merkle_path: merklePath(leavesByCheckpoint.get(r.checkpoint_id)!, r.leaf_index).path,
+    }));
 
     // A valid proof always reveals at least one grade. If the re-checked grade query
     // came back empty, the proof stopped being valid between the two queries.
