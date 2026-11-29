@@ -106,7 +106,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
             `UPDATE APP_USER
              SET locked_until = IF(failed_logins + 1 >= ?, NOW() + INTERVAL ? MINUTE, locked_until),
                  failed_logins = IF(failed_logins + 1 >= ?, 0, failed_logins + 1)
-             WHERE user_id = ? AND NOT (locked_until > NOW())`,
+             WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= NOW())`,
             [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id],
           );
           const [now] = await query<{ locked: number }>(
@@ -133,7 +133,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       // Only if no parallel request locked the account while bcrypt was running.
       const [cleared] = await pool.query(
         `UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL
-         WHERE user_id = ? AND NOT (locked_until > NOW())`,
+         WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= NOW())`,
         [user.userId],
       );
       if ((cleared as { affectedRows: number }).affectedRows !== 1) throw lockedError(config.lockoutMinutes * 60);
