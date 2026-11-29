@@ -224,7 +224,7 @@ BEGIN
         SET v_n = CEIL(v_n / 2);
     END WHILE;
     RETURN v_level;
-END$
+END$$
 
 -- ---------------------------------------------------------------------------
 -- 3. Publish a checkpoint for one university + term.
