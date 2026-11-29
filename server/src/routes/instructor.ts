@@ -90,7 +90,8 @@ instructorRouter.put(
     const { grades } = parse(RosterBody, req.body ?? {});
     const course = await ownCourse(req.session.user!.instructorId, courseId);
     if (!course.open) throw new HttpError(400, "The grade deadline for this course has passed");
-    await withActor(req.session.user!.userId, async (db) => {
+    // Submitting holds the grade lock, so drafts wait for it and then see its grades.
+    await withActor(req.session.user!.userId, (db) => withLock(db, "sigil-ids:grade", async () => {
       await db.query("START TRANSACTION");
       try {
         for (const g of grades) {
@@ -117,7 +118,7 @@ instructorRouter.put(
         await db.query("ROLLBACK");
         throw err;
       }
-    });
+    }));
     res.json({ ok: true });
   }),
 );

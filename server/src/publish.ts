@@ -25,7 +25,7 @@ export async function publishCheckpoint(actorUserId: number | null, universityId
       const stale = (now: string) => new HttpError(409, `${now} Review the term and confirm again.`);
       // The registrar confirmed a version and a number of grades; if either changed since, ask again.
       if (leaves.length === 0) {
-        if (expectedCount !== undefined) throw stale("These grades were already sealed.");
+        if (expectedCount !== undefined || expectedVersion !== undefined) throw stale("These grades were already sealed.");
         throw new HttpError(400, "No unpublished grades for this term");
       }
       if (expectedCount !== undefined && leaves.length !== expectedCount)
