@@ -2,6 +2,7 @@
 // 1. re-hash the disclosed grade fields -> must equal the grade's leaf hash
 // 2. walk the sibling hashes up the tree -> must equal the checkpoint's root hash
 // 3. that root must be the one listed in the public checkpoint registry
+// 4. the checkpoint's Ed25519 signature must verify against the university's public key
 // Same tree rules as publish_checkpoint: parent = SHA-256(left bytes || right bytes).
 
 export interface PathStep {
@@ -20,29 +21,89 @@ export interface DisclosedGrade {
   checkpoint_id: number;
   signature: string;
   merkle_path: PathStep[];
+  // Signed checkpoint fields; older servers may not send them yet.
+  university_id?: number;
+  checkpoint_term?: string;
+  leaf_count?: number;
+  version_no?: number;
+  public_key?: string;
 }
+
+export type SignatureCheck = "valid" | "invalid" | "demo" | "unsupported";
 
 export interface GradeCheck {
   leafOk: boolean;
   pathOk: boolean;
   registryOk: boolean;
-  signature: "demo" | "unchecked";
+  signature: SignatureCheck;
+  keyFingerprint: string | null; // first 16 hex of SHA-256(public key)
 }
 
 const hex = (bytes: ArrayBuffer | Uint8Array) =>
   Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
 const HASH = /^[0-9a-f]{64}$/i;
+const KEY = /^[0-9a-f]{64}$/i; // raw 32-byte Ed25519 public key
+const SIG = /^[0-9a-f]{128}$/i; // 64-byte Ed25519 signature
 
-function fromHex(h: string): Uint8Array {
-  if (!HASH.test(h)) throw new Error("Malformed hash in proof");
+function bytesFromHex(h: string): Uint8Array {
   const out = new Uint8Array(h.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 
+function fromHex(h: string): Uint8Array {
+  if (!HASH.test(h)) throw new Error("Malformed hash in proof");
+  return bytesFromHex(h);
+}
+
 async function sha256(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource));
+}
+
+// The exact bytes the university signs when it seals a checkpoint.
+export function signedMessage(g: DisclosedGrade): string {
+  return `sigil-checkpoint:v1|${g.university_id}|${g.checkpoint_term}|${g.version_no}|${g.root_hash.toLowerCase()}|${g.leaf_count}`;
+}
+
+export async function keyFingerprint(publicKey: string | undefined): Promise<string | null> {
+  if (!publicKey || !KEY.test(publicKey)) return null;
+  return hex(await sha256(bytesFromHex(publicKey))).slice(0, 16);
+}
+
+export async function checkSignature(g: DisclosedGrade): Promise<SignatureCheck> {
+  // Our seed data uses placeholder signatures, so we say so instead of pretending.
+  if (typeof g.signature === "string" && g.signature.startsWith("DEMO-ONLY")) return "demo";
+  const missing =
+    typeof g.university_id !== "number" ||
+    typeof g.checkpoint_term !== "string" ||
+    typeof g.leaf_count !== "number" ||
+    typeof g.version_no !== "number" ||
+    typeof g.public_key !== "string" ||
+    typeof g.signature !== "string";
+  if (missing) return "unsupported";
+  // Present but malformed: that's a bad signature, not a missing one.
+  if (!KEY.test(g.public_key!) || !SIG.test(g.signature)) return "invalid";
+
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey("raw", bytesFromHex(g.public_key!) as BufferSource, { name: "Ed25519" }, false, [
+      "verify",
+    ]);
+  } catch {
+    return "unsupported"; // this browser has no Ed25519 in WebCrypto
+  }
+  try {
+    const ok = await crypto.subtle.verify(
+      { name: "Ed25519" },
+      key,
+      bytesFromHex(g.signature) as BufferSource,
+      new TextEncoder().encode(signedMessage(g)) as BufferSource,
+    );
+    return ok ? "valid" : "invalid";
+  } catch {
+    return "unsupported";
+  }
 }
 
 export async function checkGrade(g: DisclosedGrade, publishedRoots: Map<number, string>): Promise<GradeCheck> {
@@ -68,7 +129,6 @@ export async function checkGrade(g: DisclosedGrade, publishedRoots: Map<number, 
   const pathOk = hex(running) === g.root_hash.toLowerCase();
   const registryOk = publishedRoots.get(g.checkpoint_id)?.toLowerCase() === g.root_hash.toLowerCase();
 
-  // Our seed data uses placeholder signatures, so we say so instead of pretending.
-  const signature = g.signature.startsWith("DEMO-ONLY") ? "demo" : "unchecked";
-  return { leafOk, pathOk, registryOk, signature };
+  const [signature, fingerprint] = await Promise.all([checkSignature(g), keyFingerprint(g.public_key)]);
+  return { leafOk, pathOk, registryOk, signature, keyFingerprint: fingerprint };
 }
