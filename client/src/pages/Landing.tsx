@@ -24,7 +24,11 @@ export function Landing() {
         <h1 tabIndex={-1}>Grades anyone can verify</h1>
         <p>
           Sigil lets a university publish grades so that a student can prove them to an employer, and the employer
-          can check the proof in their own browser without trusting us.
+          can check the proof in their own browser.
+        </p>
+        <p className="muted small">
+          Demo site: all people, grades and university keys are synthetic, and signing keys are published by this
+          site, so a valid signature shows consistency with Sigil's registry rather than an independent university.
         </p>
       </div>
 

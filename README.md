@@ -36,6 +36,18 @@ The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and lo
 Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
 Demo share link for the verifier: `/verify/demo-token-1`.
 
+### Three-minute demo
+1. Open the site and pick **Try as student** (signs in as `student1`). The transcript shows sealed grades; Notifications lists published grades.
+2. Open **Verify a proof** with `/verify/demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
+3. Open **Checkpoint registry** and find the same root (copy button on each row).
+4. Back on the student home, **Proof link activity** now shows that link being opened.
+5. Sign in as `registrar1` or `instructor1` to see the other roles. Five wrong passwords lock an account for 15 minutes.
+
+### Adding your screens (teammates)
+- **Server:** add routes in your file under `server/src/routes/` (the router already checks your role). Take ids from `req.session.user`, never from the request. Validate input with `parse(schema, req.body)`. Run writes through `withActor(req.session.user!.userId, (db) => db.query(...))` so the audit log records who did it. Publish with `publishCheckpoint()` from `server/src/publish.ts`.
+- **Client:** fetch with `useApi("/your/path")` and render with `<PageState loading error data onRetry isEmpty empty>` so loading, empty and error states match. Use `DataTable`, `StatusBanner` and `EmptyState` from `client/src/components/`.
+- **Tests:** add cases to `server/test/` and run `npm test` against a throwaway database.
+
 ### Settings (environment variables)
 | Name | Default | What it does |
 |---|---|---|

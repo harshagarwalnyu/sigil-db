@@ -51,13 +51,12 @@ export async function deliverNotifications(limit = 20): Promise<number> {
     if (config.smtpUrl) {
       mailer ??= nodemailer.createTransport(config.smtpUrl);
       try {
+        // Generic on purpose: the grade itself is not emailed; the student signs in to see it.
         await mailer.sendMail({
-        from: config.mailFrom,
-        to: n.email,
-        subject,
-        text:
-          `Hi ${n.first_name ?? "there"},\n\n${subject}: ${n.course_code} ${n.title}, grade ${n.letter_grade}.\n` +
-          "Sign in to Sigil to see it or share a proof.\n",
+          from: config.mailFrom,
+          to: n.email,
+          subject,
+          text: `Hi ${n.first_name ?? "there"},\n\n${subject} (${n.course_code} ${n.title}). Sign in to Sigil to see it or share a proof.\n`,
         });
       } catch (err) {
         // Release the claim so the next run retries it.

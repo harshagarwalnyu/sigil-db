@@ -93,7 +93,7 @@ export function ProofViews() {
   if (apiError?.status === 404) return null;
   return (
     <section className="section" aria-labelledby="proof-views-heading">
-      <h2 id="proof-views-heading">Who opened my proof links</h2>
+      <h2 id="proof-views-heading">Proof link activity</h2>
       <p className="muted small">
         Anyone with a link can open it, so each row shows who the link was made for, not proof of who opened it.
       </p>
@@ -103,7 +103,7 @@ export function ProofViews() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.views.length === 0}
-        empty={{ title: "No one has opened your proof links yet" }}
+        empty={{ title: "None of your proof links have been opened yet" }}
       >
         {(d) => (
           <DataTable caption="Views of your shared proofs" columns={["Link made for", "Opened", "Result shown"]}>
