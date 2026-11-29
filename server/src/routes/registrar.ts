@@ -1,7 +1,7 @@
 // Registrar screens 9-12 (Mohammad). Scoped to the registrar's own university.
 import { Router } from "express";
 import { requireRole } from "../auth.js";
-import { query } from "../db.js";
+import { query, termOrder } from "../db.js";
 import { asyncHandler } from "../http.js";
 
 export const registrarRouter = Router();
@@ -19,7 +19,7 @@ registrarRouter.get(
                 SUM(g.checkpoint_id IS NOT NULL) AS sealed
          FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
          WHERE c.university_id = ?
-         GROUP BY c.term ORDER BY c.term DESC`,
+         GROUP BY c.term ORDER BY ${termOrder("c.term", "DESC")}`,
         [universityId],
       ),
       query<{ pending: number }>(

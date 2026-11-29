@@ -1,13 +1,17 @@
-// Screen 15 (Harsh): public list of published Merkle checkpoints, filterable by term.
-import { useEffect, useState } from "react";
+// Screen 15 (Harsh): public list of published Merkle checkpoints, filterable by
+// university and term. Filters live in the URL (?university=&term=) so a verifier can
+// follow a link from a proof straight to its checkpoint, and share or bookmark a view.
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
-import { copyText, formatUtc } from "../format";
+import { copyText, formatUtc, compareTerms } from "../format";
 import { useApi } from "../useApi";
 
 interface Checkpoint {
   checkpoint_id: number;
+  university_id: number;
   university_name: string;
   term: string;
   version_no: number;
@@ -16,7 +20,7 @@ interface Checkpoint {
   published_at: string;
 }
 
-// Short hash with a keyboard-operable Copy button and a reveal for the full value.
+// Short hash with a labelled Copy button and a reveal for the full value.
 function HashCell({ hash }: { hash: string }) {
   const [note, setNote] = useState<string | null>(null);
   async function copy() {
@@ -25,13 +29,15 @@ function HashCell({ hash }: { hash: string }) {
   }
   return (
     <td>
-      <details>
-        <summary className="mono">{hash.slice(0, 16)}…</summary>
-        <span className="mono small">{hash}</span>
-      </details>
-      <button type="button" className="btn-link small" onClick={copy} aria-label={`Copy root hash ${hash.slice(0, 16)}`}>
-        {note ?? "Copy"}
-      </button>
+      <div className="hash-cell">
+        <details>
+          <summary className="mono">{hash.slice(0, 16)}…</summary>
+          <span className="mono small hash">{hash}</span>
+        </details>
+        <button type="button" className="btn-secondary btn-small" onClick={copy} aria-label={`Copy root hash ${hash.slice(0, 16)}`}>
+          {note ?? "Copy"}
+        </button>
+      </div>
       <span className="sr-only" aria-live="polite">
         {note ?? ""}
       </span>
@@ -40,56 +46,92 @@ function HashCell({ hash }: { hash: string }) {
 }
 
 export function Registry() {
-  const [term, setTerm] = useState("");
-  const path = `/public/checkpoints${term ? `?term=${encodeURIComponent(term)}` : ""}`;
-  const { data, apiError, loading, reload } = useApi<{ checkpoints: Checkpoint[] }>(path);
+  const [params, setParams] = useSearchParams();
+  const university = params.get("university") ?? "";
+  const term = params.get("term") ?? "";
+  // The whole registry is small and cached for 30s, so it is filtered here.
+  const { data, apiError, loading, reload } = useApi<{ checkpoints: Checkpoint[] }>("/public/checkpoints");
 
-  // Terms seen so far feed the filter's suggestion list.
-  const [knownTerms, setKnownTerms] = useState<string[]>([]);
-  useEffect(() => {
-    if (!data) return;
-    setKnownTerms((prev) => Array.from(new Set([...prev, ...data.checkpoints.map((c) => c.term)])).sort());
+  const universities = useMemo(() => {
+    const seen = new Map<number, string>();
+    data?.checkpoints.forEach((c) => seen.set(c.university_id, c.university_name));
+    return Array.from(seen, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [data]);
+  const terms = useMemo(
+    () => Array.from(new Set(data?.checkpoints.map((c) => c.term) ?? [])).sort(compareTerms).reverse(),
+    [data],
+  );
+
+  function setFilter(key: "university" | "term", value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
+
+  const filtered = data?.checkpoints.filter(
+    (c) => (!university || String(c.university_id) === university) && (!term || c.term === term),
+  );
+  const filtering = Boolean(university || term);
 
   return (
     <section>
-      <PageHeader title="Checkpoint registry" subtitle="Every sealed term's Merkle root, as published by the university." />
-      <div className="field">
-        <label htmlFor="term-filter">Filter by term</label>
-        <div className="row">
-          <input
-            id="term-filter"
-            list="known-terms"
-            placeholder="e.g. Fall 2025"
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-          />
-          {term && (
-            <button type="button" className="btn-secondary" onClick={() => setTerm("")}>
-              Clear filter
-            </button>
-          )}
-        </div>
-        <datalist id="known-terms">
-          {knownTerms.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
+      <PageHeader
+        title="Checkpoint registry"
+        subtitle="Every sealed term's Merkle root, as published and signed by the university. A proof is only valid if its root appears here."
+      />
+      <div className="filters" role="group" aria-label="Filter checkpoints">
+        <label>
+          University
+          <select value={university} onChange={(e) => setFilter("university", e.target.value)}>
+            <option value="">All universities</option>
+            {university && !universities.some((u) => String(u.id) === university) && (
+              <option value={university}>University #{university} (no checkpoints)</option>
+            )}
+            {universities.map((u) => (
+              <option key={u.id} value={String(u.id)}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Term
+          <select value={term} onChange={(e) => setFilter("term", e.target.value)}>
+            <option value="">All terms</option>
+            {term && !terms.includes(term) && <option value={term}>{term} (no checkpoints)</option>}
+            {terms.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+        {filtering && (
+          <button type="button" className="btn-secondary" onClick={() => setParams({}, { replace: true })}>
+            Clear filters
+          </button>
+        )}
       </div>
+      {filtered && (
+        <p className="muted" role="status">
+          Showing {filtered.length} of {data!.checkpoints.length} checkpoints
+        </p>
+      )}
       <PageState
         loading={loading}
         error={apiError}
-        data={data}
+        data={filtered ? { checkpoints: filtered } : null}
         onRetry={reload}
         isEmpty={(d) => d.checkpoints.length === 0}
         empty={{
-          title: term ? "No checkpoints match this term" : "No checkpoints published yet",
-          hint: term ? "Check the spelling, or clear the filter to see every term." : undefined,
+          title: filtering ? "No checkpoints match these filters" : "No checkpoints published yet",
+          hint: filtering ? "That university hasn't sealed this term yet. Clear the filters to see every checkpoint." : undefined,
         }}
       >
         {(d) => (
           <DataTable
-            caption="Published Merkle checkpoints"
+            caption="Published Merkle checkpoints, newest term first within each university"
             columns={["University", "Term", "Version", "Grades", "Root hash", "Published"]}
           >
             {d.checkpoints.map((c) => (

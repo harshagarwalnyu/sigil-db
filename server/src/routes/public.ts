@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { config, DEMO_SIGNING_SECRET } from "../config.js";
-import { query } from "../db.js";
+import { query, termOrder } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 import { buildTree, merklePath } from "../merkle.js";
 
@@ -78,7 +78,7 @@ publicRouter.get(
        FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u ON u.university_id = mc.university_id
        WHERE (? IS NULL OR mc.university_id = ?) AND (? IS NULL OR mc.term = ?)
          AND (? IS NULL OR mc.checkpoint_id IN (?))
-       ORDER BY u.name, mc.term, mc.version_no DESC`,
+       ORDER BY u.name, ${termOrder("mc.term", "DESC")}, mc.version_no DESC`,
       [universityId, universityId, term, term, ids ? 1 : null, ids ?? [0]],
     );
     const body = { checkpoints: rows };
@@ -142,13 +142,17 @@ publicRouter.get(
       created_at: string;
       expires_at: string;
       status: string;
+      student_name: string;
       is_valid: number;
       is_expired: number;
     }>(
       `SELECT dp.proof_id, v.organization_name, dp.created_at, dp.expires_at, dp.status,
+              CONCAT(s.first_name, ' ', s.last_name) AS student_name,
               is_proof_valid(dp.proof_id) AS is_valid,
               dp.expires_at <= NOW() AS is_expired
-       FROM DISCLOSURE_PROOF dp JOIN VERIFIER v ON v.verifier_id = dp.verifier_id
+       FROM DISCLOSURE_PROOF dp
+       JOIN VERIFIER v ON v.verifier_id = dp.verifier_id
+       JOIN STUDENT s ON s.student_id = dp.student_id
        WHERE dp.share_token = ?`,
       [tokenHash],
     );
@@ -180,7 +184,7 @@ publicRouter.get(
            JOIN UNIVERSITY u ON u.university_id = mc.university_id
            WHERE dg.proof_id = ?
              AND is_proof_valid(dg.proof_id) -- re-checked here so a proof that expires mid-request reveals nothing
-           ORDER BY c.term, c.course_code`,
+           ORDER BY ${termOrder("c.term")}, c.course_code`,
           [proof.proof_id],
         )
       : [];
@@ -213,6 +217,8 @@ publicRouter.get(
     res.json({
       proof: {
         organization: proof.organization_name,
+        // Whose grades these are; only named while the proof still reveals grades.
+        student: status === "Valid" ? proof.student_name : null,
         createdAt: proof.created_at,
         expiresAt: proof.expires_at,
         status,

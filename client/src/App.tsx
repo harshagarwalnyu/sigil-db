@@ -4,6 +4,7 @@ import { homeFor, RequireRole, RestoreError, useAuth } from "./auth";
 import { PageHeader } from "./components/PageHeader";
 import { Skeleton } from "./components/Skeleton";
 import { ThemeToggle } from "./components/ThemeToggle";
+import { roleLabel } from "./demo";
 
 // Each page is its own chunk, loaded when first visited.
 const Landing = lazy(() => import("./pages/Landing").then((m) => ({ default: m.Landing })));
@@ -44,8 +45,8 @@ function Shell() {
         <ThemeToggle />
         {user ? (
           <>
-            <span className="muted">
-              {user.username} ({user.role})
+            <span className="muted topbar-who">
+              {user.displayName ?? user.username} · {roleLabel[user.role]}
             </span>
             {signOutError && (
               <span className="error" role="alert">

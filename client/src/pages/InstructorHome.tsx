@@ -1,4 +1,5 @@
 // Instructor area (Pratyush): screen 6 courses. TODO: screens 7-8.
+import { useEffect, useState } from "react";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
@@ -16,8 +17,23 @@ interface Course {
   graded: number;
 }
 
+// Deadlines come as UTC "YYYY-MM-DD HH:MM:SS".
+const deadlineMs = (utc: string) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") ? "" : "Z")).getTime();
+
+// The current time, refreshed every 30 seconds so Open/Closed badges stay right.
+function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
 export function InstructorHome() {
   const { data, apiError, loading, reload } = useApi<{ courses: Course[] }>("/instructor/courses");
+  const now = useNow();
+  const isPast = (utc: string) => deadlineMs(utc) < now;
   return (
     <section>
       <PageHeader title="My courses" />
@@ -30,7 +46,7 @@ export function InstructorHome() {
         empty={{ title: "No courses assigned to you yet" }}
       >
         {(d) => (
-          <DataTable caption="Courses you teach" columns={["Term", "Course", "Section", "Graded", "Deadline"]}>
+          <DataTable caption="Courses you teach, newest term first" columns={["Term", "Course", "Section", "Graded", "Deadline"]}>
             {d.courses.map((c) => (
               <tr key={c.course_id}>
                 <td>{c.term}</td>
@@ -41,7 +57,14 @@ export function InstructorHome() {
                 <td>
                   {c.graded} / {c.enrolled}
                 </td>
-                <td>{formatUtc(c.submission_deadline)}</td>
+                <td>
+                  {formatUtc(c.submission_deadline)}{" "}
+                  {c.submission_deadline && (
+                    <span className={`status ${isPast(c.submission_deadline) ? "status-open" : "status-waiting"}`}>
+                      {isPast(c.submission_deadline) ? "Closed" : "Open"}
+                    </span>
+                  )}
+                </td>
               </tr>
             ))}
           </DataTable>

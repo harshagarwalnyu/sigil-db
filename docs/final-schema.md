@@ -33,3 +33,17 @@ COURSE has no university_id: COURSE.instructor_id → INSTRUCTOR.instructor_id �
 The checkpoint and proof minimum-one-child relationships express valid published business objects. A proof may temporarily have zero selected grades during a transaction; is_proof_valid rejects an empty proof.
 
 Normalization: ENROLLMENT and GRADE_DRAFT depend on their complete (student_id, course_id) key; phone numbers and disclosed grades use separate relations. University membership is derived through INSTRUCTOR rather than duplicated on COURSE. GPA and current-grade status remain derived.
+
+## Application and platform relations (Milestone 4)
+
+These support the web app rather than the grade model above, so they are not in the conceptual ERD. They are created by `sql/01_create/6_app_user.sql` and `sql/01_create/7_platform.sql`.
+
+**APP_USER**(user_id [PK], username [UK], password_hash, role, student_id? [FK, UK] → STUDENT.student_id, instructor_id? [FK, UK] → INSTRUCTOR.instructor_id, university_id? [FK] → UNIVERSITY.university_id, created_at, last_login_at?, failed_logins, locked_until?). A CHECK links each role to exactly one of student_id, instructor_id (instructor) or university_id (registrar).
+
+**AUDIT_LOG**(audit_id [PK], occurred_at, actor_user_id?, action, entity, entity_id?, detail?). Append-only: triggers reject UPDATE and DELETE. actor_user_id deliberately has no FK so history outlives accounts.
+
+**PROOF_VIEW**(view_id [PK], proof_id [FK] → DISCLOSURE_PROOF.proof_id, viewed_at, outcome)
+
+**NOTIFICATION**(notification_id [PK], student_id [FK] → STUDENT.student_id, grade_id [FK] → GRADE.grade_id, kind, created_at, read_at?, sent_at?, channel?). CHECK: sent_at and channel are both NULL or both set.
+
+Added indexes (chosen from EXPLAIN on the app's queries): MERKLE_CHECKPOINT(term, university_id, version_no), CORRECTION_REQUEST(status, grade_id), DISCLOSURE_PROOF(status, expires_at), GRADE(student_id, course_id).

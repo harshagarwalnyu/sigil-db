@@ -265,3 +265,43 @@ describe("review fixes", () => {
     expect(res.body.signingKey).toBe("demo");
   });
 });
+
+describe("usability data", () => {
+  const termKey = (t: string) => {
+    const [season, year] = t.split(" ");
+    return Number(year) * 10 + ({ Winter: 1, Spring: 2, Summer: 3, Fall: 4, Autumn: 4 } as Record<string, number>)[season!]!;
+  };
+
+  it("names the student on a valid proof", async () => {
+    const res = await request(app).get("/api/public/proofs/demo-token-1");
+    const [s] = await query<{ name: string }>(
+      `SELECT CONCAT(s.first_name, ' ', s.last_name) AS name
+       FROM DISCLOSURE_PROOF dp JOIN STUDENT s ON s.student_id = dp.student_id WHERE dp.proof_id = 1`,
+    );
+    expect(res.body.proof.student).toBe(s!.name);
+  });
+
+  it("puts the person's name in the session", async () => {
+    const agent = await signIn("student1");
+    const me = await agent.get("/api/auth/me");
+    expect(typeof me.body.user.displayName).toBe("string");
+    expect(me.body.user.displayName.length).toBeGreaterThan(0);
+  });
+
+  it("orders the transcript chronologically (year, then season)", async () => {
+    const agent = await signIn("student1");
+    const res = await agent.get("/api/student/transcript");
+    const keys = res.body.transcript.map((r: { term: string }) => termKey(r.term));
+    expect(keys).toEqual([...keys].sort((a: number, b: number) => a - b));
+  });
+
+  it("lists registry checkpoints newest term first within each university", async () => {
+    const res = await request(app).get("/api/public/checkpoints");
+    const rows = res.body.checkpoints as { university_name: string; term: string }[];
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i]!.university_name === rows[i - 1]!.university_name) {
+        expect(termKey(rows[i]!.term)).toBeLessThanOrEqual(termKey(rows[i - 1]!.term));
+      }
+    }
+  });
+});

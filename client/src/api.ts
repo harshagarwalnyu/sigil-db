@@ -84,4 +84,5 @@ export interface User {
   studentId: number | null;
   instructorId: number | null;
   universityId: number | null;
+  displayName?: string | null; // student or instructor name (absent in sessions from older servers)
 }

@@ -2,7 +2,7 @@
 // so a student can only ever see their own records.
 import { Router } from "express";
 import { requireRole } from "../auth.js";
-import { query } from "../db.js";
+import { query, termOrder } from "../db.js";
 import { z } from "zod";
 import { asyncHandler, parse } from "../http.js";
 
@@ -26,7 +26,7 @@ studentRouter.get(
        LEFT JOIN GRADE g ON g.student_id = e.student_id AND g.course_id = e.course_id
          AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)
        WHERE e.student_id = ?
-       ORDER BY c.term, c.course_code`,
+       ORDER BY ${termOrder("c.term")}, c.course_code`,
       [studentId],
     );
     res.json({ transcript: rows });

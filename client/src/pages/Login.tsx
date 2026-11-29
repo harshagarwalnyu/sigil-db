@@ -1,6 +1,6 @@
 // Screen 1: sign in (Pratyush owns hardening: rate limiting, lockout, etc.).
 import { useEffect, useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { toApiError, type ApiError } from "../api";
 import { homeFor, useAuth } from "../auth";
 import { StatusBanner } from "../components/StatusBanner";
@@ -101,7 +101,9 @@ export function Login() {
       <button type="submit" disabled={busy || demoBusy || loading}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
-      <p className="muted">Verifiers don't need an account: use "Verify a proof" above.</p>
+      <p className="muted">
+        Checking a proof someone sent you? No account needed: <Link to="/verify">verify a proof</Link>.
+      </p>
       <DemoHelper formBusy={busy} onBusyChange={setDemoBusy} />
     </form>
   );
