@@ -26,8 +26,17 @@ function required(name: string): string {
   return value;
 }
 
+function positiveInt(name: string, fallback: number): number {
+  const value = Number(process.env[name] ?? fallback);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 const isProduction = process.env.NODE_ENV === "production";
 const dbUrl = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
+
+// Public demo default, documented in the README. Set SIGNING_SECRET to your own
+// random value for real use; db:setup and the app must use the same one.
+export const DEMO_SIGNING_SECRET = "sigil-demo-signing-secret";
 
 export const config = {
   isProduction,
@@ -44,4 +53,21 @@ export const config = {
   dbSsl: process.env.DB_SSL === "true",
   // A fixed dev secret is fine locally; production refuses to start without a real one.
   sessionSecret: isProduction ? required("SESSION_SECRET") : process.env.SESSION_SECRET ?? "dev-only-secret",
+  signingSecret: process.env.SIGNING_SECRET || DEMO_SIGNING_SECRET,
+  // Optional: the site's public origin (https://example.com). When unset, the Host header is used.
+  appOrigin: process.env.APP_ORIGIN || null,
+  // One-click demo sign-in on the landing page. Set DEMO_MODE=false to hide it.
+  demoMode: process.env.DEMO_MODE !== "false",
+  // Optional SMTP connection string (smtp://user:pass@host:587). Without it,
+  // notifications are only shown in the app and logged.
+  smtpUrl: process.env.SMTP_URL || null,
+  mailFrom: process.env.MAIL_FROM || "Sigil <no-reply@sigil.invalid>",
+  // Sign-in attempts allowed per IP address per 15 minutes.
+  loginRateLimit: positiveInt("LOGIN_RATE_LIMIT", 20),
+  // Proxy hops in front of the app (Heroku's router = 1). 0 when the app is reached
+  // directly, so clients can't fake their IP with X-Forwarded-For.
+  trustProxy: Number(process.env.TRUST_PROXY ?? (isProduction ? 1 : 0)),
+  // Wrong passwords in a row before an account is locked, and for how long.
+  lockoutThreshold: positiveInt("LOCKOUT_THRESHOLD", 5),
+  lockoutMinutes: positiveInt("LOCKOUT_MINUTES", 15),
 };

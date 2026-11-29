@@ -21,3 +21,5 @@ node_modules/
 server/dist/
 client/dist/
 .env
+.tmp/
+.claude/worktrees/

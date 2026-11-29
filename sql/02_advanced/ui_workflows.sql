@@ -26,6 +26,10 @@ BEGIN
     IF NEW.status='revoked' AND OLD.status<>'revoked' THEN
         SET NEW.revoked_at=NOW();
     END IF;
+    -- The expiry job marks old proofs 'expired'; one becomes active again only with a new future expiry.
+    IF OLD.status='expired' AND NEW.status='active' AND NEW.expires_at<=NOW() THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Extend the expiry date to reactivate this proof';
+    END IF;
 END$$
 
 CREATE TRIGGER request_before_insert BEFORE INSERT ON CORRECTION_REQUEST

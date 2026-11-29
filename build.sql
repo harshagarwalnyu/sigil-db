@@ -13,10 +13,12 @@ SOURCE sql/01_create/3_pratyush.sql;
 SOURCE sql/01_create/4_ui_support.sql;
 SOURCE sql/01_create/5_views.sql;
 SOURCE sql/01_create/6_app_user.sql;
+SOURCE sql/01_create/7_platform.sql;
 
 -- 2. Advanced commands (before data, so triggers/checks validate the seed rows)
 SOURCE sql/02_advanced/harsh.sql;
 SOURCE sql/02_advanced/ui_workflows.sql;
+SOURCE sql/02_advanced/platform.sql;
 
 -- 3. Seed data
 SOURCE sql/03_seed/1_khalid.sql;

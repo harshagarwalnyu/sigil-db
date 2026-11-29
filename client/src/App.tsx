@@ -1,12 +1,18 @@
-import { useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { homeFor, RequireRole, useAuth } from "./auth";
-import { InstructorHome } from "./pages/InstructorHome";
-import { Login } from "./pages/Login";
-import { RegistrarHome } from "./pages/RegistrarHome";
-import { Registry } from "./pages/Registry";
-import { StudentHome } from "./pages/StudentHome";
-import { Verify } from "./pages/Verify";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { homeFor, RequireRole, RestoreError, useAuth } from "./auth";
+import { PageHeader } from "./components/PageHeader";
+import { Skeleton } from "./components/Skeleton";
+import { ThemeToggle } from "./components/ThemeToggle";
+
+// Each page is its own chunk, loaded when first visited.
+const Landing = lazy(() => import("./pages/Landing").then((m) => ({ default: m.Landing })));
+const Login = lazy(() => import("./pages/Login").then((m) => ({ default: m.Login })));
+const Verify = lazy(() => import("./pages/Verify").then((m) => ({ default: m.Verify })));
+const Registry = lazy(() => import("./pages/Registry").then((m) => ({ default: m.Registry })));
+const StudentHome = lazy(() => import("./pages/StudentHome").then((m) => ({ default: m.StudentHome })));
+const InstructorHome = lazy(() => import("./pages/InstructorHome").then((m) => ({ default: m.InstructorHome })));
+const RegistrarHome = lazy(() => import("./pages/RegistrarHome").then((m) => ({ default: m.RegistrarHome })));
 
 function Shell() {
   const { user, logout } = useAuth();
@@ -28,72 +34,125 @@ function Shell() {
       <Link to="/" className="brand">
         Sigil
       </Link>
-      <nav>
+      <nav aria-label="Main">
         {user && <NavLink to={homeFor[user.role]}>Home</NavLink>}
         <NavLink to="/verify">Verify a proof</NavLink>
         <NavLink to="/registry">Checkpoint registry</NavLink>
       </nav>
       <div className="spacer" />
-      {user ? (
-        <>
-          <span className="muted">
-            {user.username} ({user.role})
-          </span>
-          {signOutError && <span className="error">{signOutError}</span>}
-          <button className="link" onClick={onSignOut}>
-            Sign out
-          </button>
-        </>
-      ) : (
-        <NavLink to="/login">Sign in</NavLink>
-      )}
+      <div className="topbar-user">
+        <ThemeToggle />
+        {user ? (
+          <>
+            <span className="muted">
+              {user.username} ({user.role})
+            </span>
+            {signOutError && (
+              <span className="error" role="alert">
+                {signOutError}
+              </span>
+            )}
+            <button type="button" className="btn-link" onClick={onSignOut}>
+              Sign out
+            </button>
+          </>
+        ) : (
+          <NavLink to="/login">Sign in</NavLink>
+        )}
+      </div>
     </header>
   );
 }
 
 function Home() {
-  const { user, loading } = useAuth();
-  if (loading) return null;
-  return <Navigate to={user ? homeFor[user.role] : "/login"} replace />;
+  const { user, loading, restoreError } = useAuth();
+  if (loading) return <Skeleton variant="card" />;
+  if (user) return <Navigate to={homeFor[user.role]} replace />;
+  return (
+    <>
+      {restoreError && <RestoreError />}
+      <Landing />
+    </>
+  );
+}
+
+function NotFound() {
+  return (
+    <>
+      <PageHeader title="Page not found" />
+      <p>
+        <Link to="/">Go to the start page</Link>
+      </p>
+    </>
+  );
+}
+
+// After client-side navigation, move focus to the new page's heading so keyboard and
+// screen reader users start at the top of the new content (not on the first load).
+function useFocusOnRouteChange() {
+  const { pathname } = useLocation();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    let tries = 0;
+    // Lazy pages may render a moment later, so look for the heading for a short while.
+    const id = window.setInterval(() => {
+      const h1 = document.querySelector<HTMLElement>("main h1");
+      if (h1 || ++tries > 20) {
+        window.clearInterval(id);
+        (h1 ?? document.getElementById("main"))?.focus();
+      }
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [pathname]);
 }
 
 export function App() {
+  useFocusOnRouteChange();
   return (
     <>
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
       <Shell />
-      <main>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/verify" element={<Verify />} />
-          <Route path="/verify/:token" element={<Verify />} />
-          <Route path="/registry" element={<Registry />} />
-          <Route
-            path="/student/*"
-            element={
-              <RequireRole role="student">
-                <StudentHome />
-              </RequireRole>
-            }
-          />
-          <Route
-            path="/instructor/*"
-            element={
-              <RequireRole role="instructor">
-                <InstructorHome />
-              </RequireRole>
-            }
-          />
-          <Route
-            path="/registrar/*"
-            element={
-              <RequireRole role="registrar">
-                <RegistrarHome />
-              </RequireRole>
-            }
-          />
-          <Route path="*" element={<p>Page not found.</p>} />
-        </Routes>
+      <main id="main" tabIndex={-1}>
+        <Suspense fallback={<Skeleton variant="card" />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/verify" element={<Verify />} />
+            <Route path="/verify/:token" element={<Verify />} />
+            <Route path="/registry" element={<Registry />} />
+            <Route
+              path="/student/*"
+              element={
+                <RequireRole role="student">
+                  <StudentHome />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/instructor/*"
+              element={
+                <RequireRole role="instructor">
+                  <InstructorHome />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/registrar/*"
+              element={
+                <RequireRole role="registrar">
+                  <RegistrarHome />
+                </RequireRole>
+              }
+            />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </main>
     </>
   );

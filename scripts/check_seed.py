@@ -35,11 +35,13 @@ def main():
             columns = re.findall(r"^\s+(\w+)\s+(?:INT|VARCHAR|CHAR|DATE|DATETIME|TEXT)\b", body, re.M | re.I)
             db.execute(f"CREATE TABLE {table} ({', '.join(columns)})")
             tables.append(table)
-    assert len(tables) == 14, f"Expected 14 tables, found {tables}"
+    assert len(tables) == 17, f"Expected 17 tables, found {tables}"
+    # Filled by triggers in MySQL (audit, proof views, notifications), not by seed INSERTs.
+    trigger_filled = {"AUDIT_LOG", "PROOF_VIEW", "NOTIFICATION"}
     db.executescript((ROOT / 'sql/01_create/5_views.sql').read_text())
     for path in sorted((ROOT / "sql/03_seed").glob("*.sql")):
         db.executescript(path.read_text())
-    for table in tables:
+    for table in [t for t in tables if t not in trigger_filled]:
         count = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         assert count >= 10, f"{table} has only {count} seed rows"
     grades = db.execute("SELECT * FROM GRADE").fetchall()

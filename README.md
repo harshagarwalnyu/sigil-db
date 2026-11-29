@@ -36,7 +36,37 @@ The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and lo
 Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
 Demo share link for the verifier: `/verify/demo-token-1`.
 
+### Three-minute demo
+1. Open the site and pick **Try as student** (signs in as `student1`). The transcript shows sealed grades; Notifications lists published grades.
+2. Open **Verify a proof** with `/verify/demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
+3. Open **Checkpoint registry** and find the same root (copy button on each row).
+4. Back on the student home, **Proof link activity** now shows that link being opened.
+5. Sign in as `registrar1` or `instructor1` to see the other roles. Five wrong passwords lock an account for 15 minutes.
+
+### Adding your screens (teammates)
+- **Server:** add routes in your file under `server/src/routes/` (the router already checks your role). Take ids from `req.session.user`, never from the request. Validate input with `parse(schema, req.body)`. Run writes through `withActor(req.session.user!.userId, (db) => db.query(...))` so the audit log records who did it. Publish with `publishCheckpoint()` from `server/src/publish.ts`.
+- **Client:** fetch with `useApi("/your/path")` and render with `<PageState loading error data onRetry isEmpty empty>` so loading, empty and error states match. Use `DataTable`, `StatusBanner` and `EmptyState` from `client/src/components/`.
+- **Tests:** add cases to `server/test/` and run `npm test` against a throwaway database.
+
+### Settings (environment variables)
+| Name | Default | What it does |
+|---|---|---|
+| `SIGNING_SECRET` | public demo value | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. |
+| `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
+| `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
+| `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |
+| `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Wrong passwords in a row before an account locks (HTTP 423), and for how long. |
+| `APP_ORIGIN` | unset | Public site origin for the cross-site write check; the Host header is used when unset. |
+
+### Tests
+`npm test` runs the API and database tests (Vitest + Supertest) against the MySQL in your `.env`. They change data, so use a throwaway database: `npm run db:setup -- --reset` first. CI runs them on a fresh MySQL 8.4 for every push.
+
 ### How it fits together
+- **Signatures:** every checkpoint root is signed with Ed25519 (`server/src/signing.ts`). The verifier page checks the signature in the browser with the university's public key. To publish (screen 11), compute the root, sign it with `signCheckpoint()`, then `CALL publish_checkpoint(...)`; the procedure recomputes the root from the sealed grades and refuses a mismatch.
+- **Audit log:** `AUDIT_LOG` is append-only and filled by triggers (grades, corrections, checkpoints, proofs) plus sign-in events. Run user-triggered writes through `withActor(userId, ...)` in `server/src/db.ts` so the log records who did it.
+- **Expiry:** the `expire_proofs_hourly` MySQL event and a 10-minute app timer mark old proofs `expired`.
+- **Validation:** check request input with `parse(schema, req.body)` (zod) from `server/src/http.ts`; bad input becomes a 400 with a readable message.
+- **Logs:** each API call writes one JSON line with a request id; error responses include the same `requestId`.
 - The student, instructor and registrar API routes check the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is. The exceptions are public on purpose: `/api/health`, `/api/auth/*`, and the verifier/registry routes under `/api/public/*`.
 - All SQL uses `?` placeholders (no string building), so input can't inject SQL.
 - Errors raised by our triggers/procedures (SQLSTATE 45000) come back to the UI as readable messages.

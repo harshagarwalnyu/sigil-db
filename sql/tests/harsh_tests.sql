@@ -17,8 +17,12 @@ VALUES (9001, 9001, 'TST-101', 'Test Course', 4, 'TEST-2026'),
 INSERT INTO VERIFIER (verifier_id, organization_name, contact_email) VALUES (9001, 'Test Employer', 'hr@example.com');
 
 INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash)
-VALUES (9001, 9001, 9001, 'B', 'salt1', 'hash9001'),
-       (9002, 9001, 9002, 'A', 'salt2', 'hash9002');
+VALUES (9001, 9001, 9001, 'B', 'salt1', SHA2(CONCAT_WS('|', 9001, 9001, 9001, 'B', 'salt1'), 256)),
+       (9002, 9001, 9002, 'A', 'salt2', SHA2(CONCAT_WS('|', 9002, 9001, 9002, 'A', 'salt2'), 256));
+
+SELECT 'EXPECT ERROR: leaf_hash that is not the hash of the grade fields' AS test;
+INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash)
+VALUES (9009, 9002, 9001, 'A', 'salt9', 'not-the-real-hash');
 
 -- ===== 1. TRIGGERS =====
 SELECT 'EXPECT ERROR: second original grade for same student + course' AS test;
@@ -40,7 +44,11 @@ DELETE FROM GRADE WHERE grade_id = 9001;
 
 -- ===== 3. PROCEDURE =====
 SELECT 'EXPECT OK: publish checkpoint v1 seals both grades (leaf 0 and 1)' AS test;
+SELECT 'EXPECT ERROR: publishing with a root that does not match the grades' AS test;
 CALL publish_checkpoint(9001, 'TEST-2026', 'roothash-v1', 'signature-v1');
+SELECT SHA2(CONCAT(UNHEX(a.leaf_hash), UNHEX(b.leaf_hash)), 256) INTO @root_v1
+FROM GRADE a JOIN GRADE b ON a.grade_id = 9001 AND b.grade_id = 9002;
+CALL publish_checkpoint(9001, 'TEST-2026', @root_v1, 'signature-v1');
 SELECT grade_id, letter_grade, checkpoint_id, leaf_index FROM GRADE WHERE student_id = 9001;
 
 SELECT 'EXPECT ERROR: re-sealing an already published grade' AS test;
@@ -67,8 +75,12 @@ SELECT is_proof_valid(9001) AS valid_proof,
 
 SELECT 'EXPECT OK: correct grade 9001 (B to A), publish v2' AS test;
 INSERT INTO GRADE (grade_id, student_id, course_id, supersedes_grade_id, letter_grade, salt, leaf_hash, change_reason)
-VALUES (9003, 9001, 9001, 9001, 'A', 'salt3', 'hash9003', 'Final exam regraded');
-CALL publish_checkpoint(9001, 'TEST-2026', 'roothash-v2', 'signature-v2');
+VALUES (9003, 9001, 9001, 9001, 'A', 'salt3', SHA2(CONCAT_WS('|', 9003, 9001, 9001, 'A', 'salt3'), 256), 'Final exam regraded');
+SELECT leaf_hash INTO @root_v2 FROM GRADE WHERE grade_id = 9003;  -- one leaf: the root is the leaf
+CALL publish_checkpoint(9001, 'TEST-2026', @root_v2, 'signature-v2');
+
+SELECT 'EXPECT ERROR: editing a published checkpoint' AS test;
+UPDATE MERKLE_CHECKPOINT SET root_hash = REPEAT('0', 64) WHERE university_id = 9001 AND version_no = 1;
 
 SELECT 'EXPECT ERROR: correcting 9001 again (already corrected)' AS test;
 INSERT INTO GRADE (student_id, course_id, supersedes_grade_id, letter_grade, salt, leaf_hash, change_reason)

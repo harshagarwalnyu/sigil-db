@@ -1,6 +1,10 @@
 -- Drops every Sigil table and view so a database you can't DROP (e.g. JawsDB on Heroku)
 -- can be rebuilt with the build.sql statements. WIPES ALL DATA. Not run by build.sql.
 -- Order is reverse dependency order (children first), so it works even with FK checks on.
+DROP EVENT IF EXISTS expire_proofs_hourly;
+DROP TABLE IF EXISTS AUDIT_LOG;
+DROP TABLE IF EXISTS NOTIFICATION;
+DROP TABLE IF EXISTS PROOF_VIEW;
 DROP VIEW IF EXISTS COURSE_CONTEXT;
 DROP TABLE IF EXISTS APP_USER;
 DROP TABLE IF EXISTS CORRECTION_REQUEST;

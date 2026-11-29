@@ -1,4 +1,4 @@
-import mysql from "mysql2/promise";
+import mysql, { type PoolConnection } from "mysql2/promise";
 import { config } from "./config.js";
 
 // One small shared pool. The free JawsDB plan allows 10 connections in total,
@@ -17,4 +17,36 @@ export const pool = mysql.createPool({
 export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
   const [rows] = await pool.query(sql, params);
   return rows as T[];
+}
+
+// Runs signed-in writes on one connection with @sigil_actor set, so the audit
+// triggers record who made the change. Use it for any INSERT/UPDATE/CALL a user triggers:
+//   await withActor(req.session.user!.userId, (db) => db.query("CALL review_correction(?, ?)", [id, ok]));
+export async function withActor<T>(userId: number | null, fn: (db: PoolConnection) => Promise<T>): Promise<T> {
+  const conn = await pool.getConnection();
+  try {
+    await conn.query("SET @sigil_actor = ?", [userId]);
+    return await fn(conn);
+  } finally {
+    // Clear it before the connection goes back to the pool.
+    await conn.query("SET @sigil_actor = NULL").catch(() => undefined);
+    conn.release();
+  }
+}
+
+// App-level audit entries (sign-in events). Database changes are logged by triggers.
+export async function audit(
+  actorUserId: number | null,
+  action: string,
+  entity: string,
+  entityId: number | null,
+  detail?: Record<string, unknown>,
+): Promise<void> {
+  await query("INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)", [
+    actorUserId,
+    action,
+    entity,
+    entityId,
+    detail ? JSON.stringify(detail) : null,
+  ]);
 }

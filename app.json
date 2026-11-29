@@ -14,6 +14,18 @@
     "NODE_ENV": {
       "description": "Run in production mode (HTTPS-only cookies).",
       "value": "production"
+    },
+    "SIGNING_SECRET": {
+      "description": "Derives each university's Ed25519 checkpoint-signing key. Generated for you.",
+      "generator": "secret"
+    },
+    "DEMO_MODE": {
+      "description": "Show one-click demo sign-in on the landing page (true/false).",
+      "value": "true"
+    },
+    "SMTP_URL": {
+      "description": "Optional SMTP connection string for grade emails (smtp://user:pass@host:587). Leave empty to only show notifications in the app.",
+      "required": false
     }
   },
   "scripts": {

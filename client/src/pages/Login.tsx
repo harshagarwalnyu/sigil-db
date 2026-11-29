@@ -1,15 +1,63 @@
 // Screen 1: sign in (Pratyush owns hardening: rate limiting, lockout, etc.).
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import { toApiError, type ApiError } from "../api";
 import { homeFor, useAuth } from "../auth";
+import { StatusBanner } from "../components/StatusBanner";
+import { useDocumentTitle } from "../components/useDocumentTitle";
+import { roleLabel, useDemoAccounts, useDemoLogin } from "../demo";
+
+const minutes = (secs: number | null) => (secs === null ? null : Math.max(1, Math.ceil(secs / 60)));
+const plural = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
+
+// Turns the login endpoint's status codes into plain messages.
+function loginMessage(err: ApiError): string {
+  const m = minutes(err.retryAfterSeconds);
+  switch (err.status) {
+    case 401:
+      return "Wrong username or password";
+    case 423:
+      return m
+        ? `This account is locked after too many failed sign-ins. Try again in ${plural(m)}.`
+        : "This account is locked after too many failed sign-ins. Try again later.";
+    case 429:
+      return m ? `Too many attempts, try again in ${plural(m)}` : "Too many attempts, try again later";
+    default:
+      return err.message;
+  }
+}
+
+function DemoHelper({ formBusy, onBusyChange }: { formBusy: boolean; onBusyChange: (busy: boolean) => void }) {
+  const demo = useDemoAccounts();
+  const { signInAs, busy, error } = useDemoLogin();
+  useEffect(() => onBusyChange(busy !== null), [busy, onBusyChange]);
+  if (demo.accounts.length === 0) return null;
+  return (
+    <div className="demo-helper">
+      <p>
+        <strong>Use a demo account</strong>
+      </p>
+      <div className="demo-buttons">
+        {demo.accounts.map((a) => (
+          <button key={a.username} type="button" className="btn-secondary" onClick={() => signInAs(a)} disabled={busy !== null || formBusy}>
+            {busy === a.username ? "Signing in…" : roleLabel[a.role]}
+          </button>
+        ))}
+      </div>
+      {error && <StatusBanner kind="error">{error}</StatusBanner>}
+    </div>
+  );
+}
 
 export function Login() {
-  const { user, loading, login } = useAuth();
+  useDocumentTitle("Sign in");
+  const { user, loading, login, sessionExpired } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   if (user) return <Navigate to={homeFor[user.role]} replace />;
 
@@ -21,7 +69,7 @@ export function Login() {
       const u = await login(username, password);
       navigate(homeFor[u.role]); // each role lands on its own home screen
     } catch (err) {
-      setError((err as Error).message);
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }
@@ -29,7 +77,8 @@ export function Login() {
 
   return (
     <form className="card narrow" onSubmit={onSubmit}>
-      <h1>Sign in</h1>
+      <h1 tabIndex={-1}>Sign in</h1>
+      {sessionExpired && !error && <StatusBanner kind="info">Your session expired, please sign in again.</StatusBanner>}
       <label>
         Username
         <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
@@ -44,9 +93,16 @@ export function Login() {
           required
         />
       </label>
-      {error && <p className="error">{error}</p>}
-      <button disabled={busy || loading}>{busy ? "Signing in…" : "Sign in"}</button>
+      {error && (
+        <StatusBanner kind={error.status === 423 || error.status === 429 ? "warning" : "error"} requestId={error.requestId}>
+          {loginMessage(error)}
+        </StatusBanner>
+      )}
+      <button type="submit" disabled={busy || demoBusy || loading}>
+        {busy ? "Signing in…" : "Sign in"}
+      </button>
       <p className="muted">Verifiers don't need an account: use "Verify a proof" above.</p>
+      <DemoHelper formBusy={busy} onBusyChange={setDemoBusy} />
     </form>
   );
 }

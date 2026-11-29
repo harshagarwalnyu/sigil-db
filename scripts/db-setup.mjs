@@ -9,6 +9,7 @@
 //
 // It expands build.sql's SOURCE lines and skips DROP DATABASE / CREATE DATABASE / USE,
 // so it works on hosts that give you one fixed database (JawsDB on Heroku).
+import { createPrivateKey, createPublicKey, hkdfSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +18,8 @@ import mysql from "mysql2/promise";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
 // Written to APP_USER's table comment only after every statement has succeeded.
-const DONE_MARK = "sigil-setup-complete";
+// Bump the version when the schema changes, so an older database is not mistaken for current.
+const DONE_MARK = "sigil-setup-v2";
 
 function dbConfig() {
   const url = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
@@ -71,6 +73,54 @@ export function splitStatements(sql) {
   return statements;
 }
 
+// Same key derivation and signed message as server/src/signing.ts (keep in step).
+// Replaces the seed's DEMO-ONLY placeholders with real Ed25519 signatures.
+const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+function universityKey(id, secret) {
+  const seed = Buffer.from(hkdfSync("sha256", secret, "sigil", `university-key:${id}`, 32));
+  const privateKey = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519_PREFIX, seed]), format: "der", type: "pkcs8" });
+  const spki = createPublicKey(privateKey).export({ format: "der", type: "spki" });
+  return { privateKey, publicKeyHex: Buffer.from(spki).subarray(-32).toString("hex") };
+}
+
+async function signSeedCheckpoints(db) {
+  const secret = process.env.SIGNING_SECRET || "sigil-demo-signing-secret";
+  const [universities] = await db.query("SELECT university_id FROM UNIVERSITY");
+  const keys = new Map();
+  for (const { university_id: id } of universities) {
+    const key = universityKey(id, secret);
+    keys.set(id, key);
+    await db.query("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = ?", [key.publicKeyHex, id]);
+  }
+  const [checkpoints] = await db.query(
+    "SELECT checkpoint_id, university_id, term, version_no, root_hash, leaf_count FROM MERKLE_CHECKPOINT WHERE signature LIKE 'DEMO-ONLY%'",
+  );
+  for (const c of checkpoints) {
+    const message = `sigil-checkpoint:v1|${c.university_id}|${c.term}|${c.version_no}|${c.root_hash.toLowerCase()}|${c.leaf_count}`;
+    const signature = sign(null, Buffer.from(message, "utf8"), keys.get(c.university_id).privateKey).toString("hex");
+    await db.query("UPDATE MERKLE_CHECKPOINT SET signature = ? WHERE checkpoint_id = ?", [signature, c.checkpoint_id]);
+  }
+  console.log(`Signed ${checkpoints.length} checkpoints for ${universities.length} universities.`);
+}
+
+// Hosts that don't allow scheduled events can still run Sigil: the app also runs
+// expire_proofs() on a timer. Other errors stop the load.
+const EVENT_DENIED = new Set(["ER_DBACCESS_DENIED_ERROR", "ER_SPECIFIC_ACCESS_DENIED_ERROR", "ER_EVENTS_DB_ERROR"]);
+
+// Runs one statement; DROP/CREATE EVENT without the EVENT privilege only warns.
+async function run(db, statement) {
+  try {
+    await db.query(statement);
+  } catch (err) {
+    const code = statement.replace(/^\s*--.*$/gm, "").trim();
+    if (/^(CREATE|DROP) EVENT\b/i.test(code) && EVENT_DENIED.has(err.code)) {
+      console.warn("This MySQL user can't manage events; the app's timer will expire proofs instead.");
+      return;
+    }
+    throw err;
+  }
+}
+
 async function connect(cfg) {
   const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
   try {
@@ -102,6 +152,12 @@ async function main() {
         console.log(`Database ${cfg.database} is already set up; nothing to do.`);
         return;
       }
+      if (rows.length && String(rows[0].c).startsWith("sigil-setup")) {
+        throw new Error(
+          "This database was set up by an older version of Sigil. Reload it (wipes data) with: " +
+            "npm run db:setup -- --reset (Docker: docker compose down -v, then docker compose up --build).",
+        );
+      }
       if (rows.length) {
         // An earlier run stopped part-way. Don't start the app on half a database.
         throw new Error(
@@ -112,17 +168,22 @@ async function main() {
     }
     if (args.has("--reset")) {
       console.log("Dropping existing Sigil tables...");
-      for (const s of splitStatements(expand("sql/00_reset_tables.sql"))) await db.query(s);
+      for (const s of splitStatements(expand("sql/00_reset_tables.sql"))) await run(db, s);
     }
     console.log(`Loading ${build.length} statements into ${cfg.database} on ${cfg.host}...`);
     for (const [i, s] of build.entries()) {
       try {
-        await db.query(s);
+        await run(db, s);
       } catch (err) {
         console.error(`Statement ${i + 1} failed:\n${s.slice(0, 400)}`);
         throw err;
       }
     }
+    await signSeedCheckpoints(db);
+    // The landing page links to demo proof 1; keep it valid for 90 days from setup.
+    await db.query(
+      "UPDATE DISCLOSURE_PROOF SET expires_at = GREATEST(expires_at, NOW() + INTERVAL 90 DAY) WHERE proof_id = 1 AND status = 'active'",
+    );
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
     await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);
     console.log("Done. Demo logins: student1 / student1-demo (see README).");

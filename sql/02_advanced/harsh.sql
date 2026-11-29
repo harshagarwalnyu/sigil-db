@@ -7,12 +7,15 @@
 --               What the verifier screens check before showing a proof as valid.
 -- 3. PROCEDURE  publish_checkpoint(university_id, term, root_hash, signature)
 --               Seals every unpublished grade of a term into a new Merkle checkpoint.
+-- 4. FUNCTION   merkle_root_of(checkpoint_id)
+--               Recomputes a checkpoint's root from its sealed leaves (used by publish).
 
 DROP TRIGGER IF EXISTS grade_before_insert;
 DROP TRIGGER IF EXISTS grade_before_update;
 DROP TRIGGER IF EXISTS grade_before_delete;
 DROP FUNCTION IF EXISTS is_proof_valid;
 DROP PROCEDURE IF EXISTS publish_checkpoint;
+DROP FUNCTION IF EXISTS merkle_root_of;
 
 DELIMITER $$
 
@@ -98,10 +101,11 @@ BEGIN
         AND NEW.student_id          <=> OLD.student_id
         AND NEW.course_id           <=> OLD.course_id
         AND NEW.supersedes_grade_id <=> OLD.supersedes_grade_id
-        AND NEW.letter_grade        <=> OLD.letter_grade
-        AND NEW.salt                <=> OLD.salt
-        AND NEW.leaf_hash           <=> OLD.leaf_hash
-        AND NEW.change_reason       <=> OLD.change_reason
+        -- BINARY: byte-for-byte, so even a change of letter case counts as an edit
+        AND BINARY NEW.letter_grade  <=> BINARY OLD.letter_grade
+        AND BINARY NEW.salt          <=> BINARY OLD.salt
+        AND BINARY NEW.leaf_hash     <=> BINARY OLD.leaf_hash
+        AND BINARY NEW.change_reason <=> BINARY OLD.change_reason
         AND NEW.recorded_at         <=> OLD.recorded_at
     ) THEN
         SIGNAL SQLSTATE '45000'
@@ -172,6 +176,57 @@ BEGIN
 END$$
 
 -- ---------------------------------------------------------------------------
+-- 4. Merkle root of a checkpoint's sealed leaves, in leaf_index order.
+--    parent = SHA-256(left bytes || right bytes); an odd last hash pairs with itself.
+--    Levels are kept as one hex string (64 characters per hash).
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION merkle_root_of(p_checkpoint INT)
+RETURNS CHAR(64)
+NOT DETERMINISTIC
+READS SQL DATA
+BEGIN
+    DECLARE v_done  INT DEFAULT 0;
+    DECLARE v_hash  CHAR(64);
+    DECLARE v_level LONGTEXT DEFAULT '';
+    DECLARE v_next  LONGTEXT;
+    DECLARE v_n     INT DEFAULT 0;
+    DECLARE v_i     INT;
+    DECLARE v_left  CHAR(64);
+    DECLARE v_right CHAR(64);
+    DECLARE leaves CURSOR FOR
+        SELECT leaf_hash FROM GRADE WHERE checkpoint_id = p_checkpoint ORDER BY leaf_index;
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
+
+    OPEN leaves;
+    read_loop: LOOP
+        FETCH leaves INTO v_hash;
+        IF v_done THEN
+            LEAVE read_loop;
+        END IF;
+        SET v_level = CONCAT(v_level, LOWER(v_hash));
+        SET v_n = v_n + 1;
+    END LOOP;
+    CLOSE leaves;
+
+    IF v_n = 0 THEN
+        RETURN NULL;
+    END IF;
+    WHILE v_n > 1 DO
+        SET v_next = '';
+        SET v_i = 0;
+        WHILE v_i < v_n DO
+            SET v_left = SUBSTRING(v_level, v_i * 64 + 1, 64);
+            SET v_right = IF(v_i + 1 < v_n, SUBSTRING(v_level, (v_i + 1) * 64 + 1, 64), v_left);
+            SET v_next = CONCAT(v_next, SHA2(CONCAT(UNHEX(v_left), UNHEX(v_right)), 256));
+            SET v_i = v_i + 2;
+        END WHILE;
+        SET v_level = v_next;
+        SET v_n = CEIL(v_n / 2);
+    END WHILE;
+    RETURN v_level;
+END$$
+
+-- ---------------------------------------------------------------------------
 -- 3. Publish a checkpoint for one university + term.
 --    root_hash and signature are computed by the app (the private key is never
 --    stored in the database). Creates the next version_no for that term and
@@ -238,6 +293,15 @@ BEGIN
 
         SET v_leaf = v_leaf + 1;
     END LOOP;
+
+    -- The root was computed by the app from the grades it saw. Recompute it here from
+    -- exactly the grades just sealed, so a grade added in between can't leave a
+    -- published root that nobody can verify. Same rule as the verifier: pair hashes
+    -- left to right, parent = SHA-256(left || right), an odd last hash is paired with itself.
+    IF v_leaf <> v_count OR NOT (LOWER(merkle_root_of(v_checkpoint)) <=> LOWER(p_root_hash)) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Root hash does not match the grades being sealed; recompute and try again';
+    END IF;
 
     COMMIT;
 
