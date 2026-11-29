@@ -12,12 +12,26 @@ Live: https://sigil-primary-keys-ea279c830654.herokuapp.com/ (Heroku app `sigil-
 | Pratyush | Sign in 1, instructor 6-8 + app security | `server/src/auth.ts`, `server/src/routes/instructor.ts`, `client/src/pages/Login.tsx`, `InstructorHome.tsx` |
 | Mohammad | Registrar 9-12 + search/sort/CSV export | `server/src/routes/registrar.ts`, `client/src/pages/RegistrarHome.tsx` |
 
-### Run it locally
-1. Install Node.js 26 LTS (26.13 or newer) and MySQL 8.4, then build the database: `mysql -u root -p < build.sql`.
-2. `npm install`
-3. Copy `.env.example` to `.env` and fill in your MySQL login.
-4. In two terminals: `npm run dev:server` (API on :3000) and `npm run dev:client` (open the URL it prints).
-5. Production build: `npm run build`, then `npm start` (serves the app on :3000).
+### Run it
+
+**Option 1: Docker (one command).** Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then:
+```bash
+git clone https://github.com/harshagarwalnyu/sigil-db && cd sigil-db
+docker compose up --build
+```
+Open http://localhost:3000. The first start loads the schema and demo data. Stop with Ctrl+C; `docker compose down -v` also deletes the data.
+
+**Option 2: Deploy your own copy to Heroku.**
+
+[![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/harshagarwalnyu/sigil-db)
+
+The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
+
+**Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
+1. `npm install`
+2. Copy `.env.example` to `.env` and fill in your MySQL login.
+3. `npm run db:setup` (creates the `sigil` database and loads tables, triggers, procedures and seed data; no `mysql` client needed).
+4. `npm run build`, then `npm start`, and open http://localhost:3000. For live reload while coding, run `npm run dev:server` and `npm run dev:client` in two terminals instead.
 
 Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
 Demo share link for the verifier: `/verify/demo-token-1`.
@@ -30,10 +44,10 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 - Heroku builds with `npm run build` and starts with the `Procfile`. Pushing to `main` redeploys once GitHub auto-deploy is turned on.
 
 ### Heroku database notes
-JawsDB gives one fixed database (its name is the last part of `JAWSDB_URL`), so `build.sql`'s `DROP DATABASE`, `CREATE DATABASE` and `USE sigil` statements must not run there. To reload it from the repo root:
+JawsDB gives one fixed database, so `npm run db:setup` skips `build.sql`'s `DROP DATABASE`, `CREATE DATABASE` and `USE` lines. To reload the live database (wipes all data):
 ```bash
-mysql -h <host> -u <user> -p <jawsdb_database> < sql/00_reset_tables.sql   # drops our tables (wipes the data!)
-grep -vE '^(DROP DATABASE|CREATE DATABASE|USE )' build.sql | mysql -h <host> -u <user> -p <jawsdb_database>
+heroku run "npm run db:setup -- --reset" -a sigil-primary-keys
+heroku ps:restart -a sigil-primary-keys
 ```
 The free JawsDB account can't run `CREATE USER`, so the Part 3 GRANT script has to be demonstrated on a local MySQL.
 
@@ -133,8 +147,7 @@ exception to append-only grades, fixture cryptography, and verification limits.
 - `report-evidence/`: actual MySQL schema/data/count outputs and test results.
 - `docs/milestone3-review.md`: rubric assessment and remaining submission tasks.
 
-`REPORT.pdf` is prepared separately. The report must contain actual screenshots
-and team names/NetIDs; the individual peer evaluation is submitted separately.
+The individual peer evaluation is submitted separately.
 
 To refresh the SQL export and report evidence after a clean build:
 

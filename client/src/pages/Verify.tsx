@@ -144,7 +144,9 @@ export function Verify() {
                 : checks === null
                   ? "Checking hashes in your browser…"
                   : allVerified
-                    ? "Every grade matches the Merkle root in the public registry. University signatures are demo placeholders, so this shows the data is consistent with what was published here, not independently signed."
+                    ? checks.every((c) => c.signature === "demo")
+                      ? "Every grade matches the Merkle root in the public registry. University signatures are demo placeholders, so this shows the data is consistent with what was published here, not independently signed."
+                      : "Every grade matches the Merkle root in the public registry. University signatures were not verified."
                     : "Some grades failed the cryptographic check. Don't trust them."}
             </p>
           )}
