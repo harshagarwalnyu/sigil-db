@@ -138,7 +138,7 @@ studentRouter.get(
 
 const NewProof = z
   .object({
-    grade_ids: z.array(z.number().int().positive()).min(1, "pick at least one grade").max(30),
+    grade_ids: z.array(z.number().int().positive()).min(1, "pick at least one grade").max(100, "a proof can hold up to 100 grades"),
     verifier_id: z.number().int().positive().optional(),
     organization_name: z.string().trim().min(1, "is required").max(100).optional(),
     contact_email: z.string().trim().toLowerCase().email("is not an email address").max(50).optional(),
@@ -170,9 +170,11 @@ studentRouter.post(
             ];
             if (found.length === 0) throw new HttpError(400, "That organization doesn't exist");
           } else {
-            const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE contact_email = ?", [
+            const [found] = (await db.query("SELECT verifier_id, organization_name FROM VERIFIER WHERE contact_email = ?", [
               body.contact_email,
-            ])) as unknown as [{ verifier_id: number }[]];
+            ])) as unknown as [{ verifier_id: number; organization_name: string }[]];
+            if (found[0] && found[0].organization_name.trim().toLowerCase() !== body.organization_name!.toLowerCase())
+              throw new HttpError(409, `That email is already registered to ${found[0].organization_name}. Pick it from the list.`);
             if (found[0]) verifierId = found[0].verifier_id;
             else {
               [verifierId] = await nextIds(db, "VERIFIER");

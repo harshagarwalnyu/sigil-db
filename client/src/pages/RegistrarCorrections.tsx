@@ -27,8 +27,17 @@ interface Req {
   instructor: string;
 }
 
-function Review({ r, onDone }: { r: Req; onDone: (message: string) => void }) {
-  const [comment, setComment] = useState("");
+function Review({
+  r,
+  comment,
+  setComment,
+  onDone,
+}: {
+  r: Req;
+  comment: string;
+  setComment: (text: string) => void;
+  onDone: (message: string) => void;
+}) {
   const [rejecting, setRejecting] = useState(false);
   const action = useAction();
 
@@ -92,6 +101,7 @@ function Review({ r, onDone }: { r: Req; onDone: (message: string) => void }) {
 export function RegistrarCorrections() {
   const { data, apiError, loading, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
   const [message, setMessage] = useState<string | null>(null);
+  const [comments, setComments] = useState<Record<number, string>>({});
   return (
     <section>
       <PageHeader
@@ -115,6 +125,8 @@ export function RegistrarCorrections() {
                   <Review
                     key={r.request_id}
                     r={r}
+                    comment={comments[r.request_id] ?? ""}
+                    setComment={(text) => setComments((all) => ({ ...all, [r.request_id]: text }))}
                     onDone={(m) => {
                       setMessage(m);
                       reload();

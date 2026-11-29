@@ -33,10 +33,11 @@ const sortLabels: Record<SortKey, string> = {
 
 function toCsv(rows: Row[]): string {
   const cols: (keyof Row)[] = ["grade_id", "recorded_at", "netid", "student", "course_code", "term", "letter_grade", "entry_type", "supersedes_grade_id", "change_reason", "version_no", "leaf_hash"];
-  // Quote every cell; a leading = + - @ is prefixed so spreadsheets don't run it as a formula.
+  // Quote every cell, and prefix anything a spreadsheet could read as a formula (OWASP CSV
+  // injection: = + - @, tab, carriage return, and their full-width forms) with an apostrophe.
   const cell = (v: unknown) => {
     let s = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@]/.test(s)) s = `'${s}`;
+    if (/^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/.test(s)) s = `'${s}`;
     return `"${s.replace(/"/g, '""')}"`;
   };
   return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
@@ -111,7 +112,7 @@ export function RegistrarLedger() {
         <p className="muted" role="status">
           {rows.length} {rows.length === 1 ? "entry" : "entries"}
           {q ? ` matching “${q}”` : ""}
-          {rows.length === 1000 ? " (first 1000; narrow the search)" : ""}
+          {rows.length === 5000 ? " (the newest 5000; narrow the search to see older ones)" : ""}
         </p>
       )}
       <PageState

@@ -17,6 +17,7 @@ interface Options {
 }
 
 const NEW = "new";
+const MAX_GRADES = 100; // same limit as the API
 
 export function CreateProof() {
   const { data, apiError, loading, reload } = useApi<Options>("/student/proof-options");
@@ -40,6 +41,7 @@ export function CreateProof() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (picked.size === 0) return setFormError("Pick at least one grade to share.");
+    if (picked.size > MAX_GRADES) return setFormError(`A proof can hold up to ${MAX_GRADES} grades.`);
     if (!verifier) return setFormError("Choose who you're sharing with.");
     if (verifier === NEW && (!orgName.trim() || !orgEmail.trim()))
       return setFormError("Enter the organization's name and contact email.");
@@ -59,7 +61,8 @@ export function CreateProof() {
       <section>
         <PageHeader title="Your proof link is ready" />
         <StatusBanner kind="success">
-          Copy it now: for security Sigil keeps only a fingerprint of the link, so it can't be shown again.
+          Copy it now: Sigil keeps only a fingerprint of the link, so it can't be shown again. Anyone you give it to can
+          open it until it expires or you revoke it.
         </StatusBanner>
         <div className="link-box">
           <code className="hash">{link}</code>
@@ -102,7 +105,7 @@ export function CreateProof() {
             <fieldset>
               <legend>1. Grades to include</legend>
               <div className="pick-actions">
-                <button type="button" className="btn-link" onClick={() => setPicked(new Set(d.grades.map((g) => g.grade_id)))}>
+                <button type="button" className="btn-link" onClick={() => setPicked(new Set(d.grades.slice(0, MAX_GRADES).map((g) => g.grade_id)))}>
                   Select all
                 </button>
                 {picked.size > 0 && (

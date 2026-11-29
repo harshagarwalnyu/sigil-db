@@ -114,14 +114,16 @@ registrarRouter.get(
   }),
 );
 
-const PublishBody = z.object({ term: z.string().trim().min(1).max(50) }).strict();
+const PublishBody = z
+  .object({ term: z.string().trim().min(1).max(50), expected_count: z.number().int().positive().optional() })
+  .strict();
 
 // Screen 11: compute, sign and publish the term's next checkpoint.
 registrarRouter.post(
   "/publish",
   asyncHandler(async (req, res) => {
-    const { term } = parse(PublishBody, req.body ?? {});
-    const fields = await publishCheckpoint(req.session.user!.userId, req.session.user!.universityId!, term);
+    const { term, expected_count } = parse(PublishBody, req.body ?? {});
+    const fields = await publishCheckpoint(req.session.user!.userId, req.session.user!.universityId!, term, expected_count);
     clearRegistryCache();
     res.status(201).json(fields);
   }),
@@ -151,7 +153,7 @@ registrarRouter.get(
          AND (? IS NULL OR s.netid LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ? OR c.course_code LIKE ?
               OR CAST(g.grade_id AS CHAR) = ?)
        ORDER BY g.recorded_at DESC, g.grade_id DESC
-       LIMIT 1000`,
+       LIMIT 5000`,
       [req.session.user!.universityId, term || null, term || null, like, like, like, like, like, q || null],
     );
     res.json({ rows });

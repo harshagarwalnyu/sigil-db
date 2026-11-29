@@ -44,8 +44,11 @@ export function InstructorGrades() {
   const filled = open.filter((s) => entries[s.student_id]);
   const changed = open.some((s) => (entries[s.student_id] ?? null) !== s.draft_grade);
 
+  // Only the rows changed since the roster loaded, so another tab's saves aren't overwritten.
   async function saveDrafts() {
-    const grades = open.map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id] ?? null }));
+    const grades = open
+      .filter((s) => (entries[s.student_id] ?? null) !== s.draft_grade)
+      .map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id] ?? null }));
     if (await action.run(() => api(`/instructor/courses/${courseId}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students can't see them."))
       reload();
   }
@@ -102,7 +105,13 @@ export function InstructorGrades() {
                         aria-label={`Grade for ${s.first_name} ${s.last_name}`}
                         value={entries[s.student_id] ?? ""}
                         disabled={!d.course.open || action.busy}
-                        onChange={(e) => setEntries({ ...entries, [s.student_id]: e.target.value })}
+                        onChange={(e) => {
+                          // The blank choice clears the grade (no entry), never an empty string.
+                          const next = { ...entries };
+                          if (e.target.value) next[s.student_id] = e.target.value;
+                          else delete next[s.student_id];
+                          setEntries(next);
+                        }}
                       >
                         <option value="">-</option>
                         {LETTERS.map((l) => (

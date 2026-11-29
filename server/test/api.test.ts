@@ -358,7 +358,8 @@ describe("role screens", () => {
     expect(submit.status).toBe(200);
     const after = await agent.get("/api/instructor/courses/11/roster");
     expect(after.body.roster.every((s: { entry_state: string }) => s.entry_state === "Submitted")).toBe(true);
-    expect((await agent.post("/api/instructor/courses/11/submit").send({ grades: ids.map((id) => ({ student_id: id, letter_grade: "A" })) })).status).toBe(400);
+    expect((await agent.post("/api/instructor/courses/11/submit").send({ grades: ids.map((id) => ({ student_id: id, letter_grade: "A" })) })).status).toBe(409);
+    expect((await agent.put("/api/instructor/courses/11/drafts").send({ grades: [{ student_id: ids[0], letter_grade: "B" }] })).status).toBe(409);
     expect((await agent.get("/api/instructor/courses/2/roster")).status).toBe(404);
   });
 
@@ -370,7 +371,9 @@ describe("role screens", () => {
     expect((await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: target.letter_grade, change_reason: "Same grade" })).status).toBe(400);
     const made = await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "A", change_reason: "Regraded the final project" });
     expect(made.status).toBe(201);
-    expect((await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "A", change_reason: "Again please" })).status).toBe(400);
+    expect((await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "A", change_reason: "Again please" })).status).toBe(409);
+    const stranger = await signIn("instructor2");
+    expect((await stranger.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "B", change_reason: "Not my course" })).status).toBe(404);
 
     const other = await signIn("registrar2");
     expect((await other.post(`/api/registrar/corrections/${made.body.request_id}`).send({ approve: true })).status).toBe(400); // other university
@@ -388,7 +391,8 @@ describe("role screens", () => {
     const terms = await registrar.get("/api/registrar/publish");
     const spring = terms.body.terms.find((t: { term: string }) => t.term === "Spring 2026");
     expect(Number(spring.unpublished)).toBeGreaterThan(0);
-    const published = await registrar.post("/api/registrar/publish").send({ term: "Spring 2026" });
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) + 5 })).status).toBe(409);
+    const published = await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) });
     expect(published.status).toBe(201);
     expect(published.body.version_no).toBe(Number(spring.latest_version) + 1);
     const registry = await request(app).get("/api/public/checkpoints?university_id=1&term=Spring%202026");

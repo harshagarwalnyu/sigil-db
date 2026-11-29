@@ -7,7 +7,7 @@ import { buildTree } from "./merkle.js";
 import { signCheckpoint } from "./signing.js";
 import { HttpError } from "./http.js";
 
-export async function publishCheckpoint(actorUserId: number | null, universityId: number, term: string) {
+export async function publishCheckpoint(actorUserId: number | null, universityId: number, term: string, expectedCount?: number) {
   return withActor(actorUserId, async (db) => {
     const lock = `sigil-publish:${universityId}:${term}`.slice(0, 64);
     const [[got]] = (await db.query("SELECT GET_LOCK(?, 10) AS ok", [lock])) as unknown as [{ ok: number }[]];
@@ -21,6 +21,9 @@ export async function publishCheckpoint(actorUserId: number | null, universityId
         [universityId, term],
       )) as unknown as [{ leaf_hash: string }[]];
       if (leaves.length === 0) throw new HttpError(400, "No unpublished grades for this term");
+      // The registrar confirmed a number of grades; if more arrived since, ask again.
+      if (expectedCount !== undefined && leaves.length !== expectedCount)
+        throw new HttpError(409, `${leaves.length} grades are waiting now, not ${expectedCount}. Review the term and confirm again.`);
       const [[v]] = (await db.query(
         "SELECT COALESCE(MAX(version_no), 0) + 1 AS next FROM MERKLE_CHECKPOINT WHERE university_id = ? AND term = ?",
         [universityId, term],
