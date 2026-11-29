@@ -16,6 +16,9 @@ import { studentRouter } from "./routes/student.js";
 const app = express();
 const MySQLStore = MySQLStoreFactory(session);
 
+// Preserve the query parameter shapes used by the registry's filter validation.
+app.set("query parser", "extended");
+
 // Heroku terminates HTTPS at its router; trust it so secure cookies work.
 app.set("trust proxy", 1);
 app.use(helmet());
@@ -57,8 +60,8 @@ app.use("/api", (_req, _res, next) => next(new HttpError(404, "Not found")));
 // Serve the built React app; any other GET falls back to index.html (client routing).
 const clientDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../client/dist");
 app.use(express.static(clientDist));
-app.get("*", (_req, res) => {
-  res.sendFile(path.join(clientDist, "index.html"));
+app.get("/{*splat}", (_req, res) => {
+  res.sendFile("index.html", { root: clientDist });
 });
 
 app.use(errorHandler);
