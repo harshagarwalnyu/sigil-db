@@ -58,7 +58,7 @@ publicRouter.get(
 // is_proof_valid() (our stored function) decides whether grades may be shown.
 publicRouter.get(
   "/proofs/:token",
-  asyncHandler(async (req, res) => {
+  async (req, res) => {
     res.set("Cache-Control", "no-store"); // proof results must never be cached
     const tokenHash = createHash("sha256").update(req.params.token).digest("hex");
     const [proof] = await query<{
@@ -145,5 +145,5 @@ publicRouter.get(
       },
       grades,
     });
-  }),
+  },
 );
