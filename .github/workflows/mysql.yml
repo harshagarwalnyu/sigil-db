@@ -12,13 +12,19 @@ jobs:
         with:
           python-version: '3.12'
       - name: Start disposable MySQL 8.4
-        run: docker run -d --name sigil-mysql -e MYSQL_ROOT_PASSWORD=sigil-ci mysql:8.4 --log-bin-trust-function-creators=1
+        run: |
+          # Random per-run root password for the throwaway container; later steps read MYSQL_PWD.
+          pw=$(openssl rand -hex 16)
+          echo "::add-mask::$pw"
+          echo "MYSQL_PWD=$pw" >> "$GITHUB_ENV"
+          docker run -d --name sigil-mysql -e MYSQL_ROOT_PASSWORD="$pw" mysql:8.4 --log-bin-trust-function-creators=1
       - name: Check seed hashes independently
         run: python scripts/check_seed.py
       - name: Wait for MySQL
         run: |
           for attempt in $(seq 1 60); do
-            if docker exec -e MYSQL_PWD=sigil-ci sigil-mysql mysql -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+            # TCP, not the socket: the image's temporary init server is socket-only, then restarts
+            if docker exec -e MYSQL_PWD sigil-mysql mysql -uroot -h127.0.0.1 --protocol=tcp -e 'SELECT 1' >/dev/null 2>&1; then
               exit 0
             fi
             sleep 2
@@ -26,10 +32,6 @@ jobs:
           docker logs sigil-mysql
           exit 1
       - name: Build and test
-        env:
-          MYSQL_PWD: sigil-ci
         run: python scripts/validate.py --container sigil-mysql --rebuild
       - name: Import standalone submission SQL
-        env:
-          MYSQL_PWD: sigil-ci
         run: docker exec -i -e MYSQL_PWD sigil-mysql mysql --user=root --batch < COMMANDS.sql > /tmp/sigil-bundle-import.log
