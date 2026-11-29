@@ -36,7 +36,25 @@ The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and lo
 Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
 Demo share link for the verifier: `/verify/demo-token-1`.
 
+### Settings (environment variables)
+| Name | Default | What it does |
+|---|---|---|
+| `SIGNING_SECRET` | public demo value | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. |
+| `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
+| `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
+| `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |
+| `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Wrong passwords in a row before an account locks (HTTP 423), and for how long. |
+| `APP_ORIGIN` | unset | Public site origin for the cross-site write check; the Host header is used when unset. |
+
+### Tests
+`npm test` runs the API and database tests (Vitest + Supertest) against the MySQL in your `.env`. They change data, so use a throwaway database: `npm run db:setup -- --reset` first. CI runs them on a fresh MySQL 8.4 for every push.
+
 ### How it fits together
+- **Signatures:** every checkpoint root is signed with Ed25519 (`server/src/signing.ts`). The verifier page checks the signature in the browser with the university's public key. To publish (screen 11), compute the root, sign it with `signCheckpoint()`, then `CALL publish_checkpoint(...)`; the procedure recomputes the root from the sealed grades and refuses a mismatch.
+- **Audit log:** `AUDIT_LOG` is append-only and filled by triggers (grades, corrections, checkpoints, proofs) plus sign-in events. Run user-triggered writes through `withActor(userId, ...)` in `server/src/db.ts` so the log records who did it.
+- **Expiry:** the `expire_proofs_hourly` MySQL event and a 10-minute app timer mark old proofs `expired`.
+- **Validation:** check request input with `parse(schema, req.body)` (zod) from `server/src/http.ts`; bad input becomes a 400 with a readable message.
+- **Logs:** each API call writes one JSON line with a request id; error responses include the same `requestId`.
 - The student, instructor and registrar API routes check the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is. The exceptions are public on purpose: `/api/health`, `/api/auth/*`, and the verifier/registry routes under `/api/public/*`.
 - All SQL uses `?` placeholders (no string building), so input can't inject SQL.
 - Errors raised by our triggers/procedures (SQLSTATE 45000) come back to the UI as readable messages.
