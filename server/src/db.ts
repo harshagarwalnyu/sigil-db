@@ -42,6 +42,26 @@ export async function withActor<T>(userId: number | null, fn: (db: PoolConnectio
   }
 }
 
+// Runs fn while holding a MySQL named lock, so two requests can't pick the same
+// app-assigned id (grade, proof and verifier ids are chosen here: a grade's id is part of its hash).
+export async function withLock<T>(db: PoolConnection, name: string, fn: () => Promise<T>): Promise<T> {
+  const [[got]] = (await db.query("SELECT GET_LOCK(?, 10) AS ok", [name])) as unknown as [{ ok: number }[]];
+  if (!got?.ok) throw new Error("Busy, try again");
+  try {
+    return await fn();
+  } finally {
+    await db.query("SELECT RELEASE_LOCK(?)", [name]);
+  }
+}
+
+// Next unused ids for a table whose ids the app assigns. Call inside withLock.
+export async function nextIds(db: PoolConnection, table: "GRADE" | "DISCLOSURE_PROOF" | "VERIFIER", count = 1): Promise<number[]> {
+  const column = { GRADE: "grade_id", DISCLOSURE_PROOF: "proof_id", VERIFIER: "verifier_id" }[table];
+  const [[row]] = (await db.query(`SELECT COALESCE(MAX(${column}), 0) AS top FROM ${table}`)) as unknown as [{ top: number }[]];
+  const start = Number(row!.top) + 1;
+  return Array.from({ length: count }, (_, i) => start + i);
+}
+
 // App-level audit entries (sign-in events). Database changes are logged by triggers.
 export async function audit(
   actorUserId: number | null,

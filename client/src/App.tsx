@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import type { Role } from "./api";
 import { homeFor, RequireRole, RestoreError, useAuth } from "./auth";
 import { PageHeader } from "./components/PageHeader";
 import { Skeleton } from "./components/Skeleton";
@@ -14,6 +15,25 @@ const Registry = lazy(() => import("./pages/Registry").then((m) => ({ default: m
 const StudentHome = lazy(() => import("./pages/StudentHome").then((m) => ({ default: m.StudentHome })));
 const InstructorHome = lazy(() => import("./pages/InstructorHome").then((m) => ({ default: m.InstructorHome })));
 const RegistrarHome = lazy(() => import("./pages/RegistrarHome").then((m) => ({ default: m.RegistrarHome })));
+const StudentHistory = lazy(() => import("./pages/StudentHistory").then((m) => ({ default: m.StudentHistory })));
+const StudentProofs = lazy(() => import("./pages/StudentProofs").then((m) => ({ default: m.StudentProofs })));
+const CreateProof = lazy(() => import("./pages/CreateProof").then((m) => ({ default: m.CreateProof })));
+const InstructorGrades = lazy(() => import("./pages/InstructorGrades").then((m) => ({ default: m.InstructorGrades })));
+const InstructorCorrections = lazy(() => import("./pages/InstructorCorrections").then((m) => ({ default: m.InstructorCorrections })));
+const RegistrarCorrections = lazy(() => import("./pages/RegistrarCorrections").then((m) => ({ default: m.RegistrarCorrections })));
+const RegistrarPublish = lazy(() => import("./pages/RegistrarPublish").then((m) => ({ default: m.RegistrarPublish })));
+const RegistrarLedger = lazy(() => import("./pages/RegistrarLedger").then((m) => ({ default: m.RegistrarLedger })));
+
+// Each role's own pages, shown in the top bar after Home.
+const roleLinks: Record<Role, { to: string; label: string }[]> = {
+  student: [{ to: "/student/proofs", label: "My proof links" }],
+  instructor: [{ to: "/instructor/corrections", label: "Corrections" }],
+  registrar: [
+    { to: "/registrar/corrections", label: "Corrections" },
+    { to: "/registrar/publish", label: "Publish" },
+    { to: "/registrar/ledger", label: "Ledger" },
+  ],
+};
 
 function Shell() {
   const { user, logout } = useAuth();
@@ -36,7 +56,17 @@ function Shell() {
         Sigil
       </Link>
       <nav aria-label="Main">
-        {user && <NavLink to={homeFor[user.role]}>Home</NavLink>}
+        {user && (
+          <NavLink to={homeFor[user.role]} end>
+            Home
+          </NavLink>
+        )}
+        {user &&
+          roleLinks[user.role].map((l) => (
+            <NavLink key={l.to} to={l.to}>
+              {l.label}
+            </NavLink>
+          ))}
         <NavLink to="/verify">Verify a proof</NavLink>
         <NavLink to="/registry">Checkpoint registry</NavLink>
       </nav>
@@ -127,30 +157,17 @@ export function App() {
             <Route path="/verify" element={<Verify />} />
             <Route path="/verify/:token" element={<Verify />} />
             <Route path="/registry" element={<Registry />} />
-            <Route
-              path="/student/*"
-              element={
-                <RequireRole role="student">
-                  <StudentHome />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="/instructor/*"
-              element={
-                <RequireRole role="instructor">
-                  <InstructorHome />
-                </RequireRole>
-              }
-            />
-            <Route
-              path="/registrar/*"
-              element={
-                <RequireRole role="registrar">
-                  <RegistrarHome />
-                </RequireRole>
-              }
-            />
+            <Route path="/student" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
+            <Route path="/student/courses/:courseId" element={<RequireRole role="student"><StudentHistory /></RequireRole>} />
+            <Route path="/student/proofs" element={<RequireRole role="student"><StudentProofs /></RequireRole>} />
+            <Route path="/student/proofs/new" element={<RequireRole role="student"><CreateProof /></RequireRole>} />
+            <Route path="/instructor" element={<RequireRole role="instructor"><InstructorHome /></RequireRole>} />
+            <Route path="/instructor/courses/:courseId" element={<RequireRole role="instructor"><InstructorGrades /></RequireRole>} />
+            <Route path="/instructor/corrections" element={<RequireRole role="instructor"><InstructorCorrections /></RequireRole>} />
+            <Route path="/registrar" element={<RequireRole role="registrar"><RegistrarHome /></RequireRole>} />
+            <Route path="/registrar/corrections" element={<RequireRole role="registrar"><RegistrarCorrections /></RequireRole>} />
+            <Route path="/registrar/publish" element={<RequireRole role="registrar"><RegistrarPublish /></RequireRole>} />
+            <Route path="/registrar/ledger" element={<RequireRole role="registrar"><RegistrarLedger /></RequireRole>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

@@ -1,4 +1,5 @@
-// Student area (Khalid): screen 2 transcript. TODO: screens 3-5.
+// Student area: screen 2 transcript (grade history, proofs: StudentHistory, CreateProof, StudentProofs).
+import { Link } from "react-router-dom";
 import { useAuth } from "../auth";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
@@ -36,7 +37,13 @@ export function StudentHome() {
   const firstName = user?.displayName?.split(" ")[0];
   return (
     <section>
-      <PageHeader title="My transcript" subtitle={firstName ? `Hi ${firstName}. Your courses, oldest term first.` : undefined} />
+      <PageHeader title="My transcript" subtitle={firstName ? `Hi ${firstName}. Your courses, oldest term first. Open a course to see its grade history.` : undefined}
+        actions={
+          <Link className="btn" to="/student/proofs/new">
+            Share grades
+          </Link>
+        }
+      />
       <PageState
         loading={loading}
         error={apiError}
@@ -66,7 +73,9 @@ export function StudentHome() {
                   <tr key={r.course_id}>
                     <td>{r.term}</td>
                     <td>
-                      {r.course_code}: {r.title}
+                      <Link to={`/student/courses/${r.course_id}`}>
+                        {r.course_code}: {r.title}
+                      </Link>
                     </td>
                     <td>{r.credit_hours}</td>
                     <td>

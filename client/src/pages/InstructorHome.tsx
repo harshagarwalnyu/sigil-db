@@ -1,5 +1,6 @@
-// Instructor area (Pratyush): screen 6 courses. TODO: screens 7-8.
+// Instructor area: screen 6 courses (grade entry: InstructorGrades; corrections: InstructorCorrections).
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
@@ -36,7 +37,7 @@ export function InstructorHome() {
   const isPast = (utc: string) => deadlineMs(utc) < now;
   return (
     <section>
-      <PageHeader title="My courses" />
+      <PageHeader title="My courses" subtitle="Open a course to enter or submit grades." />
       <PageState
         loading={loading}
         error={apiError}
@@ -51,7 +52,9 @@ export function InstructorHome() {
               <tr key={c.course_id}>
                 <td>{c.term}</td>
                 <td>
-                  {c.course_code}: {c.title}
+                  <Link to={`/instructor/courses/${c.course_id}`}>
+                    {c.course_code}: {c.title}
+                  </Link>
                 </td>
                 <td>{c.section}</td>
                 <td>
