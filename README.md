@@ -13,7 +13,7 @@ Live: https://sigil-primary-keys-ea279c830654.herokuapp.com/ (Heroku app `sigil-
 | Mohammad | Registrar 9-12 + search/sort/CSV export | `server/src/routes/registrar.ts`, `client/src/pages/RegistrarHome.tsx` |
 
 ### Run it locally
-1. Install Node.js 22.9 or newer (22.x) and MySQL 8.4, then build the database: `mysql -u root -p < build.sql`.
+1. Install Node.js 26 LTS (26.13 or newer) and MySQL 8.4, then build the database: `mysql -u root -p < build.sql`.
 2. `npm install`
 3. Copy `.env.example` to `.env` and fill in your MySQL login.
 4. In two terminals: `npm run dev:server` (API on :3000) and `npm run dev:client` (open the URL it prints).
