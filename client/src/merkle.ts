@@ -32,7 +32,10 @@ export interface GradeCheck {
 const hex = (bytes: ArrayBuffer | Uint8Array) =>
   Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 
+const HASH = /^[0-9a-f]{64}$/i;
+
 function fromHex(h: string): Uint8Array {
+  if (!HASH.test(h)) throw new Error("Malformed hash in proof");
   const out = new Uint8Array(h.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
   return out;
@@ -50,6 +53,7 @@ export async function checkGrade(g: DisclosedGrade, publishedRoots: Map<number, 
 
   let running = fromHex(g.leaf_hash);
   for (const step of g.merkle_path) {
+    if (step.side !== "left" && step.side !== "right") throw new Error("Malformed proof path");
     const sibling = fromHex(step.hash);
     const joined = new Uint8Array(64);
     if (step.side === "left") {

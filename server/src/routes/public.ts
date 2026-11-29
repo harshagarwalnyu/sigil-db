@@ -119,7 +119,7 @@ publicRouter.get(
       );
       treeByCheckpoint.set(id, buildTree(leaves.map((l) => l.leaf_hash)));
     }
-    const grades = rows.map((r) => ({
+    const grades: (GradeRow & { merkle_path: unknown })[] = rows.map((r) => ({
       ...r,
       merkle_path: merklePath(treeByCheckpoint.get(r.checkpoint_id)!, r.leaf_index),
     }));
@@ -127,6 +127,14 @@ publicRouter.get(
     // A valid proof always reveals at least one grade. If the re-checked grade query
     // came back empty, the proof stopped being valid between the two queries.
     if (status === "Valid" && grades.length === 0) status = "Invalid or outdated grades";
+    // One last check after the tree work, so a proof revoked or expired meanwhile reveals nothing.
+    if (status === "Valid") {
+      const [still] = await query<{ ok: number }>("SELECT is_proof_valid(?) AS ok", [proof.proof_id]);
+      if (!still?.ok) {
+        status = "Invalid or outdated grades";
+        grades.length = 0;
+      }
+    }
 
     res.json({
       proof: {
