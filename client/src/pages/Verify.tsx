@@ -64,7 +64,7 @@ export function Verify() {
 
   const [checks, setChecks] = useState<GradeCheck[] | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
 
   // Run the cryptographic checks whenever a new result arrives.
   useEffect(() => {
@@ -96,13 +96,24 @@ export function Verify() {
     if (navigator.share) {
       await navigator.share({ title: "Sigil grade proof", url }).catch(() => undefined);
     } else {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      try {
+        await navigator.clipboard.writeText(url);
+        setCopied("Link copied");
+      } catch {
+        setCopied("Copy the link from the address bar");
+      }
+      setTimeout(() => setCopied(null), 2500);
     }
   }
 
   const allVerified = checks !== null && checks.every((c) => c.leafOk && c.pathOk && c.registryOk);
+  // The headline only says "Valid" once the browser checks have passed too.
+  const headline = (r: Result) => {
+    if (r.proof.status !== "Valid") return { text: r.proof.status, cls: "error" };
+    if (checkError || (checks !== null && !allVerified)) return { text: "Failed verification", cls: "error" };
+    if (checks === null) return { text: "Checking…", cls: "muted" };
+    return { text: "Valid", cls: "ok" };
+  };
 
   return (
     <section>
@@ -116,10 +127,10 @@ export function Verify() {
       {data && (
         <div className="card">
           <div className="result-head">
-            <h2 className={data.proof.status === "Valid" ? "ok" : "error"}>{data.proof.status}</h2>
+            <h2 className={headline(data).cls}>{headline(data).text}</h2>
             {token && (
               <button className="secondary" onClick={share}>
-                {copied ? "Link copied" : "Share"}
+                {copied ?? "Share"}
               </button>
             )}
           </div>

@@ -12,21 +12,32 @@ function parent(left: Buffer, right: Buffer): Buffer {
   return createHash("sha256").update(Buffer.concat([left, right])).digest();
 }
 
-// Returns the sibling hashes needed to rebuild the root from leaves[index],
-// plus the root itself, so the caller can double-check the stored root_hash.
-export function merklePath(leavesHex: string[], index: number): { path: PathStep[]; root: string } {
-  if (index < 0 || index >= leavesHex.length) throw new Error("Leaf index out of range");
+// Builds every level once (leaves first, root last) so a proof with several grades
+// from the same checkpoint doesn't rebuild the tree per grade.
+export function buildTree(leavesHex: string[]): Buffer[][] {
+  if (leavesHex.length === 0) throw new Error("Checkpoint has no leaves");
   let level: Buffer[] = leavesHex.map((h) => Buffer.from(h, "hex"));
-  let i = index;
-  const path: PathStep[] = [];
+  const levels: Buffer[][] = [];
   while (level.length > 1) {
     if (level.length % 2 === 1) level = [...level, level[level.length - 1]];
-    const isLeft = i % 2 === 0;
-    path.push({ hash: level[isLeft ? i + 1 : i - 1].toString("hex"), side: isLeft ? "right" : "left" });
+    levels.push(level);
     const next: Buffer[] = [];
     for (let k = 0; k < level.length; k += 2) next.push(parent(level[k], level[k + 1]));
     level = next;
+  }
+  levels.push(level);
+  return levels;
+}
+
+// The sibling hashes needed to rebuild the root from leaf `index`.
+export function merklePath(levels: Buffer[][], index: number): PathStep[] {
+  if (index < 0 || index >= levels[0].length) throw new Error("Leaf index out of range");
+  const path: PathStep[] = [];
+  let i = index;
+  for (const level of levels.slice(0, -1)) {
+    const isLeft = i % 2 === 0;
+    path.push({ hash: level[isLeft ? i + 1 : i - 1].toString("hex"), side: isLeft ? "right" : "left" });
     i = Math.floor(i / 2);
   }
-  return { path, root: level[0].toString("hex") };
+  return path;
 }

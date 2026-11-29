@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { Router } from "express";
 import { query } from "../db.js";
 import { asyncHandler, HttpError } from "../http.js";
-import { merklePath } from "../merkle.js";
+import { buildTree, merklePath } from "../merkle.js";
 
 interface GradeRow {
   grade_id: number;
@@ -111,17 +111,17 @@ publicRouter.get(
 
     // All leaves of each checkpoint, in tree order (superseded grades included: removing
     // one would change the published root). Only sibling hashes leave the server.
-    const leavesByCheckpoint = new Map<number, string[]>();
+    const treeByCheckpoint = new Map<number, ReturnType<typeof buildTree>>();
     for (const id of new Set(rows.map((r) => r.checkpoint_id))) {
       const leaves = await query<{ leaf_hash: string }>(
         "SELECT leaf_hash FROM GRADE WHERE checkpoint_id = ? ORDER BY leaf_index",
         [id],
       );
-      leavesByCheckpoint.set(id, leaves.map((l) => l.leaf_hash));
+      treeByCheckpoint.set(id, buildTree(leaves.map((l) => l.leaf_hash)));
     }
     const grades = rows.map((r) => ({
       ...r,
-      merkle_path: merklePath(leavesByCheckpoint.get(r.checkpoint_id)!, r.leaf_index).path,
+      merkle_path: merklePath(treeByCheckpoint.get(r.checkpoint_id)!, r.leaf_index),
     }));
 
     // A valid proof always reveals at least one grade. If the re-checked grade query
