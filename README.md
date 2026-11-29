@@ -124,6 +124,7 @@ exception to append-only grades, fixture cryptography, and verification limits.
 
 ## Milestone 3 submission files
 
+- `Milestone3.pdf`: the submitted Milestone 3 report.
 - `COMMANDS.sql`: a real MySQL export containing all tables, data, views,
   routines and triggers, followed by the four tested application-query files.
   It can be imported by itself; no `SOURCE` dependencies are required.
