@@ -94,6 +94,13 @@ instructorRouter.put(
     await withActor(req.session.user!.userId, (db) => withLock(db, "sigil-ids:grade", async () => {
       await db.query("START TRANSACTION");
       try {
+        // The deadline may have passed while waiting for the lock.
+        const [[open]] = (await db.query(
+          `SELECT 1 AS ok FROM COURSE WHERE course_id = ?
+             AND (submission_deadline IS NULL OR NOW() <= submission_deadline) FOR UPDATE`,
+          [courseId],
+        )) as unknown as [{ ok: number }[]];
+        if (!open) throw new HttpError(400, "The grade deadline for this course has passed");
         for (const g of grades) {
           if (g.letter_grade === null) {
             const [graded] = (await db.query("SELECT 1 FROM GRADE WHERE student_id = ? AND course_id = ? LIMIT 1", [g.student_id, courseId])) as unknown as [unknown[]];
