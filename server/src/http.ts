@@ -36,6 +36,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(400).json({ error: e.message });
     return;
   }
+  // A broken %-escape in the URL makes Express throw a URIError: that's the caller's mistake.
+  if (err instanceof URIError) {
+    res.status(400).json({ error: "Invalid URL" });
+    return;
+  }
   // Body-parser errors (bad JSON, body too large) carry a 4xx status and a "type".
   // Their message and "body" can contain what the user sent (even a password),
   // so neither is echoed back nor logged.

@@ -10,7 +10,8 @@ interface Result<T> {
 // Loads one GET endpoint and tracks loading / error state.
 // Each result remembers which path it came from, so when the path changes
 // (e.g. a new registry filter or proof token) an older answer is never shown.
-export function useApi<T>(path: string | null) {
+// Changing `reloadKey` forces a fresh request for the same path.
+export function useApi<T>(path: string | null, reloadKey = 0) {
   const [result, setResult] = useState<Result<T> | null>(null);
 
   useEffect(() => {
@@ -25,7 +26,7 @@ export function useApi<T>(path: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, reloadKey]);
 
   const current = path !== null && result?.path === path ? result : null;
   return {

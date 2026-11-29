@@ -40,10 +40,17 @@ export function Verify() {
   const [input, setInput] = useState(token ?? "");
   // Keep the box in sync when Back/Forward changes the token in the URL.
   useEffect(() => setInput(token ?? ""), [token]);
-  const { data, error, loading } = useApi<Result>(token ? `/public/proofs/${encodeURIComponent(token)}` : null);
+  // Bumped on every Verify click so re-checking the same link always asks the server again
+  // (the proof may have been revoked or expired since the last check).
+  const [attempt, setAttempt] = useState(0);
+  const { data, error, loading } = useApi<Result>(
+    token ? `/public/proofs/${encodeURIComponent(token)}` : null,
+    attempt,
+  );
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    setAttempt((n) => n + 1);
     navigate(`/verify/${encodeURIComponent(parseToken(input))}`);
   }
 

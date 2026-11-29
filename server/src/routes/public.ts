@@ -11,7 +11,10 @@ publicRouter.get(
   "/checkpoints",
   asyncHandler(async (req, res) => {
     const rawId = req.query.university_id;
-    if (rawId !== undefined && (typeof rawId !== "string" || !/^[1-9]\d{0,8}$/.test(rawId))) {
+    if (
+      rawId !== undefined &&
+      (typeof rawId !== "string" || !/^[1-9]\d{0,9}$/.test(rawId) || Number(rawId) > 2147483647) // MySQL INT max
+    ) {
       throw new HttpError(400, "university_id must be a positive whole number");
     }
     const universityId = rawId ? Number(rawId) : null;

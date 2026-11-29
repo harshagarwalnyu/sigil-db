@@ -39,6 +39,11 @@ app.use(
   }),
 );
 
+// API answers depend on who is signed in, so no browser or proxy may cache them.
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });

@@ -5,7 +5,7 @@ CREATE TABLE APP_USER (
     user_id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash CHAR(60) NOT NULL,
-    role VARCHAR(12) NOT NULL,
+    role VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, -- exact match: 'student', not 'Student'
     student_id INT UNIQUE,
     instructor_id INT UNIQUE,
     university_id INT,
