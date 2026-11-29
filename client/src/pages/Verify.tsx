@@ -144,7 +144,7 @@ export function Verify() {
                 : checks === null
                   ? "Checking hashes in your browser…"
                   : allVerified
-                    ? "Every grade matches the university's published Merkle root."
+                    ? "Every grade matches the Merkle root in the public registry. University signatures are demo placeholders, so this shows the data is consistent with what was published here, not independently signed."
                     : "Some grades failed the cryptographic check. Don't trust them."}
             </p>
           )}
@@ -177,6 +177,10 @@ export function Verify() {
                 )}
                 <details>
                   <summary>Technical details</summary>
+                  <p className="muted small">
+                    The hash covers grade ID, student ID, course ID ({g.course_id}), letter grade and salt. The course
+                    name and university shown above are labels from our database and are not part of the hash.
+                  </p>
                   <p className="mono small">leaf {g.leaf_hash}</p>
                   <p className="mono small">root {g.root_hash}</p>
                 </details>
