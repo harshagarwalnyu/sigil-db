@@ -95,6 +95,9 @@ instructorRouter.put(
       try {
         for (const g of grades) {
           if (g.letter_grade === null) {
+            const [graded] = (await db.query("SELECT 1 FROM GRADE WHERE student_id = ? AND course_id = ? LIMIT 1", [g.student_id, courseId])) as unknown as [unknown[]];
+            if (graded.length > 0)
+              throw new HttpError(409, "A student in this list already has a final grade or isn't enrolled. Reload the roster.");
             await db.query("DELETE FROM GRADE_DRAFT WHERE student_id = ? AND course_id = ?", [g.student_id, courseId]);
           } else {
             const [saved] = await db.query(

@@ -115,15 +115,15 @@ registrarRouter.get(
 );
 
 const PublishBody = z
-  .object({ term: z.string().trim().min(1).max(50), expected_count: z.number().int().positive().optional() })
+  .object({ term: z.string().trim().min(1).max(50), expected_count: z.number().int().positive().optional(), expected_version: z.number().int().positive().optional() })
   .strict();
 
 // Screen 11: compute, sign and publish the term's next checkpoint.
 registrarRouter.post(
   "/publish",
   asyncHandler(async (req, res) => {
-    const { term, expected_count } = parse(PublishBody, req.body ?? {});
-    const fields = await publishCheckpoint(req.session.user!.userId, req.session.user!.universityId!, term, expected_count);
+    const { term, expected_count, expected_version } = parse(PublishBody, req.body ?? {});
+    const fields = await publishCheckpoint(req.session.user!.userId, req.session.user!.universityId!, term, expected_count, expected_version);
     clearRegistryCache();
     res.status(201).json(fields);
   }),

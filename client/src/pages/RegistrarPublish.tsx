@@ -32,9 +32,9 @@ export function RegistrarPublish() {
   const [result, setResult] = useState<Published | null>(null);
   const action = useAction();
 
-  async function publish(term: string, expected: number) {
+  async function publish(term: string, expected: number, version: number) {
     await action.run(async () => {
-      setResult(await api<Published>("/registrar/publish", { method: "POST", body: { term, expected_count: expected } }));
+      setResult(await api<Published>("/registrar/publish", { method: "POST", body: { term, expected_count: expected, expected_version: version } }));
       reload();
     });
   }
@@ -54,7 +54,13 @@ export function RegistrarPublish() {
           <span className="mono">{result.root_hash.slice(0, 16)}…</span>
         </StatusBanner>
       )}
-      {action.error && <ErrorBanner error={action.error} onRetry={reload} />}
+      {action.error && <ErrorBanner
+          error={action.error}
+          onRetry={() => {
+            action.clear();
+            reload();
+          }}
+        />}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades recorded yet" }}>
         {(d) => (
           <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]}>
@@ -72,7 +78,7 @@ export function RegistrarPublish() {
                       busyLabel="Publishing…"
                       question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? Sealed grades can't be changed.`}
                       disabled={action.busy}
-                      onConfirm={() => publish(t.term, Number(t.unpublished))}
+                      onConfirm={() => publish(t.term, Number(t.unpublished), (t.latest_version ?? 0) + 1)}
                     />
                   ) : (
                     <span className="muted">Up to date</span>

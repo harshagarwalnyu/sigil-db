@@ -114,6 +114,9 @@ export function CreateProof() {
                   </button>
                 )}
                 <span className="muted">{picked.size} selected</span>
+                {d.grades.length > MAX_GRADES && (
+                  <span className="muted">A link holds up to {MAX_GRADES} grades; Select all picks the first {MAX_GRADES}.</span>
+                )}
               </div>
               <ul className="pick-list">
                 {d.grades.map((g) => (

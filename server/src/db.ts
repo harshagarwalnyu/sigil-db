@@ -1,5 +1,6 @@
 import mysql, { type PoolConnection } from "mysql2/promise";
 import { config } from "./config.js";
+import { HttpError } from "./http.js";
 
 // One small shared pool. The free JawsDB plan allows 10 connections in total,
 // and the session store shares this pool, so keep the limit low.
@@ -46,7 +47,7 @@ export async function withActor<T>(userId: number | null, fn: (db: PoolConnectio
 // app-assigned id (grade, proof and verifier ids are chosen here: a grade's id is part of its hash).
 export async function withLock<T>(db: PoolConnection, name: string, fn: () => Promise<T>): Promise<T> {
   const [[got]] = (await db.query("SELECT GET_LOCK(?, 10) AS ok", [name])) as unknown as [{ ok: number }[]];
-  if (!got?.ok) throw new Error("Busy, try again");
+  if (!got?.ok) throw new HttpError(503, "Someone else is saving the same records. Try again in a moment.");
   try {
     return await fn();
   } finally {

@@ -360,6 +360,7 @@ describe("role screens", () => {
     expect(after.body.roster.every((s: { entry_state: string }) => s.entry_state === "Submitted")).toBe(true);
     expect((await agent.post("/api/instructor/courses/11/submit").send({ grades: ids.map((id) => ({ student_id: id, letter_grade: "A" })) })).status).toBe(409);
     expect((await agent.put("/api/instructor/courses/11/drafts").send({ grades: [{ student_id: ids[0], letter_grade: "B" }] })).status).toBe(409);
+    expect((await agent.put("/api/instructor/courses/11/drafts").send({ grades: [{ student_id: ids[0], letter_grade: null }] })).status).toBe(409);
     expect((await agent.get("/api/instructor/courses/2/roster")).status).toBe(404);
   });
 
@@ -392,12 +393,17 @@ describe("role screens", () => {
     const spring = terms.body.terms.find((t: { term: string }) => t.term === "Spring 2026");
     expect(Number(spring.unpublished)).toBeGreaterThan(0);
     expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) + 5 })).status).toBe(409);
-    const published = await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) });
+    const next = Number(spring.latest_version) + 1;
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished), expected_version: next + 1 })).status).toBe(409);
+    const confirm = { term: "Spring 2026", expected_count: Number(spring.unpublished), expected_version: next };
+    const published = await registrar.post("/api/registrar/publish").send(confirm);
     expect(published.status).toBe(201);
     expect(published.body.version_no).toBe(Number(spring.latest_version) + 1);
     const registry = await request(app).get("/api/public/checkpoints?university_id=1&term=Spring%202026");
     expect(registry.body.checkpoints.some((c: { version_no: number }) => c.version_no === published.body.version_no)).toBe(true);
     expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026" })).status).toBe(400);
+    // Replaying the old confirmation is stale, not a bad request.
+    expect((await registrar.post("/api/registrar/publish").send(confirm)).status).toBe(409);
   });
 
   it("registrar: ledger search covers every version at their own university", async () => {
