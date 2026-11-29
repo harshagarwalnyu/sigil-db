@@ -16,6 +16,8 @@ import mysql from "mysql2/promise";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
+// Written to APP_USER's table comment only after every statement has succeeded.
+const DONE_MARK = "sigil-setup-complete";
 
 function dbConfig() {
   const url = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
@@ -94,11 +96,18 @@ async function main() {
   try {
     if (args.has("--if-empty") && !args.has("--reset")) {
       const [rows] = await db.query(
-        "SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'APP_USER'",
+        "SELECT table_comment AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'APP_USER'",
       );
-      if (rows.length) {
+      if (rows.length && rows[0].c === DONE_MARK) {
         console.log(`Database ${cfg.database} is already set up; nothing to do.`);
         return;
+      }
+      if (rows.length) {
+        // An earlier run stopped part-way. Don't start the app on half a database.
+        throw new Error(
+          "An earlier setup did not finish. Reload with: npm run db:setup -- --reset " +
+            "(Docker: docker compose down -v, then docker compose up --build).",
+        );
       }
     }
     if (args.has("--reset")) {
@@ -114,6 +123,8 @@ async function main() {
         throw err;
       }
     }
+    // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
+    await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);
     console.log("Done. Demo logins: student1 / student1-demo (see README).");
   } finally {
     await db.end();
