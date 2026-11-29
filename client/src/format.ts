@@ -17,7 +17,7 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 // Terms look like "Fall 2025". Orders by year, then season, so Spring 2026 comes after
-// Fall 2025 (plain string order would not). Unknown formats sort as plain text.
+// Fall 2025 (plain string order would not). Other formats sort after, alphabetically.
 const seasons = ["winter", "spring", "summer", "fall"];
 export function compareTerms(a: string, b: string): number {
   const key = (t: string) => {
@@ -26,5 +26,8 @@ export function compareTerms(a: string, b: string): number {
   };
   const ka = key(a);
   const kb = key(b);
-  return ka !== null && kb !== null ? ka - kb : a.localeCompare(b);
+  if (ka !== null && kb !== null) return ka - kb;
+  if (ka !== null) return -1;
+  if (kb !== null) return 1;
+  return a.localeCompare(b);
 }

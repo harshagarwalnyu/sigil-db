@@ -85,6 +85,9 @@ export function Registry() {
           University
           <select value={university} onChange={(e) => setFilter("university", e.target.value)}>
             <option value="">All universities</option>
+            {university && !universities.some((u) => String(u.id) === university) && (
+              <option value={university}>University #{university} (no checkpoints)</option>
+            )}
             {universities.map((u) => (
               <option key={u.id} value={String(u.id)}>
                 {u.name}
@@ -96,6 +99,7 @@ export function Registry() {
           Term
           <select value={term} onChange={(e) => setFilter("term", e.target.value)}>
             <option value="">All terms</option>
+            {term && !terms.includes(term) && <option value={term}>{term} (no checkpoints)</option>}
             {terms.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -127,7 +131,7 @@ export function Registry() {
       >
         {(d) => (
           <DataTable
-            caption="Published Merkle checkpoints, newest term first"
+            caption="Published Merkle checkpoints, newest term first within each university"
             columns={["University", "Term", "Version", "Grades", "Root hash", "Published"]}
           >
             {d.checkpoints.map((c) => (

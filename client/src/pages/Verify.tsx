@@ -122,6 +122,7 @@ function GradeOutcome({ check }: { check: GradeCheck }) {
   return (
     <p className="grade-outcome ok">
       <span aria-hidden="true">✓ </span>Matches the published record
+      {check.signature !== "valid" && <span className="muted"> (signature not checked)</span>}
     </p>
   );
 }
@@ -236,7 +237,9 @@ export function Verify() {
   // configured key; demo or uncheckable signatures only show the data matches our registry.
   function verdict(r: Result): Verdict {
     const n = r.grades.length;
-    const who = r.proof.student ? ` for ${r.proof.student}` : "";
+    // The hash binds the student ID; the name is a label from our records (shown separately).
+    const ids = Array.from(new Set(r.grades.map((g) => g.student_id)));
+    const who = ids.length === 1 ? ` for student ID ${ids[0]}` : "";
     const universities = Array.from(new Set(r.grades.map((g) => g.university_name)));
     const issuer = universities.length === 1 ? universities[0] : "the university";
     switch (r.proof.status) {
@@ -257,8 +260,8 @@ export function Verify() {
       case "Invalid or outdated grades":
         return {
           kind: "warn",
-          headline: "This link is out of date",
-          text: "A grade in it was corrected after the link was made, so it no longer matches. Ask the student for a new link.",
+          headline: "This proof can't be confirmed",
+          text: "It no longer matches the current record: a grade may have been corrected, or the link changed while we checked. Ask the student for a new link.",
         };
       default:
         return { kind: "bad", headline: r.proof.status, text: "This proof can't be shown." };
@@ -330,14 +333,14 @@ export function Verify() {
             <p className="verdict-meta">
               {data.proof.student && (
                 <>
-                  Student: <strong>{data.proof.student}</strong> ·{" "}
+                  Name on record: <strong>{data.proof.student}</strong> ·{" "}
                 </>
               )}
               Shared with {data.proof.organization} · link expires {formatUtc(data.proof.expiresAt)}
             </p>
           </div>
           <p className="sr-only" role="status" aria-atomic="true">
-            Result: {v.headline}
+            Result: {v.headline}. {v.note ?? ""}
           </p>
 
           {data.grades.length > 0 && (

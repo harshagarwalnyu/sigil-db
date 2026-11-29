@@ -1,4 +1,5 @@
 // Instructor area (Pratyush): screen 6 courses. TODO: screens 7-8.
+import { useEffect, useState } from "react";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
@@ -17,10 +18,22 @@ interface Course {
 }
 
 // Deadlines come as UTC "YYYY-MM-DD HH:MM:SS".
-const isPast = (utc: string) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") ? "" : "Z")).getTime() < Date.now();
+const deadlineMs = (utc: string) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") ? "" : "Z")).getTime();
+
+// The current time, refreshed every 30 seconds so Open/Closed badges stay right.
+function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
 
 export function InstructorHome() {
   const { data, apiError, loading, reload } = useApi<{ courses: Course[] }>("/instructor/courses");
+  const now = useNow();
+  const isPast = (utc: string) => deadlineMs(utc) < now;
   return (
     <section>
       <PageHeader title="My courses" />
