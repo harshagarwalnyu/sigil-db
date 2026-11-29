@@ -19,7 +19,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
         level: res.statusCode >= 500 ? "error" : "info",
         requestId: id,
         method: req.method,
-        path: req.path.replace(/^\/api\/public\/proofs\/[^/]+/, "/api/public/proofs/:token"),
+        path: req.path.replace(/^\/api\/public\/proofs\/[^/]+/i, "/api/public/proofs/:token"),
         status: res.statusCode,
         ms: Number(process.hrtime.bigint() - started) / 1e6,
         userId: req.session?.user?.userId ?? null,

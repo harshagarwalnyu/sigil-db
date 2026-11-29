@@ -26,8 +26,9 @@ export function createApp(options: AppOptions = {}) {
   // Preserve the query parameter shapes used by the registry's filter validation.
   app.set("query parser", "extended");
 
-  // Heroku terminates HTTPS at its router; trust it so secure cookies work.
-  app.set("trust proxy", 1);
+  // Heroku terminates HTTPS at its router; trust that one hop so secure cookies and
+  // the per-IP login limit see the real client (TRUST_PROXY, 0 for direct access).
+  app.set("trust proxy", config.trustProxy);
   app.use(requestLogger);
   app.use(helmet());
   app.use(express.json({ limit: "100kb" }));

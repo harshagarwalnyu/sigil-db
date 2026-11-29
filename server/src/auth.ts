@@ -3,7 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { config } from "./config.js";
-import { audit, query } from "./db.js";
+import { audit, pool, query } from "./db.js";
 import { asyncHandler, HttpError, parse } from "./http.js";
 
 export type Role = "student" | "instructor" | "registrar";
@@ -106,7 +106,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
             `UPDATE APP_USER
              SET locked_until = IF(failed_logins + 1 >= ?, NOW() + INTERVAL ? MINUTE, locked_until),
                  failed_logins = IF(failed_logins + 1 >= ?, 0, failed_logins + 1)
-             WHERE user_id = ?`,
+             WHERE user_id = ? AND NOT (locked_until > NOW())`,
             [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id],
           );
           const [now] = await query<{ locked: number }>(
@@ -130,10 +130,13 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
 
       // Record the login first: if this fails, the request fails before any
       // signed-in session exists, so a failed login never leaves a valid cookie.
-      await query(
-        "UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL WHERE user_id = ?",
+      // Only if no parallel request locked the account while bcrypt was running.
+      const [cleared] = await pool.query(
+        `UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL
+         WHERE user_id = ? AND NOT (locked_until > NOW())`,
         [user.userId],
       );
+      if ((cleared as { affectedRows: number }).affectedRows !== 1) throw lockedError(config.lockoutMinutes * 60);
       await audit(user.userId, "login_succeeded", "APP_USER", user.userId);
       // New session id on login (prevents session fixation).
       await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));

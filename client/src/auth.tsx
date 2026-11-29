@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { api, setUnauthorizedHandler, toApiError, type ApiError, type Role, type User } from "./api";
+import { api, newAuthGeneration, setUnauthorizedHandler, toApiError, type ApiError, type Role, type User } from "./api";
 import { ErrorBanner } from "./components/PageState";
 import { Skeleton } from "./components/Skeleton";
 
@@ -71,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function login(username: string, password: string) {
     const d = await api<{ user: User }>("/auth/login", { method: "POST", body: { username, password } });
+    newAuthGeneration(); // 401s from requests sent before this sign-in are now ignored
     generation.current += 1;
     setUser(d.user);
     setLoading(false);

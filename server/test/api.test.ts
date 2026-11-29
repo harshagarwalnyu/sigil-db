@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { pool, query } from "../src/db.js";
 import { deliverNotifications, expireProofs } from "../src/jobs.js";
-import { checkpointMessage, signCheckpoint, verifyCheckpoint } from "../src/signing.js";
+import { publishCheckpoint } from "../src/publish.js";
+import { checkpointMessage, verifyCheckpoint } from "../src/signing.js";
 
 const app = createApp({ loginRateLimit: 1000 });
 const demoPassword = (username: string) => [username, "demo"].join("-");
@@ -237,11 +238,10 @@ describe("database rules", () => {
       /Root hash does not match/,
     );
     const [g] = await query<{ leaf_hash: string }>("SELECT leaf_hash FROM GRADE WHERE grade_id = 12");
-    const [v] = await query<{ next: number }>(
-      "SELECT MAX(version_no) + 1 AS next FROM MERKLE_CHECKPOINT WHERE university_id = 3 AND term = 'Fall 2025'",
-    );
-    const fields = { university_id: 3, term: "Fall 2025", version_no: Number(v!.next), root_hash: g!.leaf_hash, leaf_count: 1 };
-    await query("CALL publish_checkpoint(3, 'Fall 2025', ?, ?)", [g!.leaf_hash, signCheckpoint(fields)]);
+    const fields = await publishCheckpoint(null, 3, "Fall 2025");
+    expect(fields.root_hash).toBe(g!.leaf_hash); // one leaf: the root is the leaf
+    expect(fields.leaf_count).toBe(1);
+    await expect(publishCheckpoint(null, 3, "Fall 2025")).rejects.toThrow(/No unpublished grades/);
     const [cp] = await query<{ signature: string; public_key: string }>(
       `SELECT mc.signature, u.public_key FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u USING (university_id)
        WHERE mc.university_id = 3 AND mc.term = 'Fall 2025' AND mc.version_no = ?`,
@@ -251,5 +251,17 @@ describe("database rules", () => {
     expect(checkpointMessage(fields)).toContain("|Fall 2025|");
     const [a] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'checkpoint_published'");
     expect(Number(a!.n)).toBeGreaterThan(0);
+  });
+});
+
+describe("review fixes", () => {
+  it("rejects an explicit empty id list when marking notifications read", async () => {
+    const agent = await signIn("student1");
+    expect((await agent.post("/api/student/notifications/read").send({ ids: [] })).status).toBe(400);
+  });
+
+  it("tells the verifier when the public demo signing key is in use", async () => {
+    const res = await request(app).get("/api/public/proofs/demo-token-1");
+    expect(res.body.signingKey).toBe("demo");
   });
 });

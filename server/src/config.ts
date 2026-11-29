@@ -64,6 +64,9 @@ export const config = {
   mailFrom: process.env.MAIL_FROM || "Sigil <no-reply@sigil.invalid>",
   // Sign-in attempts allowed per IP address per 15 minutes.
   loginRateLimit: positiveInt("LOGIN_RATE_LIMIT", 20),
+  // Proxy hops in front of the app (Heroku's router = 1). 0 when the app is reached
+  // directly, so clients can't fake their IP with X-Forwarded-For.
+  trustProxy: Number(process.env.TRUST_PROXY ?? (isProduction ? 1 : 0)),
   // Wrong passwords in a row before an account is locked, and for how long.
   lockoutThreshold: positiveInt("LOCKOUT_THRESHOLD", 5),
   lockoutMinutes: positiveInt("LOCKOUT_MINUTES", 15),

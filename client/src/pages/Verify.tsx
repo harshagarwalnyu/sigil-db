@@ -27,6 +27,7 @@ interface Grade extends DisclosedGrade {
 interface Result {
   proof: { organization: string; createdAt: string; expiresAt: string; status: string };
   grades: Grade[];
+  signingKey?: "demo" | "configured";
 }
 
 // Browser check results, tied to the response they were computed for so a newer
@@ -162,7 +163,9 @@ export function Verify() {
 
   const merkleOk = checks !== null && checks.every((c) => c.leafOk && c.pathOk && c.registryOk);
   const anyBadSig = checks !== null && checks.some((c) => c.signature === "invalid");
-  const allSigned = checks !== null && checks.every((c) => c.signature === "valid");
+  // Signatures made with the public demo key prove nothing about who signed.
+  const demoKey = data?.signingKey === "demo";
+  const allSigned = checks !== null && checks.every((c) => c.signature === "valid") && !demoKey;
   const failed = !!checkError || (checks !== null && (!merkleOk || anyBadSig));
 
   // "Valid" only when every Merkle check passes and every signature verifies;
@@ -184,6 +187,11 @@ export function Verify() {
       return {
         kind: "error",
         text: "The grades match the registry, but a university signature does not verify. Don't trust this proof.",
+      };
+    if (demoKey && checks.every((c) => c.signature === "valid"))
+      return {
+        kind: "info",
+        text: "Every grade matches the Merkle root in the public registry and its Ed25519 signature checks out, but this site signs with the public demo key, so the signature doesn't prove which university signed it.",
       };
     if (allSigned)
       return {
@@ -250,6 +258,9 @@ export function Verify() {
           </div>
           <p className="muted">
             Shared with {data.proof.organization} · expires {formatUtc(data.proof.expiresAt)}
+          </p>
+          <p className="sr-only" role="status" aria-atomic="true">
+            Result: {headline(data).text}
           </p>
           <div aria-live="polite">
             {data.grades.length > 0 && (

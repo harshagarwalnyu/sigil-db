@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { config } from "../config.js";
+import { config, DEMO_SIGNING_SECRET } from "../config.js";
 import { query } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 import { buildTree, merklePath } from "../merkle.js";
@@ -217,6 +217,8 @@ publicRouter.get(
         expiresAt: proof.expires_at,
         status,
       },
+      // "demo": keys come from the public demo secret, so anyone could make these signatures.
+      signingKey: config.signingSecret === DEMO_SIGNING_SECRET ? "demo" : "configured",
       grades,
     });
   }),

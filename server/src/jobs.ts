@@ -50,14 +50,22 @@ export async function deliverNotifications(limit = 20): Promise<number> {
         : `Your ${n.course_code} grade was corrected`;
     if (config.smtpUrl) {
       mailer ??= nodemailer.createTransport(config.smtpUrl);
-      await mailer.sendMail({
+      try {
+        await mailer.sendMail({
         from: config.mailFrom,
         to: n.email,
         subject,
         text:
           `Hi ${n.first_name ?? "there"},\n\n${subject}: ${n.course_code} ${n.title}, grade ${n.letter_grade}.\n` +
           "Sign in to Sigil to see it or share a proof.\n",
-      });
+        });
+      } catch (err) {
+        // Release the claim so the next run retries it.
+        await pool.query("UPDATE NOTIFICATION SET sent_at = NULL, channel = NULL WHERE notification_id = ?", [
+          n.notification_id,
+        ]);
+        throw err;
+      }
     } else {
       // No SMTP configured: note it in the log (without the email address).
       console.log(JSON.stringify({ level: "info", msg: "notification", id: n.notification_id, kind: n.kind }));

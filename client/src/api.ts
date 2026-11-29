@@ -29,7 +29,14 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn;
 }
 
+// Bumped on every sign-in, so a 401 from a request sent before it can't sign the user out.
+let authGeneration = 0;
+export function newAuthGeneration(): void {
+  authGeneration++;
+}
+
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  const sentInGeneration = authGeneration;
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -44,7 +51,13 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     // Public and auth endpoints answer 401 for their own reasons (e.g. wrong password).
-    if (res.status === 401 && !path.startsWith("/auth/") && !path.startsWith("/public/")) onUnauthorized?.();
+    if (
+      res.status === 401 &&
+      sentInGeneration === authGeneration &&
+      !path.startsWith("/auth/") &&
+      !path.startsWith("/public/")
+    )
+      onUnauthorized?.();
     const fromBody = typeof data.retryAfterSeconds === "number" ? data.retryAfterSeconds : null;
     throw new ApiError(
       res.status,

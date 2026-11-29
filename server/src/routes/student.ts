@@ -52,7 +52,7 @@ studentRouter.get(
   }),
 );
 
-const MarkRead = z.object({ ids: z.array(z.number().int().positive()).max(100).optional() }).strict();
+const MarkRead = z.object({ ids: z.array(z.number().int().positive()).min(1, "list at least one id, or leave ids out to mark all").max(100).optional() }).strict();
 
 // Marks the student's notifications as read (all of them, or just the given ids).
 studentRouter.post(
@@ -62,7 +62,7 @@ studentRouter.post(
     await query(
       `UPDATE NOTIFICATION SET read_at = NOW()
        WHERE student_id = ? AND read_at IS NULL AND (? IS NULL OR notification_id IN (?))`,
-      [req.session.user!.studentId, ids?.length ? 1 : null, ids?.length ? ids : [0]],
+      [req.session.user!.studentId, ids ? 1 : null, ids ?? [0]],
     );
     res.json({ ok: true });
   }),

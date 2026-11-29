@@ -18,7 +18,8 @@ import mysql from "mysql2/promise";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
 // Written to APP_USER's table comment only after every statement has succeeded.
-const DONE_MARK = "sigil-setup-complete";
+// Bump the version when the schema changes, so an older database is not mistaken for current.
+const DONE_MARK = "sigil-setup-v2";
 
 function dbConfig() {
   const url = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
@@ -106,6 +107,20 @@ async function signSeedCheckpoints(db) {
 // expire_proofs() on a timer. Other errors stop the load.
 const EVENT_DENIED = new Set(["ER_DBACCESS_DENIED_ERROR", "ER_SPECIFIC_ACCESS_DENIED_ERROR", "ER_EVENTS_DB_ERROR"]);
 
+// Runs one statement; DROP/CREATE EVENT without the EVENT privilege only warns.
+async function run(db, statement) {
+  try {
+    await db.query(statement);
+  } catch (err) {
+    const code = statement.replace(/^\s*--.*$/gm, "").trim();
+    if (/^(CREATE|DROP) EVENT\b/i.test(code) && EVENT_DENIED.has(err.code)) {
+      console.warn("This MySQL user can't manage events; the app's timer will expire proofs instead.");
+      return;
+    }
+    throw err;
+  }
+}
+
 async function connect(cfg) {
   const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
   try {
@@ -137,6 +152,12 @@ async function main() {
         console.log(`Database ${cfg.database} is already set up; nothing to do.`);
         return;
       }
+      if (rows.length && String(rows[0].c).startsWith("sigil-setup")) {
+        throw new Error(
+          "This database was set up by an older version of Sigil. Reload it (wipes data) with: " +
+            "npm run db:setup -- --reset (Docker: docker compose down -v, then docker compose up --build).",
+        );
+      }
       if (rows.length) {
         // An earlier run stopped part-way. Don't start the app on half a database.
         throw new Error(
@@ -147,17 +168,13 @@ async function main() {
     }
     if (args.has("--reset")) {
       console.log("Dropping existing Sigil tables...");
-      for (const s of splitStatements(expand("sql/00_reset_tables.sql"))) await db.query(s);
+      for (const s of splitStatements(expand("sql/00_reset_tables.sql"))) await run(db, s);
     }
     console.log(`Loading ${build.length} statements into ${cfg.database} on ${cfg.host}...`);
     for (const [i, s] of build.entries()) {
       try {
-        await db.query(s);
+        await run(db, s);
       } catch (err) {
-        if (/^\s*CREATE EVENT\b/im.test(s.replace(/^\s*--.*$/gm, "")) && EVENT_DENIED.has(err.code)) {
-          console.warn("This MySQL user can't create events; the app's timer will expire proofs instead.");
-          continue;
-        }
         console.error(`Statement ${i + 1} failed:\n${s.slice(0, 400)}`);
         throw err;
       }

@@ -298,7 +298,7 @@ BEGIN
     -- exactly the grades just sealed, so a grade added in between can't leave a
     -- published root that nobody can verify. Same rule as the verifier: pair hashes
     -- left to right, parent = SHA-256(left || right), an odd last hash is paired with itself.
-    IF v_leaf <> v_count OR LOWER(merkle_root_of(v_checkpoint)) <> LOWER(p_root_hash) THEN
+    IF v_leaf <> v_count OR NOT (LOWER(merkle_root_of(v_checkpoint)) <=> LOWER(p_root_hash)) THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Root hash does not match the grades being sealed; recompute and try again';
     END IF;
