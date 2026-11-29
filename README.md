@@ -13,7 +13,7 @@ Live: https://sigil-primary-keys-ea279c830654.herokuapp.com/ (Heroku app `sigil-
 | Mohammad | Registrar 9-12 + search/sort/CSV export | `server/src/routes/registrar.ts`, `client/src/pages/RegistrarHome.tsx` |
 
 ### Run it locally
-1. Install Node.js 22 and MySQL 8.4, then build the database: `mysql -u root -p < build.sql`.
+1. Install Node.js 22.9 or newer (22.x) and MySQL 8.4, then build the database: `mysql -u root -p < build.sql`.
 2. `npm install`
 3. Copy `.env.example` to `.env` and fill in your MySQL login.
 4. In two terminals: `npm run dev:server` (API on :3000) and `npm run dev:client` (open the URL it prints).
@@ -23,14 +23,18 @@ Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-
 Demo share link for the verifier: `/verify/demo-token-1`.
 
 ### How it fits together
-- Every API route checks the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is.
+- The student, instructor and registrar API routes check the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is. The exceptions are public on purpose: `/api/health`, `/api/auth/*`, and the verifier/registry routes under `/api/public/*`.
 - All SQL uses `?` placeholders (no string building), so input can't inject SQL.
 - Errors raised by our triggers/procedures (SQLSTATE 45000) come back to the UI as readable messages.
 - Passwords are bcrypt hashes in `APP_USER` (new `sql/01_create/6_app_user.sql`); make one with `npm run hash-password -- <password>`.
 - Heroku builds with `npm run build` and starts with the `Procfile`. Pushing to `main` redeploys once GitHub auto-deploy is turned on.
 
 ### Heroku database notes
-JawsDB gives one fixed database, so to reload it skip the first three lines of `build.sql` (DROP/CREATE/USE DATABASE).
+JawsDB gives one fixed database (its name is the last part of `JAWSDB_URL`), so `build.sql`'s `DROP DATABASE`, `CREATE DATABASE` and `USE sigil` statements must not run there. To reload it from the repo root:
+```bash
+mysql -h <host> -u <user> -p <jawsdb_database> < sql/00_reset_tables.sql   # drops our tables (wipes the data!)
+grep -vE '^(DROP DATABASE|CREATE DATABASE|USE )' build.sql | mysql -h <host> -u <user> -p <jawsdb_database>
+```
 The free JawsDB account can't run `CREATE USER`, so the Part 3 GRANT script has to be demonstrated on a local MySQL.
 
 ---

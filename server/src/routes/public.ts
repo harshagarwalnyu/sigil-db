@@ -69,6 +69,7 @@ publicRouter.get(
            JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id = g.checkpoint_id
            JOIN UNIVERSITY u ON u.university_id = mc.university_id
            WHERE dg.proof_id = ?
+             AND is_proof_valid(dg.proof_id) -- re-checked here so a proof that expires mid-request reveals nothing
            ORDER BY c.term, c.course_code`,
           [proof.proof_id],
         )

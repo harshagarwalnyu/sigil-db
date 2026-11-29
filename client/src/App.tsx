@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { homeFor, RequireRole, useAuth } from "./auth";
 import { InstructorHome } from "./pages/InstructorHome";
@@ -10,6 +11,18 @@ import { Verify } from "./pages/Verify";
 function Shell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  async function onSignOut() {
+    setSignOutError(null);
+    try {
+      await logout();
+      navigate("/login"); // only leave once the server has really ended the session
+    } catch {
+      setSignOutError("Couldn't sign out, try again");
+    }
+  }
+
   return (
     <header className={`topbar role-${user?.role ?? "public"}`}>
       <Link to="/" className="brand">
@@ -26,13 +39,8 @@ function Shell() {
           <span className="muted">
             {user.username} ({user.role})
           </span>
-          <button
-            className="link"
-            onClick={async () => {
-              await logout();
-              navigate("/login");
-            }}
-          >
+          {signOutError && <span className="error">{signOutError}</span>}
+          <button className="link" onClick={onSignOut}>
             Sign out
           </button>
         </>

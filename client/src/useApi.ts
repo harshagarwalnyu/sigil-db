@@ -1,31 +1,33 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
+interface Result<T> {
+  path: string;
+  data: T | null;
+  error: string | null;
+}
+
 // Loads one GET endpoint and tracks loading / error state.
+// Each result remembers which path it came from, so when the path changes
+// (e.g. a new registry filter or proof token) an older answer is never shown.
 export function useApi<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<Result<T> | null>(null);
 
   useEffect(() => {
-    // Drop the previous result first so an old answer (e.g. a "Valid" proof)
-    // never shows next to a new request's error.
-    setData(null);
-    setError(null);
-    if (!path) {
-      setLoading(false);
-      return;
-    }
+    if (!path) return;
     let cancelled = false;
-    setLoading(true);
     api<T>(path)
-      .then((d) => !cancelled && setData(d))
-      .catch((e: Error) => !cancelled && setError(e.message))
-      .finally(() => !cancelled && setLoading(false));
+      .then((data) => !cancelled && setResult({ path, data, error: null }))
+      .catch((e: Error) => !cancelled && setResult({ path, data: null, error: e.message }));
     return () => {
       cancelled = true;
     };
   }, [path]);
 
-  return { data, error, loading };
+  const current = path !== null && result?.path === path ? result : null;
+  return {
+    data: current?.data ?? null,
+    error: current?.error ?? null,
+    loading: path !== null && current === null,
+  };
 }

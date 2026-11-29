@@ -25,7 +25,8 @@ export function Registry() {
       </div>
       {loading && <p className="muted">Loading…</p>}
       {error && <p className="error">{error}</p>}
-      {data && (
+      {data && data.checkpoints.length === 0 && <p className="muted">No checkpoints match this term.</p>}
+      {data && data.checkpoints.length > 0 && (
         <table>
           <thead>
             <tr>

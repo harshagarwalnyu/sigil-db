@@ -13,9 +13,14 @@ export class HttpError extends Error {
   }
 }
 
-interface MysqlError {
+interface KnownError {
   sqlState?: string;
   message?: string;
+  status?: number;
+  type?: string;
+  name?: string;
+  code?: string;
+  stack?: string;
 }
 
 // Errors raised by our triggers/procedures use SQLSTATE 45000 with a readable
@@ -26,11 +31,19 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(err.status).json({ error: err.message });
     return;
   }
-  const sqlErr = err as MysqlError;
-  if (sqlErr?.sqlState === "45000") {
-    res.status(400).json({ error: sqlErr.message });
+  const e = (err ?? {}) as KnownError;
+  if (e.sqlState === "45000") {
+    res.status(400).json({ error: e.message });
     return;
   }
-  console.error(err);
+  // Body-parser errors (bad JSON, body too large) carry a 4xx status and a "type".
+  // Their message and "body" can contain what the user sent (even a password),
+  // so neither is echoed back nor logged.
+  if (e.type && typeof e.status === "number" && e.status >= 400 && e.status < 500) {
+    res.status(e.status).json({ error: "Invalid request body" });
+    return;
+  }
+  // Log only safe fields, never the raw error object (it may hold request data).
+  console.error({ name: e.name, code: e.code, sqlState: e.sqlState, message: e.message, stack: e.stack });
   res.status(500).json({ error: "Something went wrong" });
 }

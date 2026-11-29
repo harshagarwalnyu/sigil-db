@@ -79,10 +79,12 @@ authRouter.post(
       universityId: row.university_id,
     };
 
+    // Record the login first: if this fails, the request fails before any
+    // signed-in session exists, so a failed login never leaves a valid cookie.
+    await query("UPDATE APP_USER SET last_login_at = NOW() WHERE user_id = ?", [user.userId]);
     // New session id on login (prevents session fixation).
     await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
     req.session.user = user;
-    await query("UPDATE APP_USER SET last_login_at = NOW() WHERE user_id = ?", [user.userId]);
     res.json({ user });
   }),
 );
