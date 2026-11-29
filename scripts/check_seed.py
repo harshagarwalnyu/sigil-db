@@ -35,7 +35,7 @@ def main():
             columns = re.findall(r"^\s+(\w+)\s+(?:INT|VARCHAR|CHAR|DATE|DATETIME|TEXT)\b", body, re.M | re.I)
             db.execute(f"CREATE TABLE {table} ({', '.join(columns)})")
             tables.append(table)
-    assert len(tables) == 13, f"Expected 13 tables, found {tables}"
+    assert len(tables) == 14, f"Expected 14 tables, found {tables}"
     db.executescript((ROOT / 'sql/01_create/5_views.sql').read_text())
     for path in sorted((ROOT / "sql/03_seed").glob("*.sql")):
         db.executescript(path.read_text())
