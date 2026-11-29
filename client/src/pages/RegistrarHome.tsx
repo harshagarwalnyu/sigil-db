@@ -1,4 +1,7 @@
 // Registrar area (Mohammad): screen 9 dashboard. TODO: screens 10-12.
+import { DataTable } from "../components/DataTable";
+import { PageHeader } from "../components/PageHeader";
+import { PageState } from "../components/PageState";
 import { useApi } from "../useApi";
 
 interface Overview {
@@ -7,37 +10,32 @@ interface Overview {
 }
 
 export function RegistrarHome() {
-  const { data, error, loading } = useApi<Overview>("/registrar/overview");
+  const { data, apiError, loading, reload } = useApi<Overview>("/registrar/overview");
   return (
     <section>
-      <h1>Registrar dashboard</h1>
-      {loading && <p className="muted">Loading…</p>}
-      {error && <p className="error">{error}</p>}
-      {data && (
-        <>
-          <p>
-            Pending correction requests: <strong>{data.pendingCorrections}</strong>
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>Term</th>
-                <th>Unpublished grades</th>
-                <th>Sealed grades</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.terms.map((t) => (
-                <tr key={t.term}>
-                  <td>{t.term}</td>
-                  <td>{t.unpublished}</td>
-                  <td>{t.sealed}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <PageHeader title="Registrar dashboard" />
+      <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
+        {(d) => (
+          <>
+            <p>
+              Pending correction requests: <strong>{d.pendingCorrections}</strong>
+            </p>
+            {d.terms.length === 0 ? (
+              <p className="muted">No terms have grades yet.</p>
+            ) : (
+              <DataTable caption="Grades by term" columns={["Term", "Unpublished grades", "Sealed grades"]}>
+                {d.terms.map((t) => (
+                  <tr key={t.term}>
+                    <td>{t.term}</td>
+                    <td>{t.unpublished}</td>
+                    <td>{t.sealed}</td>
+                  </tr>
+                ))}
+              </DataTable>
+            )}
+          </>
+        )}
+      </PageState>
     </section>
   );
 }
