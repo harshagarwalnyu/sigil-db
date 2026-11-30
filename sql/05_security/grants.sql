@@ -15,13 +15,8 @@
 
 USE sigil;
 
--- Re-runnable: drop old accounts and roles first.
-DROP USER IF EXISTS 'sigil_admin'@'localhost', 'sigil_app'@'%',
-  'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%',
-  'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
-  'registrar1'@'%', 'registrar2'@'%', 'verifier1'@'%';
-DROP ROLE IF EXISTS role_dba, role_app, role_developer,
-  role_student, role_instructor, role_registrar, role_verifier;
+-- Re-runnable: accounts and their passwords are kept (CREATE ... IF NOT EXISTS); the roles'
+-- privileges are cleared and granted again below, so the result is always exactly this file.
 
 -- ---------------------------------------------------------------------------------------
 -- 1. Views for end users. Each view keeps only the rows of the person who is logged in:
@@ -102,29 +97,35 @@ JOIN UNIVERSITY u ON u.university_id = m.university_id;
 -- ---------------------------------------------------------------------------------------
 -- 2. Roles (groups of privileges).
 -- ---------------------------------------------------------------------------------------
-CREATE ROLE role_dba, role_app, role_developer,
+CREATE ROLE IF NOT EXISTS role_dba, role_app, role_developer,
+  role_student, role_instructor, role_registrar, role_verifier;
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM role_dba, role_app, role_developer,
   role_student, role_instructor, role_registrar, role_verifier;
 
 -- DBA: owns the schema (build.sql, migrations, these grants).
 GRANT ALL PRIVILEGES ON sigil.* TO role_dba WITH GRANT OPTION;
 
 -- App server: only what the Express API needs. It reads everything, but it can only
--- INSERT grades, never UPDATE or DELETE them; changes go through the stored procedures,
--- which check the rules. No DDL (CREATE/ALTER/DROP) and no GRANT.
+-- INSERT grades, never UPDATE or DELETE them, and only the columns the API writes.
+-- Corrections (supersedes_grade_id) go through review_correction, which checks the rules.
+-- No DDL (ALTER/DROP) on the ledger and no GRANT.
 GRANT SELECT ON sigil.* TO role_app;
 GRANT EXECUTE ON sigil.* TO role_app;                         -- procedures and functions
-GRANT INSERT ON sigil.GRADE TO role_app;
-GRANT INSERT ON sigil.DISCLOSED_GRADE TO role_app;
-GRANT INSERT ON sigil.DISCLOSURE_PROOF TO role_app;
-GRANT INSERT ON sigil.VERIFIER TO role_app;
-GRANT INSERT ON sigil.CORRECTION_REQUEST TO role_app;
-GRANT INSERT ON sigil.AUDIT_LOG TO role_app;                  -- append only
-GRANT INSERT ON sigil.PROOF_VIEW TO role_app;                 -- append only
+GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
+GRANT INSERT (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) ON sigil.GRADE TO role_app;
+GRANT INSERT (proof_id, grade_id) ON sigil.DISCLOSED_GRADE TO role_app;
+GRANT INSERT (proof_id, student_id, verifier_id, status, created_at, expires_at, share_token)
+  ON sigil.DISCLOSURE_PROOF TO role_app;
+GRANT INSERT (verifier_id, organization_name, contact_email) ON sigil.VERIFIER TO role_app;
+GRANT INSERT (grade_id, instructor_id, proposed_letter_grade, change_reason, evidence_uri, status, requested_at)
+  ON sigil.CORRECTION_REQUEST TO role_app;
+GRANT INSERT (actor_user_id, action, entity, entity_id, detail) ON sigil.AUDIT_LOG TO role_app;  -- append only
+GRANT INSERT (proof_id, outcome) ON sigil.PROOF_VIEW TO role_app;                                -- append only
 GRANT INSERT, DELETE, UPDATE (letter_grade, saved_at) ON sigil.GRADE_DRAFT TO role_app;
 GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
-GRANT UPDATE (status, revoked_at) ON sigil.DISCLOSURE_PROOF TO role_app;
+GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
 GRANT UPDATE (read_at, sent_at, channel) ON sigil.NOTIFICATION TO role_app;
-GRANT ALL PRIVILEGES ON sigil.sessions TO role_app;          -- login session store
+GRANT CREATE, SELECT, INSERT, UPDATE, DELETE ON sigil.sessions TO role_app;  -- login session store
 
 -- Developers: read access for debugging, but not to secrets. Column-level grants leave out
 -- APP_USER.password_hash, GRADE.salt and DISCLOSURE_PROOF.share_token. No writes.
@@ -171,10 +172,10 @@ REVOKE IF EXISTS UPDATE, DELETE ON sigil.PROOF_VIEW FROM role_app, role_develope
 -- ---------------------------------------------------------------------------------------
 -- 3. Accounts. Created locked with no password (see the top of the file).
 -- ---------------------------------------------------------------------------------------
-CREATE USER 'sigil_admin'@'localhost' ACCOUNT LOCK;          -- DBA: local connections only
-CREATE USER 'sigil_app'@'%' ACCOUNT LOCK;                    -- the Express server
-CREATE USER 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%' ACCOUNT LOCK;
-CREATE USER 'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
+CREATE USER IF NOT EXISTS 'sigil_admin'@'localhost' ACCOUNT LOCK;   -- DBA: local connections only
+CREATE USER IF NOT EXISTS 'sigil_app'@'%' ACCOUNT LOCK;             -- the Express server
+CREATE USER IF NOT EXISTS 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%' ACCOUNT LOCK;
+CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
   'registrar1'@'%', 'registrar2'@'%', 'verifier1'@'%' ACCOUNT LOCK;
 
 GRANT role_dba TO 'sigil_admin'@'localhost';
