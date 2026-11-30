@@ -1,0 +1,173 @@
+// Screen 8 (Pratyush's area): ask the registrar to correct a sealed grade, and track requests.
+import { useState, type FormEvent } from "react";
+import { api } from "../api";
+import { DataTable } from "../components/DataTable";
+import { PageHeader } from "../components/PageHeader";
+import { ErrorBanner, PageState } from "../components/PageState";
+import { StatusBanner } from "../components/StatusBanner";
+import { LETTERS, useAction } from "../components/useAction";
+import { formatUtc } from "../format";
+import { useApi } from "../useApi";
+
+interface SealedGrade {
+  grade_id: number;
+  first_name: string;
+  last_name: string;
+  netid: string | null;
+  course_code: string;
+  title: string;
+  term: string;
+  letter_grade: string;
+  has_pending: number;
+}
+
+interface Request {
+  request_id: number;
+  status: "draft" | "pending" | "approved" | "rejected";
+  proposed_letter_grade: string;
+  change_reason: string;
+  requested_at: string;
+  reviewed_at: string | null;
+  reviewer_comment: string | null;
+  original_letter: string;
+  course_code: string;
+  term: string;
+  student: string;
+}
+
+const statusClass: Record<Request["status"], string> = {
+  draft: "status-open",
+  pending: "status-waiting",
+  approved: "status-sealed",
+  rejected: "status-open",
+};
+const statusWord: Record<Request["status"], string> = { draft: "Draft", pending: "Waiting for registrar", approved: "Approved", rejected: "Rejected" };
+
+export function InstructorCorrections() {
+  const { data, apiError, loading, reload } = useApi<{ grades: SealedGrade[]; requests: Request[] }>("/instructor/corrections");
+  const [gradeId, setGradeId] = useState("");
+  const [letter, setLetter] = useState("");
+  const [reason, setReason] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const action = useAction();
+
+  const selected = data?.grades.find((g) => String(g.grade_id) === gradeId);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!selected) return setFormError("Choose the grade to correct.");
+    if (!letter) return setFormError("Choose the corrected grade.");
+    if (letter === selected.letter_grade) return setFormError("The corrected grade is the same as the current one.");
+    if (reason.trim().length < 5) return setFormError("Explain the change in a few words.");
+    setFormError(null);
+    const ok = await action.run(
+      () =>
+        api("/instructor/corrections", {
+          method: "POST",
+          body: { grade_id: selected.grade_id, proposed_letter_grade: letter, change_reason: reason.trim() },
+        }),
+      "Request sent. The registrar will approve or reject it.",
+    );
+    if (ok) {
+      setGradeId("");
+      setLetter("");
+      setReason("");
+      reload();
+    }
+  }
+
+  return (
+    <section>
+      <PageHeader title="Grade corrections" subtitle="Sealed grades can't be edited. Ask the registrar for a corrected version instead." />
+      {action.done && <StatusBanner kind="success">{action.done}</StatusBanner>}
+      <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
+        {(d) => (
+          <>
+            <form className="card stack" onSubmit={onSubmit} noValidate>
+              <h2 className="section-title flush">New request</h2>
+              {d.grades.length === 0 ? (
+                <p className="muted">You have no sealed grades yet. Grades can be corrected once the registrar seals them.</p>
+              ) : (
+                <>
+                  <label>
+                    Grade to correct
+                    <select
+                      value={gradeId}
+                      disabled={action.busy}
+                      onChange={(e) => {
+                        setGradeId(e.target.value);
+                        setLetter(""); // the old choice may equal the new current grade
+                      }}
+                    >
+                      <option value="">Choose…</option>
+                      {d.grades.map((g) => (
+                        <option key={g.grade_id} value={String(g.grade_id)} disabled={Boolean(g.has_pending)}>
+                          {g.course_code} ({g.term}) · {g.last_name}, {g.first_name} · {g.letter_grade}
+                          {g.has_pending ? " · request pending" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="two-col">
+                    <label>
+                      Current grade
+                      <input value={selected?.letter_grade ?? ""} readOnly aria-readonly="true" />
+                    </label>
+                    <label>
+                      Corrected grade
+                      <select value={letter} disabled={action.busy} onChange={(e) => setLetter(e.target.value)}>
+                        <option value="">Choose…</option>
+                        {LETTERS.filter((l) => l !== selected?.letter_grade).map((l) => (
+                          <option key={l} value={l}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Reason (the student sees this in their grade history)
+                    <textarea value={reason} disabled={action.busy} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
+                  </label>
+                  {formError && <StatusBanner kind="error">{formError}</StatusBanner>}
+                  {action.error && <ErrorBanner error={action.error} />}
+                  <div>
+                    <button type="submit" disabled={action.busy}>
+                      {action.busy ? "Sending…" : "Send request"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+
+            <h2 className="section-title">My requests</h2>
+            {d.requests.length === 0 ? (
+              <p className="muted">No requests yet.</p>
+            ) : (
+              <DataTable caption="Your correction requests" columns={["Course", "Student", "Change", "Reason", "Status"]}>
+                {d.requests.map((r) => (
+                  <tr key={r.request_id}>
+                    <td>
+                      {r.course_code}
+                      <div className="muted small">{r.term}</div>
+                    </td>
+                    <td>{r.student}</td>
+                    <td>
+                      {r.original_letter} → <strong>{r.proposed_letter_grade}</strong>
+                    </td>
+                    <td>{r.change_reason}</td>
+                    <td>
+                      <span className={`status ${statusClass[r.status]}`}>{statusWord[r.status]}</span>
+                      <div className="muted small">{formatUtc(r.reviewed_at ?? r.requested_at)}</div>
+                      {r.reviewer_comment && <div className="small">“{r.reviewer_comment}”</div>}
+                    </td>
+                  </tr>
+                ))}
+              </DataTable>
+            )}
+          </>
+        )}
+      </PageState>
+    </section>
+  );
+}

@@ -41,7 +41,10 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 2. Open **Verify a proof** with `/verify/demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
 3. Open **Checkpoint registry** and find the same root (copy button on each row).
 4. Back on the student home, **Proof link activity** now shows that link being opened.
-5. Sign in as `registrar1` or `instructor1` to see the other roles. Five wrong passwords lock an account for 15 minutes.
+5. **Share grades** (student): tick grades, pick an organization, get a share link (shown once, then only its fingerprint is kept) with a QR code. **My proof links** lists every link with its status and view count, and can revoke one.
+6. Sign in as `instructor1`: open **CS101-II** to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
+7. Sign in as `registrar1`: approve or reject requests in **Corrections**, seal the term in **Publish** (the new root appears in the registry, signed), and search or export every grade version in **Ledger**.
+8. Five wrong passwords lock an account for 15 minutes.
 
 ### Adding your screens (teammates)
 - **Server:** add routes in your file under `server/src/routes/` (the router already checks your role). Take ids from `req.session.user`, never from the request. Validate input with `parse(schema, req.body)`. Run writes through `withActor(req.session.user!.userId, (db) => db.query(...))` so the audit log records who did it. Publish with `publishCheckpoint()` from `server/src/publish.ts`.

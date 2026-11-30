@@ -1,10 +1,11 @@
 // Student screens 2-5 (Khalid). The student id always comes from the session,
 // so a student can only ever see their own records.
+import { createHash, randomBytes } from "node:crypto";
 import { Router } from "express";
 import { requireRole } from "../auth.js";
-import { query, termOrder } from "../db.js";
+import { nextIds, query, termOrder, withActor, withLock } from "../db.js";
 import { z } from "zod";
-import { asyncHandler, parse } from "../http.js";
+import { asyncHandler, HttpError, parse } from "../http.js";
 
 export const studentRouter = Router();
 studentRouter.use(requireRole("student"));
@@ -86,5 +87,175 @@ studentRouter.get(
   }),
 );
 
-// TODO (Khalid): screen 3 grade history, screen 4 create proof, screen 5 my proofs
-// (list, revoke). Queries are in sql/04_queries/khalid.sql.
+// Screen 3: every version of one course's grade, newest first. Never sends the salt.
+const CourseParams = z.object({ courseId: z.coerce.number().int().positive() });
+
+studentRouter.get(
+  "/courses/:courseId/history",
+  asyncHandler(async (req, res) => {
+    const { courseId } = parse(CourseParams, req.params);
+    const studentId = req.session.user!.studentId;
+    const [course] = await query<Record<string, unknown>>(
+      `SELECT c.course_id, c.course_code, c.title, c.term, c.credit_hours,
+              CONCAT_WS(' ', i.first_name, i.last_name) AS instructor
+       FROM ENROLLMENT e JOIN COURSE_CONTEXT c ON c.course_id = e.course_id
+       JOIN INSTRUCTOR i ON i.instructor_id = c.instructor_id
+       WHERE e.student_id = ? AND e.course_id = ?`,
+      [studentId, courseId],
+    );
+    if (!course) throw new HttpError(404, "You're not enrolled in this course");
+    const versions = await query(
+      `SELECT g.grade_id, g.letter_grade, g.recorded_at, g.supersedes_grade_id, g.change_reason,
+              g.checkpoint_id, mc.version_no, mc.published_at, mc.term AS checkpoint_term, mc.university_id,
+              NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id) AS is_current
+       FROM GRADE g LEFT JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id = g.checkpoint_id
+       WHERE g.student_id = ? AND g.course_id = ?
+       ORDER BY g.recorded_at DESC, g.grade_id DESC`,
+      [studentId, courseId],
+    );
+    res.json({ course, versions });
+  }),
+);
+
+// Screen 4 (form data): the grades a proof may include (current and sealed) and known organizations.
+studentRouter.get(
+  "/proof-options",
+  asyncHandler(async (req, res) => {
+    const [grades, verifiers] = await Promise.all([
+      query(
+        `SELECT g.grade_id, c.course_code, c.title, c.term, c.credit_hours, g.letter_grade
+         FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
+         WHERE g.student_id = ? AND g.checkpoint_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)
+         ORDER BY ${termOrder("c.term")}, c.course_code`,
+        [req.session.user!.studentId],
+      ),
+      query("SELECT verifier_id, organization_name FROM VERIFIER ORDER BY organization_name"),
+    ]);
+    res.json({ grades, verifiers });
+  }),
+);
+
+const NewProof = z
+  .object({
+    grade_ids: z.array(z.number().int().positive()).min(1, "pick at least one grade").max(100, "a proof can hold up to 100 grades"),
+    verifier_id: z.number().int().positive().optional(),
+    organization_name: z.string().trim().min(1, "is required").max(100).optional(),
+    contact_email: z.string().trim().toLowerCase().email("is not an email address").max(50).optional(),
+    expires_in_days: z.number().int().min(1).max(365),
+  })
+  .strict()
+  .refine((b) => b.verifier_id !== undefined || (b.organization_name && b.contact_email), {
+    message: "Pick an organization, or enter a new one with its contact email",
+  });
+
+// Screen 4: create a proof link. The link token is shown once; only its SHA-256 is stored,
+// so a database leak doesn't leak working links.
+studentRouter.post(
+  "/proofs",
+  asyncHandler(async (req, res) => {
+    const body = parse(NewProof, req.body ?? {});
+    const studentId = req.session.user!.studentId!;
+    const gradeIds = [...new Set(body.grade_ids)];
+    const token = randomBytes(24).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const proofId = await withActor(req.session.user!.userId, (db) =>
+      withLock(db, "sigil-ids:proof", async () => {
+        await db.query("START TRANSACTION");
+        try {
+          let verifierId = body.verifier_id;
+          if (verifierId !== undefined) {
+            const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ?", [verifierId])) as unknown as [
+              unknown[],
+            ];
+            if (found.length === 0) throw new HttpError(400, "That organization doesn't exist");
+          } else {
+            const [found] = (await db.query("SELECT verifier_id, organization_name FROM VERIFIER WHERE contact_email = ?", [
+              body.contact_email,
+            ])) as unknown as [{ verifier_id: number; organization_name: string }[]];
+            if (found[0] && found[0].organization_name.trim().toLowerCase() !== body.organization_name!.toLowerCase())
+              throw new HttpError(409, `That email is already registered to ${found[0].organization_name}. Pick it from the list.`);
+            if (found[0]) verifierId = found[0].verifier_id;
+            else {
+              [verifierId] = await nextIds(db, "VERIFIER");
+              await db.query("INSERT INTO VERIFIER (verifier_id, organization_name, contact_email) VALUES (?, ?, ?)", [
+                verifierId,
+                body.organization_name,
+                body.contact_email,
+              ]);
+            }
+          }
+          const [id] = await nextIds(db, "DISCLOSURE_PROOF");
+          await db.query(
+            `INSERT INTO DISCLOSURE_PROOF (proof_id, student_id, verifier_id, status, created_at, expires_at, share_token)
+             VALUES (?, ?, ?, 'active', NOW(), NOW() + INTERVAL ? DAY, ?)`,
+            [id, studentId, verifierId, body.expires_in_days, tokenHash],
+          );
+          // Only the student's own, current, sealed grades go in; anything else is refused.
+          const [added] = await db.query(
+            `INSERT INTO DISCLOSED_GRADE (proof_id, grade_id)
+             SELECT ?, g.grade_id FROM GRADE g
+             WHERE g.grade_id IN (?) AND g.student_id = ? AND g.checkpoint_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)`,
+            [id, gradeIds, studentId],
+          );
+          if ((added as { affectedRows: number }).affectedRows !== gradeIds.length)
+            throw new HttpError(400, "Only your current, sealed grades can go in a proof. Reload and pick again.");
+          const [[ok]] = (await db.query("SELECT is_proof_valid(?) AS ok", [id])) as unknown as [{ ok: number }[]];
+          if (!ok?.ok) throw new HttpError(400, "This proof wouldn't verify. Reload and try again.");
+          await db.query("COMMIT");
+          return id!;
+        } catch (err) {
+          await db.query("ROLLBACK");
+          throw err;
+        }
+      }),
+    );
+    res.status(201).json({ proof_id: proofId, token });
+  }),
+);
+
+// Screen 5: the student's proof links with their status and contents (never the token).
+studentRouter.get(
+  "/proofs",
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      `SELECT dp.proof_id, v.organization_name, dp.created_at, dp.expires_at, dp.revoked_at,
+              CASE WHEN dp.status = 'revoked' THEN 'Revoked'
+                   WHEN dp.status = 'expired' OR dp.expires_at <= NOW() THEN 'Expired'
+                   WHEN is_proof_valid(dp.proof_id) THEN 'Active'
+                   ELSE 'Outdated' END AS link_status,
+              GROUP_CONCAT(c.course_code ORDER BY c.course_code SEPARATOR ', ') AS courses,
+              COUNT(dg.grade_id) AS grade_count,
+              (SELECT COUNT(*) FROM PROOF_VIEW pv WHERE pv.proof_id = dp.proof_id) AS views
+       FROM DISCLOSURE_PROOF dp
+       JOIN VERIFIER v ON v.verifier_id = dp.verifier_id
+       LEFT JOIN DISCLOSED_GRADE dg ON dg.proof_id = dp.proof_id
+       LEFT JOIN GRADE g ON g.grade_id = dg.grade_id
+       LEFT JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
+       WHERE dp.student_id = ?
+       GROUP BY dp.proof_id, v.organization_name, dp.created_at, dp.expires_at, dp.revoked_at, dp.status
+       ORDER BY dp.created_at DESC, dp.proof_id DESC`,
+      [req.session.user!.studentId],
+    );
+    res.json({ proofs: rows });
+  }),
+);
+
+const ProofParams = z.object({ proofId: z.coerce.number().int().positive() });
+
+// Screen 5: revoke a link (cannot be undone; a trigger refuses reactivation).
+studentRouter.post(
+  "/proofs/:proofId/revoke",
+  asyncHandler(async (req, res) => {
+    const { proofId } = parse(ProofParams, req.params);
+    const [result] = await withActor(req.session.user!.userId, (db) =>
+      db.query("UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = ? AND student_id = ? AND status <> 'revoked'", [
+        proofId,
+        req.session.user!.studentId,
+      ]),
+    );
+    if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "No link of yours to revoke here");
+    res.json({ ok: true });
+  }),
+);

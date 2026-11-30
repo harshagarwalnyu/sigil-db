@@ -1,4 +1,5 @@
-// Registrar area (Mohammad): screen 9 dashboard. TODO: screens 10-12.
+// Registrar area: screen 9 dashboard (screens 10-12: RegistrarCorrections, RegistrarPublish, RegistrarLedger).
+import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
@@ -17,9 +18,18 @@ export function RegistrarHome() {
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {(d) => (
           <>
-            <p>
-              Pending correction requests: <strong>{d.pendingCorrections}</strong>
-            </p>
+            <ul className="stats" aria-label="To do">
+              <li>
+                <strong>{d.pendingCorrections}</strong> <Link to="/registrar/corrections">correction requests waiting</Link>
+              </li>
+              <li>
+                <strong>{d.terms.reduce((n, t) => n + Number(t.unpublished), 0)}</strong>{" "}
+                <Link to="/registrar/publish">grades waiting to be sealed</Link>
+              </li>
+              <li>
+                <Link to="/registrar/ledger">Search the grade ledger</Link>
+              </li>
+            </ul>
             {d.terms.length === 0 ? (
               <p className="muted">No terms have grades yet.</p>
             ) : (

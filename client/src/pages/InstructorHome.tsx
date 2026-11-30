@@ -1,10 +1,11 @@
-// Instructor area (Pratyush): screen 6 courses. TODO: screens 7-8.
-import { useEffect, useState } from "react";
+// Instructor area: screen 6 courses (grade entry: InstructorGrades; corrections: InstructorCorrections).
+import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { deadlineMs, useNow } from "../useNow";
 
 interface Course {
   course_id: number;
@@ -17,26 +18,13 @@ interface Course {
   graded: number;
 }
 
-// Deadlines come as UTC "YYYY-MM-DD HH:MM:SS".
-const deadlineMs = (utc: string) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") ? "" : "Z")).getTime();
-
-// The current time, refreshed every 30 seconds so Open/Closed badges stay right.
-function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
-}
-
 export function InstructorHome() {
   const { data, apiError, loading, reload } = useApi<{ courses: Course[] }>("/instructor/courses");
   const now = useNow();
   const isPast = (utc: string) => deadlineMs(utc) < now;
   return (
     <section>
-      <PageHeader title="My courses" />
+      <PageHeader title="My courses" subtitle="Open a course to enter or submit grades." />
       <PageState
         loading={loading}
         error={apiError}
@@ -51,7 +39,9 @@ export function InstructorHome() {
               <tr key={c.course_id}>
                 <td>{c.term}</td>
                 <td>
-                  {c.course_code}: {c.title}
+                  <Link to={`/instructor/courses/${c.course_id}`}>
+                    {c.course_code}: {c.title}
+                  </Link>
                 </td>
                 <td>{c.section}</td>
                 <td>

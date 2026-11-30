@@ -1,0 +1,181 @@
+// Screen 10 (Mohammad's area): approve or reject instructors' correction requests.
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api } from "../api";
+import { DataTable } from "../components/DataTable";
+import { PageHeader } from "../components/PageHeader";
+import { ErrorBanner, PageState } from "../components/PageState";
+import { StatusBanner } from "../components/StatusBanner";
+import { useAction } from "../components/useAction";
+import { formatUtc } from "../format";
+import { useApi } from "../useApi";
+
+interface Req {
+  request_id: number;
+  status: string;
+  requested_at: string;
+  reviewed_at: string | null;
+  reviewer_comment: string | null;
+  proposed_letter_grade: string;
+  change_reason: string;
+  evidence_uri: string | null;
+  current_letter: string;
+  course_code: string;
+  title: string;
+  term: string;
+  student: string;
+  instructor: string;
+}
+
+function Review({
+  r,
+  comment,
+  setComment,
+  onDone,
+  locked,
+  setDeciding,
+}: {
+  r: Req;
+  comment: string;
+  setComment: (text: string) => void;
+  onDone: (message: string) => void;
+  locked: boolean;
+  setDeciding: (on: boolean) => void;
+}) {
+  const [rejecting, setRejecting] = useState(false);
+  const action = useAction();
+
+  async function decide(approve: boolean) {
+    if (!approve && !comment.trim()) {
+      setRejecting(true);
+      return;
+    }
+    setDeciding(true);
+    const ok = await action.run(() =>
+      api(`/registrar/corrections/${r.request_id}`, { method: "POST", body: { approve, comment: comment.trim() || undefined } }),
+    );
+    // On success the page unlocks when the refreshed list arrives.
+    if (!ok) setDeciding(false);
+    if (ok)
+      onDone(
+        approve
+          ? `Approved: ${r.student}'s ${r.course_code} grade is now ${r.proposed_letter_grade}. It's sealed with the next ${r.term} checkpoint.`
+          : `Rejected the ${r.course_code} request for ${r.student}.`,
+      );
+  }
+
+  return (
+    <article className="card review-card">
+      <div className="grade-top">
+        <div>
+          <h3 className="grade-course">
+            {r.course_code}: {r.title} · {r.term}
+          </h3>
+          <div className="muted">
+            {r.student} · requested by {r.instructor} on {formatUtc(r.requested_at)}
+          </div>
+        </div>
+        <span className="change" aria-label={`From ${r.current_letter} to ${r.proposed_letter_grade}`}>
+          {r.current_letter} → <strong>{r.proposed_letter_grade}</strong>
+        </span>
+      </div>
+      <p>Reason: {r.change_reason}</p>
+      {r.evidence_uri && <p className="muted small">Evidence: {r.evidence_uri}</p>}
+      <label>
+        Comment {rejecting ? "(required to reject)" : "(optional for approval)"}
+        <textarea
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          rows={2}
+          maxLength={500}
+          aria-invalid={rejecting && !comment.trim() ? true : undefined}
+        />
+      </label>
+      {rejecting && !comment.trim() && <p className="error">Say why you're rejecting it, then press Reject again.</p>}
+      {action.error && <ErrorBanner error={action.error} />}
+      <div className="form-actions">
+        <button type="button" onClick={() => decide(true)} disabled={locked}>
+          {action.busy ? "Saving…" : "Approve"}
+        </button>
+        <button type="button" className="btn-secondary btn-danger-outline" onClick={() => decide(false)} disabled={locked}>
+          Reject
+        </button>
+      </div>
+    </article>
+  );
+}
+
+export function RegistrarCorrections() {
+  const { data, apiError, loading, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
+  const [message, setMessage] = useState<string | null>(null);
+  const [comments, setComments] = useState<Record<number, string>>({});
+  // One decision at a time, and none while the list refreshes, so no card unmounts mid-request.
+  const [deciding, setDeciding] = useState(false);
+  useEffect(() => setDeciding(false), [data, apiError]);
+  return (
+    <section>
+      <PageHeader
+        title="Correction requests"
+        subtitle="Approving adds a corrected grade; the original stays in the record. Publish the term afterwards to seal it."
+      />
+      {message && (
+        <StatusBanner kind="success" action={<Link to="/registrar/publish">Go to Publish</Link>}>
+          {message}
+        </StatusBanner>
+      )}
+      <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
+        {(d) => (
+          <>
+            <h2 className="section-title">Waiting for you ({d.pending.length})</h2>
+            {d.pending.length === 0 ? (
+              <p className="muted">No pending requests.</p>
+            ) : (
+              <div className="grade-cards">
+                {d.pending.map((r) => (
+                  <Review
+                    key={r.request_id}
+                    r={r}
+                    comment={comments[r.request_id] ?? ""}
+                    setComment={(text) => setComments((all) => ({ ...all, [r.request_id]: text }))}
+                    locked={deciding || loading}
+                    setDeciding={setDeciding}
+                    onDone={(m) => {
+                      setMessage(m);
+                      reload();
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+            <h2 className="section-title">Recent decisions</h2>
+            {d.decided.length === 0 ? (
+              <p className="muted">None yet.</p>
+            ) : (
+              <DataTable caption="Recent decisions" columns={["Course", "Student", "Change", "Decision", "Comment"]}>
+                {d.decided.map((r) => (
+                  <tr key={r.request_id}>
+                    <td>
+                      {r.course_code}
+                      <div className="muted small">{r.term}</div>
+                    </td>
+                    <td>{r.student}</td>
+                    <td>
+                      {r.current_letter} → {r.proposed_letter_grade}
+                    </td>
+                    <td>
+                      <span className={`status ${r.status === "approved" ? "status-sealed" : "status-open"}`}>
+                        {r.status === "approved" ? "Approved" : "Rejected"}
+                      </span>
+                      <div className="muted small">{formatUtc(r.reviewed_at)}</div>
+                    </td>
+                    <td>{r.reviewer_comment ?? "-"}</td>
+                  </tr>
+                ))}
+              </DataTable>
+            )}
+          </>
+        )}
+      </PageState>
+    </section>
+  );
+}

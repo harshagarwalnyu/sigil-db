@@ -1,5 +1,6 @@
 import mysql, { type PoolConnection } from "mysql2/promise";
 import { config } from "./config.js";
+import { HttpError } from "./http.js";
 
 // One small shared pool. The free JawsDB plan allows 10 connections in total,
 // and the session store shares this pool, so keep the limit low.
@@ -40,6 +41,29 @@ export async function withActor<T>(userId: number | null, fn: (db: PoolConnectio
     await conn.query("SET @sigil_actor = NULL").catch(() => undefined);
     conn.release();
   }
+}
+
+// Runs fn while holding a MySQL named lock, so two requests can't pick the same
+// app-assigned id (grade, proof and verifier ids are chosen here: a grade's id is part of its hash).
+export async function withLock<T>(db: PoolConnection, name: string, fn: () => Promise<T>): Promise<T> {
+  // Wait at most 5 s: waiters hold pooled connections, and the pool is small.
+  const [[got]] = (await db.query("SELECT GET_LOCK(?, 5) AS ok", [name])) as unknown as [{ ok: number }[]];
+  if (!got?.ok) throw new HttpError(503, "Someone else is saving the same records. Try again in a moment.");
+  try {
+    return await fn();
+  } finally {
+    // If the release fails, drop the connection (MySQL frees its locks when the session ends)
+    // rather than turning an already-committed write into an error.
+    await db.query("SELECT RELEASE_LOCK(?)", [name]).catch(() => db.destroy());
+  }
+}
+
+// Next unused ids for a table whose ids the app assigns. Call inside withLock.
+export async function nextIds(db: PoolConnection, table: "GRADE" | "DISCLOSURE_PROOF" | "VERIFIER", count = 1): Promise<number[]> {
+  const column = { GRADE: "grade_id", DISCLOSURE_PROOF: "proof_id", VERIFIER: "verifier_id" }[table];
+  const [[row]] = (await db.query(`SELECT COALESCE(MAX(${column}), 0) AS top FROM ${table}`)) as unknown as [{ top: number }[]];
+  const start = Number(row!.top) + 1;
+  return Array.from({ length: count }, (_, i) => start + i);
 }
 
 // App-level audit entries (sign-in events). Database changes are logged by triggers.

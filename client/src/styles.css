@@ -255,3 +255,35 @@ details summary:hover { color: var(--text); }
   .verdict h2 { font-size: 1.35rem; }
   .filters label { min-width: 0; width: 100%; }
 }
+
+/* Role screens */
+.breadcrumb { margin: 0 0 8px; }
+.stack { display: grid; gap: 16px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 0; display: grid; gap: 10px; }
+legend { font-weight: 700; padding: 0 4px; }
+textarea { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--muted); background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+.two-col { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.pick-actions { display: flex; gap: 16px; align-items: center; }
+.pick-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.check-row { flex-direction: row; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+.check-row span:nth-child(2) { flex: 1; }
+.check-row input { width: 18px; height: 18px; }
+.small-letter { font-size: 1.2rem; }
+.radio-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.radio { flex-direction: row; align-items: center; gap: 6px; min-height: 32px; }
+.form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.confirm { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.confirm-question { font-weight: 600; }
+.btn-danger-outline { border-color: var(--bad); color: var(--bad); }
+.link-box { display: grid; gap: 12px; justify-items: start; margin: 12px 0; }
+.link-box code { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; max-width: 100%; }
+.timeline { list-style: none; padding: 0; display: grid; gap: 12px; }
+.timeline li { border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 8px; padding: 12px 14px; background: var(--panel); }
+.timeline li.current { border-left-color: var(--ok); }
+.timeline p { margin: 6px 0 0; }
+.timeline-head { display: flex; gap: 12px; align-items: center; }
+.review-card { margin-top: 0; display: grid; gap: 8px; }
+.review-card p { margin: 0; }
+.change { font-size: 1.2rem; white-space: nowrap; }
+.section-title.flush { margin-top: 0; }
+.stats a { font-weight: 600; }

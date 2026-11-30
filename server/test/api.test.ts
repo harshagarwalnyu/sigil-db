@@ -305,3 +305,119 @@ describe("usability data", () => {
     }
   });
 });
+
+describe("role screens", () => {
+  it("student: grade history never sends salts and is limited to own courses", async () => {
+    const agent = await signIn("student1");
+    const res = await agent.get("/api/student/courses/1/history");
+    expect(res.status).toBe(200);
+    expect(res.body.versions.length).toBeGreaterThanOrEqual(2); // original + correction
+    expect(JSON.stringify(res.body)).not.toContain("salt");
+    expect((await agent.get("/api/student/courses/2/history")).status).toBe(404);
+  });
+
+  it("student: creates a proof link that verifies, then revokes it", async () => {
+    const agent = await signIn("student1");
+    const options = await agent.get("/api/student/proof-options");
+    const gradeId = options.body.grades[0].grade_id as number;
+    const [other] = await query<{ grade_id: number }>("SELECT grade_id FROM GRADE WHERE student_id <> 1 AND checkpoint_id IS NOT NULL LIMIT 1");
+    const bad = await agent
+      .post("/api/student/proofs")
+      .send({ grade_ids: [gradeId, other!.grade_id], organization_name: "Acme", contact_email: "hr@acme.test", expires_in_days: 7 });
+    expect(bad.status).toBe(400);
+
+    const made = await agent
+      .post("/api/student/proofs")
+      .send({ grade_ids: [gradeId], organization_name: "Acme", contact_email: "hr@acme.test", expires_in_days: 7 });
+    expect(made.status).toBe(201);
+    const [stored] = await query<{ share_token: string }>("SELECT share_token FROM DISCLOSURE_PROOF WHERE proof_id = ?", [made.body.proof_id]);
+    expect(stored!.share_token).not.toBe(made.body.token); // only the hash is kept
+    const seen = await request(app).get(`/api/public/proofs/${made.body.token}`);
+    expect(seen.body.proof.status).toBe("Valid");
+    expect(seen.body.grades.map((g: { grade_id: number }) => g.grade_id)).toEqual([gradeId]);
+
+    const list = await agent.get("/api/student/proofs");
+    expect(list.body.proofs.find((p: { proof_id: number }) => p.proof_id === made.body.proof_id).link_status).toBe("Active");
+    expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(200);
+    expect((await request(app).get(`/api/public/proofs/${made.body.token}`)).body.proof.status).toBe("Revoked");
+    expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(404);
+    const student2 = await signIn("student2");
+    expect((await student2.post("/api/student/proofs/1/revoke")).status).toBe(404); // not theirs
+  });
+
+  it("instructor: saves drafts, submits final grades once, only for own courses", async () => {
+    await query("UPDATE COURSE SET submission_deadline = NOW() + INTERVAL 30 DAY WHERE course_id = 11");
+    const agent = await signIn("instructor1");
+    const roster = await agent.get("/api/instructor/courses/11/roster");
+    expect(roster.status).toBe(200);
+    expect(roster.body.course.open).toBe(true);
+    const ids = roster.body.roster.map((s: { student_id: number }) => s.student_id) as number[];
+    expect((await agent.put("/api/instructor/courses/11/drafts").send({ grades: ids.map((id) => ({ student_id: id, letter_grade: "B" })) })).status).toBe(200);
+    expect((await agent.post("/api/instructor/courses/11/submit").send({ grades: [{ student_id: ids[0], letter_grade: "Z" }] })).status).toBe(400);
+    const submit = await agent.post("/api/instructor/courses/11/submit").send({ grades: ids.map((id) => ({ student_id: id, letter_grade: "A-" })) });
+    expect(submit.status).toBe(200);
+    const after = await agent.get("/api/instructor/courses/11/roster");
+    expect(after.body.roster.every((s: { entry_state: string }) => s.entry_state === "Submitted")).toBe(true);
+    expect((await agent.post("/api/instructor/courses/11/submit").send({ grades: ids.map((id) => ({ student_id: id, letter_grade: "A" })) })).status).toBe(409);
+    expect((await agent.put("/api/instructor/courses/11/drafts").send({ grades: [{ student_id: ids[0], letter_grade: "B" }] })).status).toBe(409);
+    expect((await agent.put("/api/instructor/courses/11/drafts").send({ grades: [{ student_id: ids[0], letter_grade: null }] })).status).toBe(409);
+    expect((await agent.get("/api/instructor/courses/2/roster")).status).toBe(404);
+  });
+
+  it("correction: instructor requests, registrar approves, then publishes the term", async () => {
+    const instructor = await signIn("instructor1");
+    const options = await instructor.get("/api/instructor/corrections");
+    const target = options.body.grades.find((g: { grade_id: number }) => g.grade_id === 13);
+    expect(target).toBeTruthy();
+    expect((await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: target.letter_grade, change_reason: "Same grade" })).status).toBe(400);
+    const made = await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "A", change_reason: "Regraded the final project" });
+    expect(made.status).toBe(201);
+    expect((await instructor.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "A", change_reason: "Again please" })).status).toBe(409);
+    const stranger = await signIn("instructor2");
+    expect((await stranger.post("/api/instructor/corrections").send({ grade_id: 13, proposed_letter_grade: "B", change_reason: "Not my course" })).status).toBe(404);
+
+    const other = await signIn("registrar2");
+    expect((await other.post(`/api/registrar/corrections/${made.body.request_id}`).send({ approve: true })).status).toBe(400); // other university
+
+    const registrar = await signIn("registrar1");
+    const queue = await registrar.get("/api/registrar/corrections");
+    expect(queue.body.pending.some((r: { request_id: number }) => r.request_id === made.body.request_id)).toBe(true);
+    expect((await registrar.post(`/api/registrar/corrections/${made.body.request_id}`).send({ approve: false })).status).toBe(400);
+    expect((await registrar.post(`/api/registrar/corrections/${made.body.request_id}`).send({ approve: true, comment: "Looks right" })).status).toBe(200);
+
+    const student = await signIn("student1");
+    const history = await student.get("/api/student/courses/21/history");
+    expect(history.body.versions[0]).toMatchObject({ letter_grade: "A", is_current: 1, checkpoint_id: null });
+
+    const terms = await registrar.get("/api/registrar/publish");
+    const spring = terms.body.terms.find((t: { term: string }) => t.term === "Spring 2026");
+    expect(Number(spring.unpublished)).toBeGreaterThan(0);
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) + 5, expected_version: Number(spring.latest_version) + 1 })).status).toBe(409);
+    // The route needs both confirmation values.
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) })).status).toBe(400);
+    const next = Number(spring.latest_version) + 1;
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished), expected_version: next + 1 })).status).toBe(409);
+    const confirm = { term: "Spring 2026", expected_count: Number(spring.unpublished), expected_version: next };
+    const published = await registrar.post("/api/registrar/publish").send(confirm);
+    expect(published.status).toBe(201);
+    expect(published.body.version_no).toBe(Number(spring.latest_version) + 1);
+    const registry = await request(app).get("/api/public/checkpoints?university_id=1&term=Spring%202026");
+    expect(registry.body.checkpoints.some((c: { version_no: number }) => c.version_no === published.body.version_no)).toBe(true);
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026" })).status).toBe(400);
+    // Replaying the old confirmation is stale, not a bad request.
+    expect((await registrar.post("/api/registrar/publish").send(confirm)).status).toBe(409);
+  });
+
+  it("registrar: ledger search covers every version at their own university", async () => {
+    const registrar = await signIn("registrar1");
+    const res = await registrar.get("/api/registrar/ledger?q=CS205");
+    expect(res.status).toBe(200);
+    const types = new Set(res.body.rows.map((r: { entry_type: string }) => r.entry_type));
+    expect(types.has("Superseded") && types.has("Correction")).toBe(true);
+    expect(res.body.rows.every((r: { course_code: string }) => r.course_code === "CS205")).toBe(true);
+    const fullName = res.body.rows[0].student as string;
+    expect((await registrar.get(`/api/registrar/ledger?q=${encodeURIComponent(fullName)}`)).body.rows.length).toBeGreaterThan(0);
+    const other = await signIn("registrar2");
+    expect((await other.get("/api/registrar/ledger?q=CS205")).body.rows.length).toBe(0);
+  });
+});
