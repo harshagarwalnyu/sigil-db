@@ -18,6 +18,12 @@ erDiagram
     GRADE ||--o{ CORRECTION_REQUEST : reviewed_in
     INSTRUCTOR ||--o{ CORRECTION_REQUEST : requests
     GRADE |o--o| CORRECTION_REQUEST : produced_by
+    DISCLOSURE_PROOF ||--o{ PROOF_VIEW : logged_in
+    GRADE ||--o{ NOTIFICATION : announced_by
+    STUDENT ||--o{ NOTIFICATION : notified
+    STUDENT |o--o| APP_USER : logs_in_as
+    INSTRUCTOR |o--o| APP_USER : logs_in_as
+    UNIVERSITY |o--o{ APP_USER : registrar_login
     CORRECTION_REQUEST {
         int request_id PK
         int grade_id FK
@@ -120,4 +126,42 @@ erDiagram
         int verifier_id PK
         varchar organization_name
         varchar contact_email UK
+    }
+    APP_USER {
+        int user_id PK
+        varchar username UK
+        char password_hash
+        varchar role
+        int student_id FK, UK
+        int instructor_id FK, UK
+        int university_id FK
+        datetime created_at
+        datetime last_login_at
+        int failed_logins
+        datetime locked_until
+    }
+    AUDIT_LOG {
+        bigint audit_id PK
+        datetime occurred_at
+        int actor_user_id
+        varchar action
+        varchar entity
+        int entity_id
+        json detail
+    }
+    PROOF_VIEW {
+        bigint view_id PK
+        int proof_id FK
+        datetime viewed_at
+        varchar outcome
+    }
+    NOTIFICATION {
+        bigint notification_id PK
+        int student_id FK
+        int grade_id FK
+        varchar kind
+        datetime created_at
+        datetime read_at
+        datetime sent_at
+        varchar channel
     }

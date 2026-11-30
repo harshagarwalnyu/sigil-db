@@ -1,0 +1,177 @@
+"""Apply sql/05_security/grants.sql and check that each database account can do what it
+should and nothing more, by logging in as that account.
+
+Usage (CI): python scripts/check_security.py --container sigil-mysql
+Needs MYSQL_PWD (root) in the environment. Test passwords are random per run and
+never printed or stored.
+"""
+import argparse
+import os
+import secrets
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DENIED = ("ERROR 1142", "ERROR 1143", "ERROR 1044", "ERROR 1370", "ERROR 1227")
+
+
+def run(container, user, password, sql):
+    env = dict(os.environ, MYSQL_PWD=password)
+    return subprocess.run(
+        ["docker", "exec", "-i", "-e", "MYSQL_PWD", container, "mysql", "--batch", "--raw",
+         "--skip-column-names", f"--user={user}", "sigil"],
+        input=sql, text=True, capture_output=True, env=env,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--container", required=True)
+    args = parser.parse_args()
+    root_pw = os.environ["MYSQL_PWD"]
+    failures = []
+
+    def root(sql):
+        r = run(args.container, "root", root_pw, sql)
+        if r.returncode != 0:
+            raise SystemExit(f"root query failed: {r.stderr.strip()}")
+        return r.stdout.strip()
+
+    print("Applying sql/05_security/grants.sql", flush=True)
+    root((ROOT / "sql/05_security/grants.sql").read_text(encoding="utf-8"))
+
+    accounts = ["sigil_app", "dev_harsh", "student1", "student2", "instructor1", "registrar1", "registrar2", "verifier1"]
+    pw = {a: secrets.token_hex(16) for a in accounts}
+    root("".join(f"ALTER USER '{a}'@'%' IDENTIFIED BY '{pw[a]}' ACCOUNT UNLOCK;\n" for a in accounts))
+
+    def allowed(user, sql, expect=None, label=None):
+        r = run(args.container, user, pw[user], sql)
+        name = label or f"{user}: {sql}"
+        if r.returncode != 0:
+            failures.append(f"{name} should work, got {r.stderr.strip()}")
+        elif expect is not None and r.stdout.strip() != str(expect):
+            failures.append(f"{name} returned {r.stdout.strip()!r}, expected {expect!r}")
+        else:
+            print(f"ok   allowed  {name}")
+
+    def denied(user, sql):
+        r = run(args.container, user, pw[user], sql)
+        if r.returncode != 0 and r.stderr.strip().startswith(DENIED):
+            print(f"ok   denied   {user}: {sql}")
+        else:
+            failures.append(f"{user}: {sql} should be denied, got rc={r.returncode} {r.stderr.strip() or r.stdout.strip()}")
+
+    def rows(expr, frm):
+        """One string that lists every row (sorted), so swapped or extra rows are caught."""
+        return f"SELECT COALESCE(GROUP_CONCAT({expr} ORDER BY {expr} SEPARATOR ','), '') {frm};"
+
+    current = "NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)"
+    # Students: exactly their own current grades and proof links, through the views.
+    for user, sid in (("student1", 1), ("student2", 2)):
+        allowed(user, rows("CONCAT_WS('|', course_code, term, letter_grade)", "FROM my_grades"),
+                root(rows("CONCAT_WS('|', c.course_code, c.term, g.letter_grade)",
+                          f"FROM GRADE g JOIN COURSE c ON c.course_id = g.course_id WHERE g.student_id = {sid} AND {current}")),
+                f"{user}: my_grades has exactly their current grades")
+        allowed(user, rows("proof_id", "FROM my_proofs"), root(rows("proof_id", f"FROM DISCLOSURE_PROOF WHERE student_id = {sid}")),
+                f"{user}: my_proofs has exactly their proof links")
+    denied("student1", "SELECT letter_grade FROM GRADE;")
+    denied("student1", "SELECT username FROM APP_USER;")
+    denied("student1", "SELECT * FROM university_ledger;")
+    denied("student1", "UPDATE GRADE SET letter_grade = 'A' WHERE grade_id = 1;")
+
+    # Instructors: exactly their own roster and requests.
+    inst = "(SELECT instructor_id FROM APP_USER WHERE username = 'instructor1')"
+    allowed("instructor1", rows("CONCAT_WS('|', course_code, term, first_name, last_name)", "FROM my_roster"),
+            root(rows("CONCAT_WS('|', c.course_code, c.term, s.first_name, s.last_name)",
+                      f"FROM ENROLLMENT e JOIN COURSE c ON c.course_id = e.course_id JOIN STUDENT s ON s.student_id = e.student_id WHERE c.instructor_id = {inst}")),
+            "instructor1: my_roster has exactly their students")
+    allowed("instructor1", rows("request_id", "FROM my_correction_requests"),
+            root(rows("request_id", f"FROM CORRECTION_REQUEST WHERE instructor_id = {inst}")),
+            "instructor1: my_correction_requests has exactly their requests")
+    denied("instructor1", "SELECT * FROM my_grades;")
+    denied("instructor1", "SELECT first_name FROM STUDENT;")
+
+    # Registrars: exactly their own university's ledger and pending requests.
+    for user in ("registrar1", "registrar2"):
+        uni = f"(SELECT university_id FROM APP_USER WHERE username = '{user}')"
+        allowed(user, rows("grade_id", "FROM university_ledger"),
+                root(rows("g.grade_id", f"FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id WHERE c.university_id = {uni}")),
+                f"{user}: university_ledger has exactly their university's grades")
+        allowed(user, rows("request_id", "FROM university_pending_corrections"),
+                root(rows("r.request_id", f"FROM CORRECTION_REQUEST r JOIN GRADE g ON g.grade_id = r.grade_id JOIN COURSE_CONTEXT c ON c.course_id = g.course_id WHERE r.status = 'pending' AND c.university_id = {uni}")),
+                f"{user}: university_pending_corrections is their university's pending requests")
+    denied("registrar1", "DELETE FROM GRADE WHERE grade_id = 1;")
+
+    # Verifiers: public checkpoints only.
+    allowed("verifier1", rows("CONCAT_WS('|', term, version_no, root_hash)", "FROM public_checkpoints"),
+            root(rows("CONCAT_WS('|', term, version_no, root_hash)", "FROM MERKLE_CHECKPOINT")), "verifier1: public_checkpoints")
+    denied("verifier1", "SELECT * FROM my_grades;")
+
+    # No end-user view may expose a secret column.
+    leaks = root("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'sigil' AND TABLE_NAME IN "
+                 "('my_grades','my_proofs','my_roster','my_correction_requests','university_ledger',"
+                 "'university_pending_corrections','public_checkpoints') AND COLUMN_NAME IN ('salt','password_hash','share_token');")
+    if leaks != "0":
+        failures.append(f"{leaks} secret column(s) found in end-user views")
+    else:
+        print("ok   no secret columns in end-user views")
+
+    # App server: every kind of statement the API runs must work...
+    allowed("sigil_app", "START TRANSACTION; SELECT COUNT(*) >= 0 FROM COURSE WHERE course_id = 1 FOR UPDATE; ROLLBACK;", 1,
+            "sigil_app: SELECT ... FOR UPDATE on COURSE")
+    allowed("sigil_app", "SELECT is_proof_valid(1) IS NOT NULL;", 1, "sigil_app: call is_proof_valid()")
+    allowed("sigil_app", "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, "
+            "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB; "
+            "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "
+            "UPDATE sessions SET expires = 2 WHERE session_id = 'chk'; DELETE FROM sessions WHERE session_id = 'chk';",
+            label="sigil_app: session store create/insert/update/delete")
+    allowed("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) "
+            "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash FROM GRADE WHERE FALSE;",
+            label="sigil_app: INSERT a new grade (the six API columns)")
+    allowed("sigil_app", "INSERT INTO GRADE_DRAFT (student_id, course_id, letter_grade, saved_at) "
+            "SELECT student_id, course_id, 'A', NOW() FROM ENROLLMENT WHERE FALSE "
+            "ON DUPLICATE KEY UPDATE letter_grade = VALUES(letter_grade), saved_at = NOW(); "
+            "DELETE FROM GRADE_DRAFT WHERE student_id = -1;", label="sigil_app: save and clear drafts")
+    allowed("sigil_app", "INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail) "
+            "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
+    allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
+            label="sigil_app: update login counters")
+    allowed("sigil_app", "UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = -1;", label="sigil_app: revoke a proof")
+    allowed("sigil_app", "UPDATE NOTIFICATION SET read_at = NOW(), sent_at = NULL, channel = NULL WHERE notification_id = -1;",
+            label="sigil_app: mark notifications")
+    # ...and nothing that rewrites history, reads around the workflow, or changes the schema.
+    denied("sigil_app", "UPDATE GRADE SET letter_grade = 'A' WHERE grade_id = -1;")
+    denied("sigil_app", "DELETE FROM GRADE WHERE grade_id = -1;")
+    denied("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash, supersedes_grade_id, change_reason) "
+           "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash, grade_id, 'x' FROM GRADE WHERE FALSE;")
+    denied("sigil_app", "DELETE FROM AUDIT_LOG WHERE audit_id = -1;")
+    denied("sigil_app", "UPDATE APP_USER SET password_hash = '' WHERE user_id = -1;")
+    denied("sigil_app", "UPDATE DISCLOSURE_PROOF SET revoked_at = NULL WHERE proof_id = -1;")
+    denied("sigil_app", "DROP TABLE GRADE;")
+    denied("sigil_app", "DROP TABLE sessions;")
+    denied("sigil_app", "ALTER TABLE sessions ADD COLUMN x INT;")
+    denied("sigil_app", "GRANT SELECT ON sigil.GRADE TO 'student1'@'%';")
+
+    # Developers: read for debugging, no secrets, no writes.
+    allowed("dev_harsh", "SELECT COUNT(*) > 0 FROM APP_USER WHERE username = 'student1';", 1, "dev_harsh: SELECT username FROM APP_USER")
+    denied("dev_harsh", "SELECT password_hash FROM APP_USER;")
+    denied("dev_harsh", "SELECT salt FROM GRADE;")
+    denied("dev_harsh", "SELECT share_token FROM DISCLOSURE_PROOF;")
+    denied("dev_harsh", "INSERT INTO UNIVERSITY (name, public_key) VALUES ('x', 'y');")
+
+    # Re-running the script keeps accounts and their passwords (no outage for the app), and
+    # removes role-in-role grants added by hand.
+    root("GRANT role_developer TO role_student;")
+    root((ROOT / "sql/05_security/grants.sql").read_text(encoding="utf-8"))
+    allowed("sigil_app", "SELECT 1;", 1, "sigil_app still logs in after re-running grants.sql")
+    allowed("student1", "SELECT COUNT(*) >= 0 FROM my_grades;", 1, "student1 still has its role after re-running grants.sql")
+    denied("student1", "SELECT first_name FROM STUDENT;")
+
+
+    if failures:
+        raise SystemExit("FAIL:\n" + "\n".join(failures))
+    print("PASS: database security checks")
+
+
+if __name__ == "__main__":
+    main()
