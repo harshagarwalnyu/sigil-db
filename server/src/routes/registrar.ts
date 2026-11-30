@@ -2,7 +2,7 @@
 import { Router } from "express";
 import { requireRole } from "../auth.js";
 import { z } from "zod";
-import { nextIds, query, termOrder, withActor, withLock } from "../db.js";
+import { nextIds, pool, query, termOrder, withActor, withLock } from "../db.js";
 import { publishCheckpoint } from "../publish.js";
 import { clearRegistryCache } from "./public.js";
 import { asyncHandler, parse } from "../http.js";
@@ -50,14 +50,23 @@ registrarRouter.get(
     const cols = `r.request_id, r.status, r.requested_at, r.reviewed_at, r.reviewer_comment, r.proposed_letter_grade,
        r.change_reason, r.evidence_uri, g.grade_id, g.letter_grade AS current_letter, c.course_code, c.title, c.term,
        CONCAT(s.first_name, ' ', s.last_name) AS student, CONCAT_WS(' ', i.first_name, i.last_name) AS instructor`;
-    const [pending, decided] = await Promise.all([
-      query(`SELECT ${cols} ${base} AND r.status = 'pending' ORDER BY r.requested_at, r.request_id`, [universityId]),
-      query(
+    // Both lists from one snapshot, so a request decided between the reads isn't in both (or neither).
+    const conn = await pool.getConnection();
+    try {
+      await conn.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+      const [pending] = await conn.query(`SELECT ${cols} ${base} AND r.status = 'pending' ORDER BY r.requested_at, r.request_id`, [universityId]);
+      const [decided] = await conn.query(
         `SELECT ${cols} ${base} AND r.status IN ('approved', 'rejected') ORDER BY r.reviewed_at DESC, r.request_id DESC LIMIT 20`,
         [universityId],
-      ),
-    ]);
-    res.json({ pending, decided });
+      );
+      await conn.query("COMMIT");
+      res.json({ pending, decided });
+    } catch (err) {
+      await conn.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      conn.release();
+    }
   }),
 );
 
@@ -115,7 +124,7 @@ registrarRouter.get(
 );
 
 const PublishBody = z
-  .object({ term: z.string().trim().min(1).max(50), expected_count: z.number().int().positive().optional(), expected_version: z.number().int().positive().optional() })
+  .object({ term: z.string().trim().min(1).max(50), expected_count: z.number().int().positive(), expected_version: z.number().int().positive() })
   .strict();
 
 // Screen 11: compute, sign and publish the term's next checkpoint.
@@ -150,11 +159,12 @@ registrarRouter.get(
        JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
        LEFT JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id = g.checkpoint_id
        WHERE c.university_id = ? AND (? IS NULL OR c.term = ?)
-         AND (? IS NULL OR s.netid LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ? OR c.course_code LIKE ?
+         AND (? IS NULL OR s.netid LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ?
+              OR CONCAT(s.first_name, ' ', s.last_name) LIKE ? OR c.course_code LIKE ?
               OR CAST(g.grade_id AS CHAR) = ?)
        ORDER BY g.recorded_at DESC, g.grade_id DESC
        LIMIT 5000`,
-      [req.session.user!.universityId, term || null, term || null, like, like, like, like, like, q || null],
+      [req.session.user!.universityId, term || null, term || null, like, like, like, like, like, like, q || null],
     );
     res.json({ rows });
   }),

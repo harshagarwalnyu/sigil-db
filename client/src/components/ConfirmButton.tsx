@@ -34,7 +34,7 @@ export function ConfirmButton({ label, confirmLabel, question, onConfirm, danger
         ref={confirmRef}
         type="button"
         className={danger ? "btn-danger" : undefined}
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={async () => {
           setBusy(true);
           try {

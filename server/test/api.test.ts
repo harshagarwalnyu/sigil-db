@@ -392,7 +392,9 @@ describe("role screens", () => {
     const terms = await registrar.get("/api/registrar/publish");
     const spring = terms.body.terms.find((t: { term: string }) => t.term === "Spring 2026");
     expect(Number(spring.unpublished)).toBeGreaterThan(0);
-    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) + 5 })).status).toBe(409);
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) + 5, expected_version: Number(spring.latest_version) + 1 })).status).toBe(409);
+    // The route needs both confirmation values.
+    expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished) })).status).toBe(400);
     const next = Number(spring.latest_version) + 1;
     expect((await registrar.post("/api/registrar/publish").send({ term: "Spring 2026", expected_count: Number(spring.unpublished), expected_version: next + 1 })).status).toBe(409);
     const confirm = { term: "Spring 2026", expected_count: Number(spring.unpublished), expected_version: next };
@@ -413,6 +415,8 @@ describe("role screens", () => {
     const types = new Set(res.body.rows.map((r: { entry_type: string }) => r.entry_type));
     expect(types.has("Superseded") && types.has("Correction")).toBe(true);
     expect(res.body.rows.every((r: { course_code: string }) => r.course_code === "CS205")).toBe(true);
+    const fullName = res.body.rows[0].student as string;
+    expect((await registrar.get(`/api/registrar/ledger?q=${encodeURIComponent(fullName)}`)).body.rows.length).toBeGreaterThan(0);
     const other = await signIn("registrar2");
     expect((await other.get("/api/registrar/ledger?q=CS205")).body.rows.length).toBe(0);
   });

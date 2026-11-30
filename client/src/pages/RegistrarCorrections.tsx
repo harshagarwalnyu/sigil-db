@@ -32,11 +32,15 @@ function Review({
   comment,
   setComment,
   onDone,
+  locked,
+  setDeciding,
 }: {
   r: Req;
   comment: string;
   setComment: (text: string) => void;
   onDone: (message: string) => void;
+  locked: boolean;
+  setDeciding: (on: boolean) => void;
 }) {
   const [rejecting, setRejecting] = useState(false);
   const action = useAction();
@@ -46,9 +50,11 @@ function Review({
       setRejecting(true);
       return;
     }
+    setDeciding(true);
     const ok = await action.run(() =>
       api(`/registrar/corrections/${r.request_id}`, { method: "POST", body: { approve, comment: comment.trim() || undefined } }),
     );
+    setDeciding(false);
     if (ok)
       onDone(
         approve
@@ -87,10 +93,10 @@ function Review({
       {rejecting && !comment.trim() && <p className="error">Say why you're rejecting it, then press Reject again.</p>}
       {action.error && <ErrorBanner error={action.error} />}
       <div className="form-actions">
-        <button type="button" onClick={() => decide(true)} disabled={action.busy}>
+        <button type="button" onClick={() => decide(true)} disabled={locked}>
           {action.busy ? "Saving…" : "Approve"}
         </button>
-        <button type="button" className="btn-secondary btn-danger-outline" onClick={() => decide(false)} disabled={action.busy}>
+        <button type="button" className="btn-secondary btn-danger-outline" onClick={() => decide(false)} disabled={locked}>
           Reject
         </button>
       </div>
@@ -102,6 +108,8 @@ export function RegistrarCorrections() {
   const { data, apiError, loading, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
   const [message, setMessage] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, string>>({});
+  // One decision at a time, and none while the list refreshes, so no card unmounts mid-request.
+  const [deciding, setDeciding] = useState(false);
   return (
     <section>
       <PageHeader
@@ -127,6 +135,8 @@ export function RegistrarCorrections() {
                     r={r}
                     comment={comments[r.request_id] ?? ""}
                     setComment={(text) => setComments((all) => ({ ...all, [r.request_id]: text }))}
+                    locked={deciding || loading}
+                    setDeciding={setDeciding}
                     onDone={(m) => {
                       setMessage(m);
                       reload();

@@ -103,8 +103,12 @@ instructorRouter.put(
         if (!open) throw new HttpError(400, "The grade deadline for this course has passed");
         for (const g of grades) {
           if (g.letter_grade === null) {
-            const [graded] = (await db.query("SELECT 1 FROM GRADE WHERE student_id = ? AND course_id = ? LIMIT 1", [g.student_id, courseId])) as unknown as [unknown[]];
-            if (graded.length > 0)
+            const [clearable] = (await db.query(
+              `SELECT 1 FROM ENROLLMENT e WHERE e.student_id = ? AND e.course_id = ?
+                 AND NOT EXISTS (SELECT 1 FROM GRADE x WHERE x.student_id = e.student_id AND x.course_id = e.course_id)`,
+              [g.student_id, courseId],
+            )) as unknown as [unknown[]];
+            if (clearable.length === 0)
               throw new HttpError(409, "A student in this list already has a final grade or isn't enrolled. Reload the roster.");
             await db.query("DELETE FROM GRADE_DRAFT WHERE student_id = ? AND course_id = ?", [g.student_id, courseId]);
           } else {
@@ -227,12 +231,14 @@ instructorRouter.get(
                 CONCAT(s.first_name, ' ', s.last_name) AS student
          FROM CORRECTION_REQUEST r JOIN GRADE g ON g.grade_id = r.grade_id
          JOIN COURSE_CONTEXT c ON c.course_id = g.course_id JOIN STUDENT s ON s.student_id = g.student_id
-         WHERE r.instructor_id = ?
-         ORDER BY r.requested_at DESC, r.request_id DESC
-         LIMIT 100`,
-        [instructorId],
+         WHERE r.instructor_id = ? AND (r.status IN ('draft', 'pending') OR r.request_id IN (
+           SELECT request_id FROM (SELECT request_id FROM CORRECTION_REQUEST WHERE instructor_id = ?
+             AND status NOT IN ('draft', 'pending') ORDER BY requested_at DESC, request_id DESC LIMIT 100) recent))
+         ORDER BY r.requested_at DESC, r.request_id DESC`,
+        [instructorId, instructorId],
       ),
     ]);
+    // Open requests are always listed; only the decided history is capped at 100.
     res.json({ grades, requests });
   }),
 );

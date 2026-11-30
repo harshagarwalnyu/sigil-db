@@ -46,12 +46,15 @@ export async function withActor<T>(userId: number | null, fn: (db: PoolConnectio
 // Runs fn while holding a MySQL named lock, so two requests can't pick the same
 // app-assigned id (grade, proof and verifier ids are chosen here: a grade's id is part of its hash).
 export async function withLock<T>(db: PoolConnection, name: string, fn: () => Promise<T>): Promise<T> {
-  const [[got]] = (await db.query("SELECT GET_LOCK(?, 10) AS ok", [name])) as unknown as [{ ok: number }[]];
+  // Wait at most 5 s: waiters hold pooled connections, and the pool is small.
+  const [[got]] = (await db.query("SELECT GET_LOCK(?, 5) AS ok", [name])) as unknown as [{ ok: number }[]];
   if (!got?.ok) throw new HttpError(503, "Someone else is saving the same records. Try again in a moment.");
   try {
     return await fn();
   } finally {
-    await db.query("SELECT RELEASE_LOCK(?)", [name]);
+    // If the release fails, drop the connection (MySQL frees its locks when the session ends)
+    // rather than turning an already-committed write into an error.
+    await db.query("SELECT RELEASE_LOCK(?)", [name]).catch(() => db.destroy());
   }
 }
 

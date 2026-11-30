@@ -1,11 +1,11 @@
 // Instructor area: screen 6 courses (grade entry: InstructorGrades; corrections: InstructorCorrections).
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { deadlineMs, useNow } from "../useNow";
 
 interface Course {
   course_id: number;
@@ -16,19 +16,6 @@ interface Course {
   submission_deadline: string | null;
   enrolled: number;
   graded: number;
-}
-
-// Deadlines come as UTC "YYYY-MM-DD HH:MM:SS".
-const deadlineMs = (utc: string) => new Date(utc.replace(" ", "T") + (utc.endsWith("Z") ? "" : "Z")).getTime();
-
-// The current time, refreshed every 30 seconds so Open/Closed badges stay right.
-function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-  return now;
 }
 
 export function InstructorHome() {

@@ -11,6 +11,7 @@ import { StatusBanner } from "../components/StatusBanner";
 import { LETTERS, useAction } from "../components/useAction";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { deadlineMs, useNow } from "../useNow";
 
 interface Student {
   student_id: number;
@@ -33,6 +34,10 @@ export function InstructorGrades() {
   const { data, apiError, loading, reload } = useApi<Roster>(path);
   const [entries, setEntries] = useState<Record<number, string>>({});
   const action = useAction();
+  const now = useNow();
+  // The server rejects late saves too; this makes an open page read-only once the deadline passes.
+  const deadline = data?.course.submission_deadline;
+  const isOpen = Boolean(data?.course.open) && !(deadline && deadlineMs(deadline) < now);
 
   // Start from the saved drafts each time the roster loads.
   useEffect(() => {
@@ -82,7 +87,7 @@ export function InstructorGrades() {
       <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.roster.length === 0} empty={{ title: "No students enrolled" }}>
         {(d) => (
           <>
-            {!d.course.open && (
+            {!isOpen && (
               <StatusBanner kind="info">The grade deadline has passed. To change a grade, send a correction request.</StatusBanner>
             )}
             <p className="muted">
@@ -104,7 +109,7 @@ export function InstructorGrades() {
                       <select
                         aria-label={`Grade for ${s.first_name} ${s.last_name}`}
                         value={entries[s.student_id] ?? ""}
-                        disabled={!d.course.open || action.busy}
+                        disabled={!isOpen || action.busy}
                         onChange={(e) => {
                           // The blank choice clears the grade (no entry), never an empty string.
                           const next = { ...entries };
@@ -130,7 +135,7 @@ export function InstructorGrades() {
                 </tr>
               ))}
             </DataTable>
-            {d.course.open && open.length > 0 && (
+            {isOpen && open.length > 0 && (
               <div className="form-actions">
                 <button type="button" className="btn-secondary" onClick={saveDrafts} disabled={action.busy || !changed}>
                   {changed ? "Save drafts" : "Drafts saved"}

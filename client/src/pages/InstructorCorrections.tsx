@@ -91,7 +91,14 @@ export function InstructorCorrections() {
                 <>
                   <label>
                     Grade to correct
-                    <select value={gradeId} onChange={(e) => setGradeId(e.target.value)}>
+                    <select
+                      value={gradeId}
+                      disabled={action.busy}
+                      onChange={(e) => {
+                        setGradeId(e.target.value);
+                        setLetter(""); // the old choice may equal the new current grade
+                      }}
+                    >
                       <option value="">Choose…</option>
                       {d.grades.map((g) => (
                         <option key={g.grade_id} value={String(g.grade_id)} disabled={Boolean(g.has_pending)}>
@@ -108,7 +115,7 @@ export function InstructorCorrections() {
                     </label>
                     <label>
                       Corrected grade
-                      <select value={letter} onChange={(e) => setLetter(e.target.value)}>
+                      <select value={letter} disabled={action.busy} onChange={(e) => setLetter(e.target.value)}>
                         <option value="">Choose…</option>
                         {LETTERS.filter((l) => l !== selected?.letter_grade).map((l) => (
                           <option key={l} value={l}>
@@ -120,7 +127,7 @@ export function InstructorCorrections() {
                   </div>
                   <label>
                     Reason (the student sees this in their grade history)
-                    <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
+                    <textarea value={reason} disabled={action.busy} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
                   </label>
                   {formError && <StatusBanner kind="error">{formError}</StatusBanner>}
                   {action.error && <ErrorBanner error={action.error} />}
