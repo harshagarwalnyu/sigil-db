@@ -159,10 +159,13 @@ def main() -> None:
     denied("dev_harsh", "SELECT share_token FROM DISCLOSURE_PROOF;")
     denied("dev_harsh", "INSERT INTO UNIVERSITY (name, public_key) VALUES ('x', 'y');")
 
-    # Re-running the script keeps accounts and their passwords (no outage for the app).
+    # Re-running the script keeps accounts and their passwords (no outage for the app), and
+    # removes role-in-role grants added by hand.
+    root("GRANT role_developer TO role_student;")
     root((ROOT / "sql/05_security/grants.sql").read_text(encoding="utf-8"))
     allowed("sigil_app", "SELECT 1;", 1, "sigil_app still logs in after re-running grants.sql")
     allowed("student1", "SELECT COUNT(*) >= 0 FROM my_grades;", 1, "student1 still has its role after re-running grants.sql")
+    denied("student1", "SELECT first_name FROM STUDENT;")
 
 
     if failures:

@@ -101,6 +101,10 @@ CREATE ROLE IF NOT EXISTS role_dba, role_app, role_developer,
   role_student, role_instructor, role_registrar, role_verifier;
 REVOKE ALL PRIVILEGES, GRANT OPTION FROM role_dba, role_app, role_developer,
   role_student, role_instructor, role_registrar, role_verifier;
+-- Also remove any role-in-role membership added by hand (e.g. GRANT role_developer TO
+-- role_student), so a student can never inherit base-table access.
+REVOKE IF EXISTS role_dba, role_app, role_developer, role_student, role_instructor, role_registrar, role_verifier
+  FROM role_dba, role_app, role_developer, role_student, role_instructor, role_registrar, role_verifier;
 
 -- DBA: owns the schema (build.sql, migrations, these grants).
 GRANT ALL PRIVILEGES ON sigil.* TO role_dba WITH GRANT OPTION;
