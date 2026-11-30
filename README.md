@@ -176,7 +176,7 @@ exception to append-only grades, fixture cryptography, and verification limits.
 - `COMMANDS.sql`: a real MySQL export containing all tables, data, views,
   routines and triggers, followed by the four tested application-query files.
   It can be imported by itself; no `SOURCE` dependencies are required.
-- `docs/final-erd.pdf` and `docs/final-erd.mmd`: final ERD for the report.
+- `docs/final-erd.pdf` / `docs/final-erd.png` (render with `python scripts/render_erd.py`, needs pymupdf) and `docs/final-erd.mmd`: final ERD for the report, all 17 tables.
 - `docs/final-schema.md`: final schema statements matching the implementation.
 - `report-evidence/`: actual MySQL schema/data/count outputs and test results.
 - `docs/milestone3-review.md`: rubric assessment and remaining submission tasks.
