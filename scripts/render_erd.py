@@ -67,26 +67,46 @@ def anchor(name, other):
     return cx + dx * scale, cy + dy * scale
 
 
-def edge(parent, child, card="0..N"):
-    a, b = anchor(parent, child), anchor(child, parent)
-    page.draw_line(a, b, color=LINE, width=1)
-    dx, dy = b[0] - a[0], b[1] - a[1]
+def unit(p, q):
+    dx, dy = q[0] - p[0], q[1] - p[1]
     length = math.hypot(dx, dy)
-    ux, uy = dx / length, dy / length
-    # Short crossbar at the "one" end, crow's foot at the "many" end.
-    page.draw_line((a[0] - uy * 5, a[1] + ux * 5), (a[0] + uy * 5, a[1] - ux * 5), color=LINE, width=1)
+    return dx / length, dy / length
+
+
+def right_margin_route(parent, child):
+    """Path from the parent's right side down the page margin to the child's right side,
+    for two relations in the same column with other boxes between them."""
+    px, py, pw, ph = boxes[parent]
+    cx, cy, cw, ch = boxes[child]
+    gutter = WIDTH - 12
+    return [(px + pw, py + ph / 2), (gutter, py + ph / 2), (gutter, cy + ch / 2), (cx + cw, cy + ch / 2)]
+
+
+def edge(parent, child, card="0..N", pcard="1", route=None):
+    pts = route or [anchor(parent, child), anchor(child, parent)]
+    for p, q in zip(pts, pts[1:]):
+        page.draw_line(p, q, color=LINE, width=1)
+    a, b = pts[0], pts[-1]
+    ax, ay = unit(a, pts[1])
+    ux, uy = unit(pts[-2], b)
+    # Short crossbar at the parent end, crow's foot at a "many" child end.
+    page.draw_line((a[0] - ay * 5, a[1] + ax * 5), (a[0] + ay * 5, a[1] - ax * 5), color=LINE, width=1)
     if "N" in card:
         for off in (-5, 0, 5):
             page.draw_line(b, (b[0] - ux * 13 + uy * off, b[1] - uy * 13 - ux * off), color=LINE, width=1)
-    text(a[0] + ux * 14 + 3, a[1] + uy * 14 - 3, "1", 8, "hebo", LABEL)
-    text(b[0] - ux * 35 + 3, b[1] - uy * 35 - 3, card, 8, "hebo", LABEL)
+    if route:  # labels sit just outside the boxes, beside the line
+        text(a[0] + 2, a[1] - 4, pcard, 8, "hebo", LABEL)
+        text(b[0] + 2, b[1] - 4, card, 8, "hebo", LABEL)
+    else:
+        text(a[0] + ax * 14 + 3, a[1] + ay * 14 - 3, pcard, 8, "hebo", LABEL)
+        text(b[0] - ux * 35 + 3, b[1] - uy * 35 - 3, card, 8, "hebo", LABEL)
 
 
 text(30, 35, "Sigil: final entity-relationship diagram (Milestone 4)", 22, "hebo")
 text(30, 57, "17 stored relations: 13 from Milestone 3 plus 4 platform relations added in Milestone 4 (yellow headers). "
      "COURSE derives its university through INSTRUCTOR; COURSE_CONTEXT is a view.", 11)
 
-for parent, child, card in [
+for parent, child, card, *rest in [
     ("UNIVERSITY", "INSTRUCTOR", "0..N"), ("UNIVERSITY", "STUDENT", "0..N"),
     ("UNIVERSITY", "MERKLE_CHECKPOINT", "0..N"), ("INSTRUCTOR", "COURSE", "0..N"),
     ("STUDENT", "STUDENT_PHONE", "0..N"), ("STUDENT", "ENROLLMENT", "0..N"),
@@ -98,10 +118,11 @@ for parent, child, card in [
     ("INSTRUCTOR", "CORRECTION_REQUEST", "0..N"),
     # Milestone 4 platform relations
     ("DISCLOSURE_PROOF", "PROOF_VIEW", "0..N"), ("GRADE", "NOTIFICATION", "0..N"),
-    ("STUDENT", "NOTIFICATION", "0..N"), ("STUDENT", "APP_USER", "0..1"),
-    ("INSTRUCTOR", "APP_USER", "0..1"), ("UNIVERSITY", "APP_USER", "0..N"),
+    # Each APP_USER references only one of STUDENT, INSTRUCTOR or UNIVERSITY, so the parent end is optional.
+    ("STUDENT", "NOTIFICATION", "0..N"), ("STUDENT", "APP_USER", "0..1", "0..1", right_margin_route("STUDENT", "APP_USER")),
+    ("INSTRUCTOR", "APP_USER", "0..1", "0..1"), ("UNIVERSITY", "APP_USER", "0..N", "0..1"),
 ]:
-    edge(parent, child, card)
+    edge(parent, child, card, *rest)
 
 for name, (x, y, w, h) in boxes.items():
     page.draw_rect(pymupdf.Rect(x, y, x + w, y + h), color=(0.2, 0.29, 0.37), fill=(1, 1, 1), width=1, radius=0.02)
