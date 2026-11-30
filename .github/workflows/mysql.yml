@@ -33,5 +33,7 @@ jobs:
           exit 1
       - name: Build and test
         run: python scripts/validate.py --container sigil-mysql --rebuild
+      - name: Database security (roles, views, GRANT/REVOKE)
+        run: python scripts/check_security.py --container sigil-mysql
       - name: Import standalone submission SQL
         run: docker exec -i -e MYSQL_PWD sigil-mysql mysql --user=root --batch < COMMANDS.sql > /tmp/sigil-bundle-import.log

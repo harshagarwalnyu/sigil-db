@@ -105,6 +105,7 @@ The free JawsDB account can't run `CREATE USER`, so the Part 3 GRANT script has 
 - `sql/02_advanced/harsh.sql` – triggers / functions / procedures
 - `sql/03_seed/<n>_<name>.sql` – INSERT data
 - `sql/04_queries/<name>.sql` – queries the app uses (not run by build)
+- `sql/05_security/grants.sql` – database security: roles, per-user views, GRANT/REVOKE (run after build.sql on a self-managed MySQL; CI tests it with `scripts/check_security.py`)
 
 ## Keeping everyone's database the same
 GitHub is the master copy. Never change the database by hand; change your file, push, and rebuild.
