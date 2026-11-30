@@ -48,7 +48,7 @@ export async function publishCheckpoint(actorUserId: number | null, universityId
       return fields;
       });
     } finally {
-      await db.query("SELECT RELEASE_LOCK(?)", [lock]);
+      await db.query("SELECT RELEASE_LOCK(?)", [lock]).catch(() => db.destroy());
     }
   });
 }

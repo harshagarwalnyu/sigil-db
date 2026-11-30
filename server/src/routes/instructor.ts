@@ -40,9 +40,11 @@ async function ownCourse(instructorId: number | null, courseId: number) {
     section: string;
     submission_deadline: string | null;
     open: number;
+    seconds_left: number | null;
   }>(
     `SELECT course_id, course_code, title, term, section, submission_deadline,
-            (submission_deadline IS NULL OR NOW() <= submission_deadline) AS open
+            (submission_deadline IS NULL OR NOW() <= submission_deadline) AS open,
+            TIMESTAMPDIFF(SECOND, NOW(), submission_deadline) AS seconds_left
      FROM COURSE WHERE course_id = ? AND instructor_id = ?`,
     [courseId, instructorId],
   );

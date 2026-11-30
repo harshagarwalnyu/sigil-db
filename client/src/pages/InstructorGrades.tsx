@@ -11,7 +11,7 @@ import { StatusBanner } from "../components/StatusBanner";
 import { LETTERS, useAction } from "../components/useAction";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
-import { deadlineMs, useNow } from "../useNow";
+import { useNow } from "../useNow";
 
 interface Student {
   student_id: number;
@@ -24,7 +24,7 @@ interface Student {
 }
 
 interface Roster {
-  course: { course_id: number; course_code: string; title: string; term: string; section: string; submission_deadline: string | null; open: boolean };
+  course: { course_id: number; course_code: string; title: string; term: string; section: string; submission_deadline: string | null; open: boolean; seconds_left: number | null };
   roster: Student[];
 }
 
@@ -36,12 +36,15 @@ export function InstructorGrades() {
   const action = useAction();
   const now = useNow();
   // The server rejects late saves too; this makes an open page read-only once the deadline passes.
-  const deadline = data?.course.submission_deadline;
-  const isOpen = Boolean(data?.course.open) && !(deadline && deadlineMs(deadline) < now);
+  // seconds_left comes from the database clock, so the browser's time zone doesn't matter.
+  const [closesAt, setClosesAt] = useState<number | null>(null);
+  const isOpen = Boolean(data?.course.open) && (closesAt === null || now < closesAt);
 
   // Start from the saved drafts each time the roster loads.
   useEffect(() => {
     if (!data) return;
+    const left = data.course.seconds_left;
+    setClosesAt(left === null || left === undefined ? null : Date.now() + Number(left) * 1000);
     setEntries(Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])));
   }, [data]);
 

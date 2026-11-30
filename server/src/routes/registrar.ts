@@ -139,7 +139,7 @@ registrarRouter.post(
 );
 
 const LedgerQuery = z
-  .object({ term: z.string().trim().max(50).optional(), q: z.string().trim().max(50).optional() })
+  .object({ term: z.string().trim().max(50).optional(), q: z.string().trim().max(210).optional() })
   .strict();
 
 // Screen 12: the full grade ledger, old versions included. Search by NetID, name,

@@ -1,5 +1,5 @@
 // Screen 10 (Mohammad's area): approve or reject instructors' correction requests.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { DataTable } from "../components/DataTable";
@@ -54,7 +54,8 @@ function Review({
     const ok = await action.run(() =>
       api(`/registrar/corrections/${r.request_id}`, { method: "POST", body: { approve, comment: comment.trim() || undefined } }),
     );
-    setDeciding(false);
+    // On success the page unlocks when the refreshed list arrives.
+    if (!ok) setDeciding(false);
     if (ok)
       onDone(
         approve
@@ -110,6 +111,7 @@ export function RegistrarCorrections() {
   const [comments, setComments] = useState<Record<number, string>>({});
   // One decision at a time, and none while the list refreshes, so no card unmounts mid-request.
   const [deciding, setDeciding] = useState(false);
+  useEffect(() => setDeciding(false), [data, apiError]);
   return (
     <section>
       <PageHeader
