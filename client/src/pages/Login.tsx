@@ -15,7 +15,7 @@ function loginMessage(err: ApiError): string {
   const m = minutes(err.retryAfterSeconds);
   switch (err.status) {
     case 401:
-      return "The username or password is not correct. Usernames are lowercase (for example, student1). Check both and try again. Too many failed tries in a row lock the account for a short time. If you forgot your password, ask your registrar to reset it.";
+      return "The username or password is not correct. Check both and try again (demo usernames look like student1). Repeated incorrect sign-ins can block more attempts for a short time. If you forgot your password, ask your registrar to reset it.";
     case 423:
       return m
         ? `This account is locked because of too many failed sign-ins. Try again in ${plural(m)}.`
@@ -114,9 +114,11 @@ export function Login() {
               setPassword(e.target.value);
               if (error) setError(null);
             }}
+            // Sample on keydown too, so the warning shows before the first character lands.
+            onKeyDown={(e) => setCapsLock(e.getModifierState("CapsLock"))}
             onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
             onBlur={() => setCapsLock(false)}
-            aria-describedby={capsLock ? "caps-lock-note" : undefined}
+            aria-describedby="caps-lock-note"
             autoComplete="current-password"
             required
           />
@@ -130,11 +132,10 @@ export function Login() {
             {showPassword ? "Hide" : "Show"}
           </button>
         </div>
-        {capsLock && (
-          <p id="caps-lock-note" className="small muted" role="status">
-            Caps Lock is on.
-          </p>
-        )}
+        {/* The live region stays mounted (empty when off) so screen readers announce the text change. */}
+        <p id="caps-lock-note" className="small muted" role="status" aria-live="polite">
+          {capsLock ? "Caps Lock is on." : ""}
+        </p>
       </div>
       {error && (
         <StatusBanner
