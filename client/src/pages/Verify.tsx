@@ -188,8 +188,12 @@ export function Verify() {
   const { token } = useParams();
   // Each "Check proof" click navigates with a fresh timestamp, so re-checking the same
   // link asks the server again (it may have been revoked or expired since).
-  const navState = useLocation().state as { at?: number } | null;
-  const { data, apiError, loading, reload } = useApi<Result>(
+  const location = useLocation();
+  const navState = location.state as { at?: number } | null;
+  const navigateTo = useNavigate();
+  // "Try again" is a new check: a fresh key drops the old verdict while the new lookup runs.
+  const checkAgain = () => navigateTo(location.pathname, { replace: true, state: { at: Date.now() } });
+  const { data, apiError, loading } = useApi<Result>(
     token ? `/public/proofs/${encodeURIComponent(token)}` : null,
     navState?.at ?? 0,
   );
@@ -326,7 +330,7 @@ export function Verify() {
         </>
       )}
       {loading && <Skeleton variant="card" />}
-      {apiError && <ErrorBanner error={apiError} onRetry={reload} />}
+      {apiError && <ErrorBanner error={apiError} onRetry={checkAgain} />}
       {data && v && (
         <>
           <div className={`verdict verdict-${v.kind}`}>
@@ -339,7 +343,7 @@ export function Verify() {
             <p>{v.text}</p>
             {v.note && <p className="verdict-note">{v.note}</p>}
             {checkError && (
-              <button type="button" className="btn-secondary" onClick={reload}>
+              <button type="button" className="btn-secondary" onClick={checkAgain}>
                 Try again
               </button>
             )}

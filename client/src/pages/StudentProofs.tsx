@@ -37,7 +37,7 @@ const MAX_RECHECKS = 10; // about 5 minutes of 30-second clock ticks
 const TABS: ("All" | Proof["link_status"])[] = ["All", "Active", "Outdated", "Expired", "Revoked"];
 
 export function StudentProofs() {
-  const { data, apiError, loading, refreshing, reload } = useApi<{ proofs: Proof[] }>("/student/proofs");
+  const { data, apiError, loading, refreshing, refreshError, reload, refreshInBackground } = useApi<{ proofs: Proof[] }>("/student/proofs");
   const [tab, setTab] = useState<"All" | Proof["link_status"]>("All");
   const [search, setSearch] = useState("");
   const action = useAction();
@@ -60,8 +60,8 @@ export function StudentProofs() {
       const seen = rechecks.current.get(p.proof_id);
       rechecks.current.set(p.proof_id, { count: (seen?.count ?? 0) + 1, at: now });
     }
-    reload();
-  }, [data, now, refreshing, reload]);
+    refreshInBackground(); // a failure keeps the list; the next tick tries again
+  }, [data, now, refreshing, refreshInBackground]);
 
   async function revoke(id: number) {
     const ok = await action.run(
@@ -106,6 +106,11 @@ export function StudentProofs() {
         </StatusBanner>
       )}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
+      {refreshError && (
+        <StatusBanner kind="warning" action={<button type="button" className="btn-secondary" onClick={reload}>Try again</button>}>
+          Sigil could not update the link status. The list can be out of date.
+        </StatusBanner>
+      )}
       <PageState
         loading={loading}
         error={apiError}

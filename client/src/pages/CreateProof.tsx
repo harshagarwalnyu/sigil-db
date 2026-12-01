@@ -20,7 +20,7 @@ const NEW = "new";
 const MAX_GRADES = 100; // same limit as the API
 
 export function CreateProof() {
-  const { data, apiError, loading, reload } = useApi<Options>("/student/proof-options");
+  const { data, apiError, loading, refreshing, reload } = useApi<Options>("/student/proof-options");
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [gradeSearch, setGradeSearch] = useState("");
   const [termFilter, setTermFilter] = useState("");
@@ -43,6 +43,16 @@ export function CreateProof() {
     setPreselected(true);
     if (data.grades.some((g) => g.grade_id === wantedGrade)) setPicked(new Set([wantedGrade]));
   }, [data, preselected, wantedGrade]);
+
+  // When the options reload, drop selected grades that can no longer be shared.
+  useEffect(() => {
+    if (!data) return;
+    const ok = new Set(data.grades.map((g) => g.grade_id));
+    setPicked((prev) => {
+      const kept = [...prev].filter((id) => ok.has(id));
+      return kept.length === prev.size ? prev : new Set(kept);
+    });
+  }, [data]);
 
   const terms = useMemo(
     () => Array.from(new Set(data?.grades.map((g) => g.term) ?? [])).sort(compareTerms),
@@ -314,7 +324,7 @@ export function CreateProof() {
                   </>
                 )}
               </div>
-              <button type="submit" disabled={action.busy}>
+              <button type="submit" disabled={action.busy || refreshing}>
                 {action.busy ? "Creating proof link…" : "Create proof link"}
               </button>
             </div>

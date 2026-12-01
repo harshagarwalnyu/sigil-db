@@ -89,6 +89,8 @@ export function RegistrarPublish() {
                     <div className="share-buttons">
                       {Number(t.unpublished) > 0 ? (
                         <ConfirmButton
+                          // A changed count or version closes an open confirmation; the registrar confirms again.
+                          key={`${t.term}:${t.unpublished}:${(t.latest_version ?? 0) + 1}`}
                           label={`Publish v${(t.latest_version ?? 0) + 1}`}
                           confirmLabel="Yes, seal and publish"
                           busyLabel="Publishing…"
