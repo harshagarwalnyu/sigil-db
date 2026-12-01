@@ -20,6 +20,8 @@ ui_src/
 node_modules/
 server/dist/
 client/dist/
+e2e/playwright-report/
+e2e/test-results/
 .env
 .tmp/
 .claude/worktrees/
