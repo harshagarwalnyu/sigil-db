@@ -134,20 +134,24 @@ GRANT SELECT ON sigil.INSTRUCTOR TO role_app;
 GRANT SELECT ON sigil.MERKLE_CHECKPOINT TO role_app;
 GRANT SELECT ON sigil.NOTIFICATION TO role_app;
 GRANT SELECT ON sigil.PROOF_VIEW TO role_app;
-GRANT SELECT ON sigil.STUDENT TO role_app;
+GRANT SELECT (student_id, first_name, last_name, email, netid) ON sigil.STUDENT TO role_app;
 GRANT SELECT ON sigil.STUDENT_PHONE TO role_app;
 GRANT SELECT ON sigil.UNIVERSITY TO role_app;
-GRANT SELECT (verifier_id, organization_name, owner_student_id) ON sigil.VERIFIER TO role_app;
+GRANT SELECT (verifier_id, organization_name, owner_student_id, directory_visible) ON sigil.VERIFIER TO role_app;
 GRANT SELECT ON sigil.LOGIN_ATTEMPT TO role_app;
+GRANT SELECT ON sigil.CHECKPOINT_RECOVERY TO role_app;
 -- EXECUTE only on the routines the API calls, not schema-wide: test helpers and internal
 -- routines such as merkle_root_of stay out of reach of the web account.
 GRANT EXECUTE ON PROCEDURE sigil.submit_course_grades TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.review_correction TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_publisher;
-GRANT SELECT (leaf_hash, grade_id, course_id, checkpoint_id) ON sigil.GRADE TO role_publisher;
+GRANT SELECT (leaf_hash, grade_id, course_id, checkpoint_id, leaf_index) ON sigil.GRADE TO role_publisher;
 GRANT SELECT (course_id, university_id, term) ON sigil.COURSE_CONTEXT TO role_publisher;
-GRANT SELECT (university_id, term, version_no) ON sigil.MERKLE_CHECKPOINT TO role_publisher;
-GRANT SELECT (university_id, public_key) ON sigil.UNIVERSITY TO role_publisher;
+GRANT SELECT (checkpoint_id, university_id, term, version_no, root_hash, leaf_count, signature, signing_public_key)
+  ON sigil.MERKLE_CHECKPOINT TO role_publisher;
+GRANT SELECT (university_id, public_key, signing_public_key) ON sigil.UNIVERSITY TO role_publisher;
+GRANT SELECT ON sigil.CHECKPOINT_RECOVERY TO role_publisher;
+GRANT INSERT (checkpoint_id, public_key, signature) ON sigil.CHECKPOINT_RECOVERY TO role_publisher;
 GRANT EXECUTE ON PROCEDURE sigil.expire_proofs TO role_app;
 GRANT EXECUTE ON FUNCTION sigil.is_proof_valid TO role_app;
 GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
@@ -165,7 +169,7 @@ GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/de
 GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
 GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
 GRANT UPDATE (read_at, sent_at, channel) ON sigil.NOTIFICATION TO role_app;
-GRANT INSERT, UPDATE ON sigil.LOGIN_ATTEMPT TO role_app;
+GRANT INSERT, UPDATE, DELETE ON sigil.LOGIN_ATTEMPT TO role_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON sigil.sessions TO role_sessions;
 
 -- Developers: read access for debugging, but not to secrets. Column-level grants leave out

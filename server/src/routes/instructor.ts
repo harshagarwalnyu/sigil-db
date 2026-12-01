@@ -1,7 +1,7 @@
 // Instructor screens 6-8 (Pratyush). The instructor id comes from the session.
 import { Router } from "express";
 import { requireRole } from "../auth.js";
-import { nextIds, query, termOrder, withActor, withLock } from "../db.js";
+import { placeholders, nextIds, query, termOrder, withActor, withLock } from "../db.js";
 import { z } from "zod";
 import { asyncHandler, HttpError, parse } from "../http.js";
 
@@ -97,7 +97,7 @@ instructorRouter.put(
       await db.query("START TRANSACTION");
       try {
         // The deadline may have passed while waiting for the lock.
-        const [[open]] = (await db.query(
+        const [[open]] = (await db.execute(
           `SELECT 1 AS ok FROM COURSE WHERE course_id = ?
              AND (submission_deadline IS NULL OR NOW() <= submission_deadline) FOR UPDATE`,
           [courseId],
@@ -105,16 +105,16 @@ instructorRouter.put(
         if (!open) throw new HttpError(400, "The grade deadline for this course is past");
         for (const g of grades) {
           if (g.letter_grade === null) {
-            const [clearable] = (await db.query(
+            const [clearable] = (await db.execute(
               `SELECT 1 FROM ENROLLMENT e WHERE e.student_id = ? AND e.course_id = ?
                  AND NOT EXISTS (SELECT 1 FROM GRADE x WHERE x.student_id = e.student_id AND x.course_id = e.course_id)`,
               [g.student_id, courseId],
             )) as unknown as [unknown[]];
             if (clearable.length === 0)
               throw new HttpError(409, "A student in this list has a final grade already, or is not enrolled. Reload the roster.");
-            await db.query("DELETE FROM GRADE_DRAFT WHERE student_id = ? AND course_id = ?", [g.student_id, courseId]);
+            await db.execute("DELETE FROM GRADE_DRAFT WHERE student_id = ? AND course_id = ?", [g.student_id, courseId]);
           } else {
-            const [saved] = await db.query(
+            const [saved] = await db.execute(
               `INSERT INTO GRADE_DRAFT (student_id, course_id, letter_grade, saved_at)
                SELECT e.student_id, e.course_id, ?, NOW() FROM ENROLLMENT e
                WHERE e.student_id = ? AND e.course_id = ?
@@ -163,12 +163,12 @@ instructorRouter.post(
     const studentIds = grades.map((g) => g.student_id);
     await withActor(req.session.user!.userId, (db) =>
       withLock(db, "sigil-ids:grade", async () => {
-        const [already] = (await db.query("SELECT DISTINCT student_id FROM GRADE WHERE course_id = ? AND student_id IN (?)", [
+        const [already] = (await db.execute(`SELECT DISTINCT student_id FROM GRADE WHERE course_id = ? AND student_id IN (${placeholders(studentIds)})`, [
           courseId,
-          studentIds,
+          ...studentIds,
         ])) as unknown as [unknown[]];
         if (already.length > 0) throw new HttpError(409, "Some of these students have a final grade already. Reload the roster.");
-        const [[counts]] = (await db.query(
+        const [[counts]] = (await db.execute(
           `SELECT (SELECT COUNT(*) FROM ENROLLMENT WHERE course_id = ?) AS enrolled,
                   (SELECT COUNT(DISTINCT student_id) FROM GRADE WHERE course_id = ?) AS graded`,
           [courseId, courseId],
@@ -176,20 +176,20 @@ instructorRouter.post(
         const ids = await nextIds(db, "GRADE", grades.length);
         if (Number(counts!.graded) === 0 && grades.length === Number(counts!.enrolled)) {
           const batch = grades.map((g, i) => ({ grade_id: ids[i], student_id: g.student_id, letter_grade: g.letter_grade }));
-          await db.query("CALL submit_course_grades(?, ?, ?)", [instructorId, courseId, JSON.stringify(batch)]);
+          await db.execute("CALL submit_course_grades(?, ?, ?)", [instructorId, courseId, JSON.stringify(batch)]);
           return;
         }
         await db.query("START TRANSACTION");
         try {
-          const [[open]] = (await db.query(
+          const [[open]] = (await db.execute(
             `SELECT 1 AS ok FROM COURSE WHERE course_id = ? AND instructor_id = ?
                AND (submission_deadline IS NULL OR NOW() <= submission_deadline) FOR UPDATE`,
             [courseId, instructorId],
           )) as unknown as [{ ok: number }[]];
           if (!open) throw new HttpError(400, "The grade deadline for this course is past");
           for (const [i, g] of grades.entries()) {
-            await db.query("SET @sigil_salt = HEX(RANDOM_BYTES(32))");
-            const [added] = await db.query(
+            await db.execute("SET @sigil_salt = HEX(RANDOM_BYTES(32))");
+            const [added] = await db.execute(
               `INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash)
                SELECT ?, e.student_id, e.course_id, ?, @sigil_salt,
                       SHA2(CONCAT_WS('|', ?, e.student_id, e.course_id, ?, @sigil_salt), 256)
@@ -199,7 +199,7 @@ instructorRouter.post(
             if ((added as { affectedRows: number }).affectedRows !== 1)
               throw new HttpError(400, "A student in this list is not enrolled in the course. Reload the roster.");
           }
-          await db.query("DELETE FROM GRADE_DRAFT WHERE course_id = ? AND student_id IN (?)", [courseId, studentIds]);
+          await db.execute(`DELETE FROM GRADE_DRAFT WHERE course_id = ? AND student_id IN (${placeholders(studentIds)})`, [courseId, ...studentIds]);
           await db.query("COMMIT");
         } catch (err) {
           await db.query("ROLLBACK");
@@ -264,7 +264,7 @@ instructorRouter.post(
     // The lock per grade means two requests for the same grade can't both pass the pending check.
     const [result] = await withActor(req.session.user!.userId, (db) =>
       withLock(db, `sigil-correction:${body.grade_id}`, async () => {
-        const [[current]] = (await db.query(
+        const [[current]] = (await db.execute(
           `SELECT g.letter_grade,
                   EXISTS (SELECT 1 FROM CORRECTION_REQUEST r WHERE r.grade_id = g.grade_id AND r.status = 'pending') AS pending
            FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
@@ -275,7 +275,7 @@ instructorRouter.post(
         if (!current) throw new HttpError(404, "That is not one of your current sealed grades");
         if (current.letter_grade === body.proposed_letter_grade) throw new HttpError(400, "The new grade is the same as the current grade");
         if (current.pending) throw new HttpError(409, "This grade has a pending correction request already");
-        return db.query(
+        return db.execute(
           `INSERT INTO CORRECTION_REQUEST (grade_id, instructor_id, proposed_letter_grade, change_reason, evidence_uri, status, requested_at)
            VALUES (?, ?, ?, ?, ?, 'pending', NOW())`,
           [body.grade_id, instructorId, body.proposed_letter_grade, body.change_reason, body.evidence_uri || null],

@@ -46,3 +46,16 @@ export function verifyCheckpoint(c: CheckpointFields, publicKeyHex: string, sign
   });
   return verify(null, Buffer.from(checkpointMessage(c), "utf8"), key, Buffer.from(signatureHex, "hex"));
 }
+
+export function checkpointSignature(c: CheckpointFields & {
+  public_key: string | null;
+  signature: string;
+  recovery_key: string | null;
+  recovery_signature: string | null;
+}) {
+  if (verifyCheckpoint(c, c.public_key ?? "", c.signature))
+    return { public_key: c.public_key!, signature: c.signature };
+  if (c.recovery_key && c.recovery_signature && verifyCheckpoint(c, c.recovery_key, c.recovery_signature))
+    return { public_key: c.recovery_key, signature: c.recovery_signature };
+  return null;
+}

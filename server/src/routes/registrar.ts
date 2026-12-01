@@ -3,7 +3,7 @@ import { Router } from "express";
 import { requireRole } from "../auth.js";
 import { z } from "zod";
 import { nextIds, pool, query, termOrder, withActor, withLock } from "../db.js";
-import { publishCheckpoint } from "../publish.js";
+import { checkpointRecovery, publishCheckpoint } from "../publish.js";
 import { clearRegistryCache } from "./public.js";
 import { asyncHandler, parse } from "../http.js";
 
@@ -54,8 +54,8 @@ registrarRouter.get(
     const conn = await pool.getConnection();
     try {
       await conn.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
-      const [pending] = await conn.query(`SELECT ${cols} ${base} AND r.status = 'pending' ORDER BY r.requested_at, r.request_id`, [universityId]);
-      const [decided] = await conn.query(
+      const [pending] = await conn.execute(`SELECT ${cols} ${base} AND r.status = 'pending' ORDER BY r.requested_at, r.request_id`, [universityId]);
+      const [decided] = await conn.execute(
         `SELECT ${cols} ${base} AND r.status IN ('approved', 'rejected') ORDER BY r.reviewed_at DESC, r.request_id DESC LIMIT 20`,
         [universityId],
       );
@@ -89,7 +89,7 @@ registrarRouter.post(
     await withActor(req.session.user!.userId, (db) =>
       withLock(db, "sigil-ids:grade", async () => {
         const [newId] = approve ? await nextIds(db, "GRADE") : [null];
-        await db.query("CALL review_correction(?, ?, ?, ?, ?)", [
+        await db.execute("CALL review_correction(?, ?, ?, ?, ?)", [
           requestId,
           req.session.user!.universityId,
           approve,
@@ -138,6 +138,26 @@ registrarRouter.post(
   }),
 );
 
+const RecoveryId = z.coerce.number().int().positive().max(2147483647);
+const RecoveryBody = z.object({
+  root_hash: z.string().regex(/^[0-9a-f]{64}$/i).transform((hash) => hash.toLowerCase()),
+  leaf_count: z.number().int().positive(),
+}).strict();
+
+registrarRouter.get("/publish/:checkpointId/recovery", asyncHandler(async (req, res) => {
+  const user = req.session.user!;
+  const result = await checkpointRecovery(user.userId, user.universityId!, parse(RecoveryId, req.params.checkpointId));
+  res.json(result);
+}));
+
+registrarRouter.post("/publish/:checkpointId/recovery", asyncHandler(async (req, res) => {
+  const user = req.session.user!;
+  const result = await checkpointRecovery(user.userId, user.universityId!, parse(RecoveryId, req.params.checkpointId),
+    parse(RecoveryBody, req.body ?? {}));
+  clearRegistryCache();
+  res.status(201).json(result);
+}));
+
 const LedgerQuery = z
   .object({
     term: z.string().trim().max(50).optional(),
@@ -153,7 +173,7 @@ registrarRouter.get(
   "/ledger",
   asyncHandler(async (req, res) => {
     const { term, q, type } = parse(LedgerQuery, req.query);
-    const like = q ? `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
+    const like = q ? `%${q.replace(/[!%_]/g, (m) => `!${m}`)}%` : null;
     const rows = await query(
       `SELECT g.grade_id, g.recorded_at, s.netid, CONCAT(s.first_name, ' ', s.last_name) AS student,
               c.course_code, c.term, g.letter_grade, g.supersedes_grade_id, g.change_reason,
@@ -164,8 +184,8 @@ registrarRouter.get(
        JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
        LEFT JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id = g.checkpoint_id
        WHERE c.university_id = ? AND (? IS NULL OR c.term = ?)
-         AND (? IS NULL OR s.netid LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ?
-              OR CONCAT(s.first_name, ' ', s.last_name) LIKE ? OR c.course_code LIKE ?
+         AND (? IS NULL OR s.netid LIKE ? ESCAPE '!' OR s.first_name LIKE ? ESCAPE '!' OR s.last_name LIKE ? ESCAPE '!'
+              OR CONCAT(s.first_name, ' ', s.last_name) LIKE ? ESCAPE '!' OR c.course_code LIKE ? ESCAPE '!'
               OR CAST(g.grade_id AS CHAR) = ?)
        HAVING (? IS NULL OR entry_type = ?)
        ORDER BY g.recorded_at DESC, g.grade_id DESC

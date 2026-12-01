@@ -1,13 +1,14 @@
 // Verifier + public registry (screens 13-15). No login: anyone with a share link can check it.
 import { createHash } from "node:crypto";
+import type { ExecuteValues } from "mysql2";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { config, DEMO_SIGNING_SECRET } from "../config.js";
-import { query, termOrder } from "../db.js";
+import { checkpointRecoveryJoin, placeholders, query, termOrder } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 import { buildTree, merklePath } from "../merkle.js";
-import { universityKey, verifyCheckpoint } from "../signing.js";
+import { checkpointSignature, universityKey, type CheckpointFields } from "../signing.js";
 
 // Public keys derived from the public demo secret, per university (cached: HKDF + key export).
 const demoKeys = new Map<number, string>();
@@ -39,6 +40,8 @@ interface GradeRow {
   published_at: string;
   university_name: string;
   public_key: string;
+  recovery_key: string | null;
+  recovery_signature: string | null;
 }
 
 export const publicRouter = Router();
@@ -62,8 +65,7 @@ const CheckpointQuery = z.object({
     .optional(),
 });
 
-// Published checkpoints never change (enforced by triggers), so answers can be cached
-// briefly here and in the browser. A new checkpoint shows up within CACHE_MS.
+// Checkpoint rows are immutable. Clear this cache after a publication or recovery.
 const CACHE_MS = 30_000;
 const registryCache = new Map<string, { at: number; body: string }>();
 let registryCacheBytes = 0;
@@ -99,31 +101,63 @@ publicRouter.get(
       return;
     }
     const filters: string[] = [];
-    const values: unknown[] = [];
+    const values: ExecuteValues[] = [];
     if (universityId) { filters.push("mc.university_id = ?"); values.push(universityId); }
     if (term) { filters.push("mc.term = ?"); values.push(term); }
     if (ids) {
-      filters.push("mc.checkpoint_id IN (?)");
-      values.push(ids);
+      filters.push(`mc.checkpoint_id IN (${placeholders(ids)})`);
+      values.push(...ids);
     } else {
       if (q.before) { filters.push("mc.checkpoint_id < ?"); values.push(q.before); }
-      if (q.q) {
-        filters.push("(LOCATE(LOWER(?), LOWER(mc.root_hash)) > 0 OR LOCATE(LOWER(?), LOWER(u.name)) > 0)");
-        values.push(q.q, q.q);
-      }
     }
-    values.push(ids ? 50 : limit + 1);
-    const rows = await query<{ checkpoint_id: number }>(
-      `SELECT u.university_id, u.name AS university_name, u.public_key, mc.checkpoint_id, mc.term, mc.version_no,
-              mc.root_hash, mc.leaf_count, IF(LENGTH(mc.signature) = 128, mc.signature, NULL) AS signature, mc.published_at
-       FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u ON u.university_id = mc.university_id
-       ${filters.length ? "WHERE " + filters.join(" AND ") : ""}
+    const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+    let candidates = "";
+    const searchValues: ExecuteValues[] = [];
+    if (!ids && q.q) {
+      const prefix = q.q.replace(/[!%_]/g, (char) => "!" + char) + "%";
+      const nameMatches = `SELECT latest.checkpoint_id FROM UNIVERSITY found FORCE INDEX (name)
+        JOIN LATERAL (
+          SELECT mc.checkpoint_id FROM MERKLE_CHECKPOINT mc FORCE INDEX (${term ? "idx_checkpoint_university_term_id" : "idx_checkpoint_university_id"})
+          WHERE mc.university_id = found.university_id ${filters.map((filter) => " AND " + filter).join("")}
+          ORDER BY mc.checkpoint_id DESC LIMIT ?
+        ) latest ON TRUE WHERE found.name LIKE ? ESCAPE '!'`;
+      searchValues.push(...values, limit + 1, prefix);
+      const rootMatches = /^[0-9a-f]{1,64}$/i.test(q.q)
+        ? `UNION DISTINCT (
+          SELECT mc.checkpoint_id FROM MERKLE_CHECKPOINT mc FORCE INDEX (idx_checkpoint_root_id)
+          WHERE mc.root_hash LIKE ? ${filters.map((filter) => " AND " + filter).join("")}
+          ORDER BY mc.checkpoint_id DESC LIMIT ?
+        )`
+        : "";
+      if (rootMatches) searchValues.push(q.q.toLowerCase() + "%", ...values, limit + 1);
+      candidates = `JOIN (${nameMatches} ${rootMatches}) matches USING (checkpoint_id)`;
+    }
+    const rows = await query<CheckpointFields & {
+      checkpoint_id: number; public_key: string; signature: string;
+      recovery_key: string | null; recovery_signature: string | null;
+    }>(
+      `SELECT ${candidates ? "/*+ MAX_EXECUTION_TIME(1000) */" : ""} u.university_id, u.name AS university_name,
+              COALESCE(mc.signing_public_key, u.public_key) AS public_key,
+              mc.checkpoint_id, mc.term, mc.version_no, mc.root_hash, mc.leaf_count,
+              IF(LENGTH(mc.signature) = 128, mc.signature, '') AS signature,
+              mc.published_at, recovery.public_key AS recovery_key, recovery.signature AS recovery_signature
+       FROM MERKLE_CHECKPOINT mc ${candidates}
+       JOIN UNIVERSITY u ON u.university_id = mc.university_id
+       ${checkpointRecoveryJoin}
+       ${candidates ? "" : where}
        ORDER BY mc.checkpoint_id DESC LIMIT ?`,
-      values,
-    );
+      [...(candidates ? searchValues : values), ids ? 50 : limit + 1],
+    ).catch((err) => {
+      if (err.code === "ER_QUERY_TIMEOUT") throw new HttpError(503, "This search took too long. Enter a longer search term.");
+      throw err;
+    });
     const next = !ids && rows.length > limit ? rows[limit - 1]!.checkpoint_id : null;
     if (next !== null) rows.pop();
-    const body = JSON.stringify({ checkpoints: rows, next });
+    const checkpoints = rows.map(({ recovery_key, recovery_signature, ...row }) => {
+      const effective = recovery_key ? checkpointSignature({ ...row, recovery_key, recovery_signature }) : null;
+      return { ...row, ...(effective ?? { signature: row.signature || null }) };
+    });
+    const body = JSON.stringify({ checkpoints, next });
     const bytes = Buffer.byteLength(body) + Buffer.byteLength(key);
     if (registryCache.size >= 200 || registryCacheBytes + bytes > MAX_REGISTRY_CACHE_BYTES) clearRegistryCache();
     if (bytes <= MAX_REGISTRY_CACHE_BYTES) {
@@ -250,13 +284,15 @@ const lookupProof = asyncHandler(async (req, res) => {
         `SELECT g.grade_id, g.student_id, g.course_id, g.letter_grade, g.salt, g.leaf_hash, g.leaf_index,
                 c.course_code, c.title, c.credit_hours, c.term,
                 mc.checkpoint_id, mc.university_id, mc.term AS checkpoint_term, mc.version_no,
-                mc.root_hash, mc.leaf_count, mc.signature, mc.published_at,
-                u.name AS university_name, u.public_key
+                mc.root_hash, mc.leaf_count, mc.signature, mc.published_at, u.name AS university_name,
+                COALESCE(mc.signing_public_key, u.public_key) AS public_key,
+                recovery.public_key AS recovery_key, recovery.signature AS recovery_signature
          FROM DISCLOSED_GRADE dg
          JOIN GRADE g ON g.grade_id = dg.grade_id
          JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
          JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id = g.checkpoint_id
          JOIN UNIVERSITY u ON u.university_id = mc.university_id
+         ${checkpointRecoveryJoin}
          WHERE dg.proof_id = ?
            AND is_proof_valid(dg.proof_id) -- re-checked here so a proof that expires mid-request reveals nothing
          ORDER BY ${termOrder("c.term")}, c.course_code`,
@@ -266,16 +302,16 @@ const lookupProof = asyncHandler(async (req, res) => {
 
   // Only sibling hashes leave the server (superseded grades stay in the tree:
   // removing one would change the published root).
-  const grades: (GradeRow & { merkle_path: unknown })[] = [];
-  for (const r of rows) {
-    const fields = { ...r, term: r.checkpoint_term };
-    if (!verifyCheckpoint(fields, r.public_key ?? "", r.signature)) {
+  const grades: (Omit<GradeRow, "recovery_key" | "recovery_signature"> & { merkle_path: unknown })[] = [];
+  for (const { recovery_key, recovery_signature, ...r } of rows) {
+    const signature = checkpointSignature({ ...r, term: r.checkpoint_term, recovery_key, recovery_signature });
+    if (!signature) {
       status = "Invalid or outdated grades";
       grades.length = 0;
       break;
     }
     const tree = await treeFor(r.checkpoint_id, r.leaf_count);
-    grades.push({ ...r, merkle_path: merklePath(tree, r.leaf_index) });
+    grades.push({ ...r, ...signature, merkle_path: merklePath(tree, r.leaf_index) });
   }
 
   // A valid proof always reveals at least one grade. If the re-checked grade query
@@ -313,10 +349,9 @@ const lookupProof = asyncHandler(async (req, res) => {
       checkedAt: proof.checked_at,
       status,
     },
-    // "demo": anyone could make these signatures, because the running secret is the public
-    // demo value or a stored university key came from it (e.g. an imported COMMANDS.sql).
+    // Old proofs can still use public demo keys after the issuer rotates its signing key.
     signingKey:
-      config.signingSecret === DEMO_SIGNING_SECRET || grades.some((g) => isDemoKey(g.university_id, g.public_key))
+      grades.some((g) => isDemoKey(g.university_id, g.public_key))
         ? "demo"
         : "configured",
     grades,

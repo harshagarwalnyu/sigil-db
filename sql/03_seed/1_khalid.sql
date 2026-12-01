@@ -1,6 +1,6 @@
 -- INSERT seed data (10+ rows per table): khalid
 -- Do NOT run until every table is created.
-INSERT INTO UNIVERSITY VALUES
+INSERT INTO UNIVERSITY (university_id, name, public_key) VALUES
 (1, 'NYU Tandon School of Engineering', 'key1'),
 (2, 'Stanford University', 'key2'),
 (3, 'Harvard University', 'key3'),
@@ -36,7 +36,7 @@ INSERT INTO COURSE (course_id, instructor_id, course_code, title, credit_hours, 
 (9, 9, 'ENGR101', 'Intro to Engineering', 3, 'Fall 2025'),
 (10, 10, 'SE301', 'Software Design', 3, 'Fall 2025');
 
-INSERT INTO MERKLE_CHECKPOINT
+INSERT INTO MERKLE_CHECKPOINT (checkpoint_id, university_id, term, version_no, root_hash, leaf_count, signature, published_at)
 SELECT course_id, university_id, term, 1,
        CASE WHEN course_id = 1 THEN
            SHA2(CONCAT(

@@ -25,7 +25,7 @@ Open http://127.0.0.1:3000. Compose binds the demo to IPv4 loopback. The first s
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/harshagarwalnyu/sigil-db)
 
-The deploy button provisions JawsDB Kitefin, generates the session and signing secrets, and loads an empty database with `npm run db:setup -- --if-empty`. Heroku's release phase upgrades an existing Sigil v2 schema using the same JawsDB account. Keep the existing `SIGNING_SECRET` when redeploying so the app can publish with the same university keys.
+The deploy button provisions JawsDB Kitefin, generates the session and signing secrets, and loads an empty database with `npm run db:setup -- --if-empty`. Heroku's release phase upgrades existing Sigil v2 and v3 databases with the same JawsDB account. An ordinary redeploy can keep the existing `SIGNING_SECRET`, including the explicit public demo value on a legacy demo database.
 
 **Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
 1. `npm install`
@@ -66,40 +66,41 @@ Demo share link for the verifier: `/verify#t=demo-token-1`.
 8. Five wrong passwords lock an account for 15 minutes.
 
 ### Adding your screens (teammates)
-- **Server:** add routes in your file under `server/src/routes/` (the router already checks your role). Take ids from `req.session.user`, never from the request. Validate input with `parse(schema, req.body)`. Run writes through `withActor(req.session.user!.userId, (db) => db.query(...))` so the audit log records who did it. Publish with `publishCheckpoint()` from `server/src/publish.ts`.
+- **Server:** add routes in your file under `server/src/routes/` (the router already checks your role). Take ids from `req.session.user`, never from the request. Validate input with `parse(schema, req.body)`. Run writes through `withActor(req.session.user!.userId, (db) => db.execute(...))` so the audit log records who did it. Publish with `publishCheckpoint()` from `server/src/publish.ts`.
 - **Client:** fetch with `useApi("/your/path")` and render with `<PageState loading error data onRetry isEmpty empty>` so loading, empty and error states match. Use `DataTable`, `StatusBanner` and `EmptyState` from `client/src/components/`.
 - **Tests:** add cases to `server/test/` and run `npm test` against a throwaway database.
 
 ### Settings (environment variables)
 | Name | Default | What it does |
 |---|---|---|
-| `SIGNING_SECRET` | public demo value (development only) | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. Required in production: 32 or more random characters, never the demo value. A database first loaded with the demo value keeps demo keys: after setting a real secret, reload it with `npm run db:setup -- --reset` (wipes data). |
+| `SIGNING_SECRET` | public demo value in development | Derives each university's Ed25519 signing key. Set a random value of 32 or more characters for a new production database. Existing production demo databases can keep the explicit demo value. Use the upgrade command to install a new signing key without resetting the database. |
 | `DATABASE_URL` | `JAWSDB_URL`, then local `DB_*` settings | Optional primary MySQL connection URL. Heroku JawsDB supplies `JAWSDB_URL`. |
+| `DB_SSL` | `false` | Set to `true` to use TLS in the app and setup. Use a DNS hostname that matches the database certificate. The certificate chain must be trusted. |
 | `PUBLISHER_DATABASE_URL` | main connection | Optional separate publisher account on the same database. |
 | `SESSION_DATABASE_URL` | main connection | Optional separate session account on the same database. |
 | `SESSION_SECRET` | development value | Signs cookies and authenticates stored sessions. Set a long random value in production. Changing it ends existing sessions. |
-| `VITE_ISSUER_KEYS` | unset | Optional build-time JSON map of university IDs to 64-character Ed25519 public keys, for example `{"1":"<64 hex characters>"}`. Obtain pins directly from trusted university contacts. With pins enabled, a missing pin leaves the issuer unconfirmed. With the variable unset, the browser checks the signature using the registry key and shows that key source on a valid proof. Pass the value as a Docker build argument when building the image. |
+| `VITE_ISSUER_KEYS` | unset | Optional build-time JSON map of university IDs to trusted 64-character Ed25519 public keys. Use a single key or an array of keys for a university that has rotated its key. Obtain pins directly from trusted university contacts. A matching pin confirms the issuer. A missing pin leaves the issuer unconfirmed. A configured pin that does not match causes the signature check to fail. Pass the value as a Docker build argument when building the image. |
 | `TRUST_PROXY` | 1 on Heroku, else 0 | Proxy hops to trust for the client IP used by the rate limits. Set it when the app runs behind your own proxy; without it the HTTPS-only session cookie is not sent behind a TLS-terminating proxy and sign-in fails. |
 | `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
 | `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
 | `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |
-| `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Wrong passwords in a row before an account locks (HTTP 423), and for how long. |
+| `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Wrong passwords in a row before an account locks (HTTP 423), and for how long. Counters expire after 24 hours of inactivity or when a longer lock ends. The app removes up to 500 expired counters per minute. At 10,000 counters, a sign-in with an untracked username returns HTTP 429 until space is available. |
 | `APP_ORIGIN` | unset | Public site origin for the cross-site write check; the Host header is used when unset. |
 
 ### Tests
 `npm test` runs the API and database tests (Vitest + Supertest) against the MySQL in your `.env`. They change data, so use a throwaway database and run `npm run db:setup -- --reset` before each run. Use `npm test -- --pool=threads` if the environment blocks forks. CI runs the tests on a fresh MySQL 8.4 for every push.
 
 ### How it fits together
-- **Signatures:** the publisher signs the full checkpoint tuple with Ed25519 and validates it against the university key before sealing. The proof API hides grades if any checkpoint signature fails. The browser compares the full checkpoint entry with the registry and requires an independently pinned university key for a valid proof verdict. It checks an open proof again at expiry, at least once a minute while the proof is active, and when the tab becomes visible.
-- **Public registry:** `GET /api/public/checkpoints` returns up to 50 rows in descending checkpoint ID order. Use `before` with the returned `next` cursor to get the next page. University, term and search filters apply to all pages. The `ids` parameter still accepts up to 50 checkpoint IDs for verification.
+- **Signatures:** the publisher signs the full checkpoint tuple with Ed25519 and checks the signing key before sealing. The proof API hides grades if any checkpoint lacks a valid signature. The browser shows **Valid proof** when the grade, path and signature match the Sigil registry. An independent pin confirms the university key. Proofs with a public demo key show a warning. The browser checks an open proof again at expiry, at least once a minute while the proof is active, and when the tab becomes visible.
+- **Public registry:** `GET /api/public/checkpoints` returns up to 50 rows in descending checkpoint ID order. Use `before` with the returned `next` cursor to get the next page. University, term and search filters apply to all pages. Search by the start of a university name or root hash. A search has a one-second database time limit. The `ids` parameter still accepts up to 50 checkpoint IDs for verification.
 - **Proof activity:** openings with the same result within one minute can count as one recorded event. A student can select a listed verifier by ID or add a private verifier. The new contact remains private to that student, and adding it does not look up the email in the public directory.
-- **Grade CSV templates:** keep the `sigil_netid_encoding` column and the NetID cells as supplied. The import reads the encoded NetIDs from the template and also accepts ordinary files with `netid` and `letter_grade`.
+- **Grade CSV templates:** keep the `sigil_netid_encoding` column and the NetID cells as supplied. The import reads the encoded NetIDs from the template and also accepts ordinary files with `netid` and `letter_grade`. It looks for the exact NetID first. If case is the only difference, the spelling must identify one student. An ambiguous spelling stops the import.
 - **Audit log:** `AUDIT_LOG` is append-only and filled by triggers (grades, corrections, checkpoints, proofs) plus sign-in events. Run user-triggered writes through `withActor(userId, ...)` in `server/src/db.ts` so the log records who did it.
 - **Expiry:** the `expire_proofs_hourly` MySQL event and a 10-minute app timer mark old proofs `expired`.
 - **Validation:** check request input with `parse(schema, req.body)` (zod) from `server/src/http.ts`; bad input becomes a 400 with a readable message.
 - **Logs:** each API call writes one JSON line with a request id; error responses include the same `requestId`.
 - The student, instructor and registrar API routes check the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is. The exceptions are public on purpose: `/api/health`, `/api/auth/*`, and the verifier/registry routes under `/api/public/*`.
-- All SQL uses `?` placeholders (no string building), so input can't inject SQL.
+- SQL statements with input values use server-side parameters.
 - Errors raised by our triggers/procedures (SQLSTATE 45000) come back to the UI as readable messages.
 - Passwords are bcrypt hashes in `APP_USER` (new `sql/01_create/6_app_user.sql`); make one with `npm run hash-password -- <password>`.
 - Heroku builds with `npm run build` and starts with the `Procfile`. Pushing to `main` redeploys once GitHub auto-deploy is turned on.
@@ -110,9 +111,13 @@ On self-managed MySQL, you can isolate publication and session storage. Run `npm
 
 JawsDB uses one account. When either service URL is omitted, that service uses the main connection pool and the app logs one shared-account warning on startup. The session HMAC still authenticates the payload, expiry and session ID. Sessions saved before this release require a new sign-in.
 
-### Upgrade an existing database to UTC
+### Upgrade an existing database
 
-Back up your v2 database before upgrading. Heroku runs `npm run db:setup -- --upgrade-existing` before switching web dynos. On self-managed MySQL, run that command with the database administrator's connection and reapply the grants. The command adds the round-1 tables, verifier ownership and registry indexes, and sets any installed Sigil expiry event to use a UTC session. It skips empty databases and completed v3 databases. [Heroku release phase](https://devcenter.heroku.com/articles/release-phase)
+Back up your v2 or v3 database before upgrading. Heroku runs `npm run db:setup -- --upgrade-existing` before switching web dynos. On self-managed MySQL, run the same command with the database administrator's connection, then reapply the optional grants if you use them. The command skips an empty database and applies any pending schema changes to an existing one. On v2 it also sets the installed proof expiry event to use UTC. [Heroku release phase](https://devcenter.heroku.com/articles/release-phase)
+
+To rotate signing keys, set `SIGNING_SECRET` to a new random value and run the upgrade command with that value before starting the app. New checkpoints record their signing key. Old checkpoints still use their original key, and old proofs with demo keys still show the demo warning.
+
+The upgrade lists the original seed organizations in the public verifier directory. It retains any recorded private owner. Legacy recipients with an unknown owner stay out of the directory and new proof selections. Their existing proof links still work. An administrator can set `owner_student_id` after confirming who created the recipient, or set `directory_visible` for an ownerless organization after confirming it belongs in the public directory.
 
 The app, setup and expiry scheduler use UTC sessions. Converting legacy dates is a separate manual operation. If the database previously stored local-clock values, stop the web processes and pause the expiry event during the review and conversion. Preserve dates entered as UTC, including deadlines with that intent. Convert only confirmed local-clock deadlines, proof dates and login cooldowns, once, in a transaction. The example assumes you have reviewed the affected proof IDs and confirmed MySQL has the original time zone loaded.
 
@@ -131,7 +136,13 @@ WHERE proof_id IN (123);
 COMMIT;
 ```
 
-Use the original offset for each date if the source data has ambiguous daylight-saving times. Keep the legacy time-zone provenance for immutable grade, checkpoint and audit history. Review previously public verifier rows before reopening the service, and assign an owner where the row was created for a specific student.
+Use the original offset for each date if the source data has ambiguous daylight-saving times. Keep the legacy time-zone provenance for immutable grade, checkpoint and audit history.
+
+### Recover an invalid checkpoint signature
+
+A signed-in registrar can recover an invalid seal for their university, including on a single-account JawsDB deployment. Get the checkpoint ID from the public registry. Send `GET /api/registrar/publish/<checkpointId>/recovery` to see its root, grade count and sealed grade IDs. Review those grades in the ledger. Confirm the examined set by sending `POST` to the same URL with the returned `root_hash` and `leaf_count` as JSON.
+
+The server checks the count and rebuilds the root from the sealed grades before signing it with the active key. It appends the recovery signature and an audit entry with the registrar's user ID. The original checkpoint, signature, grade rows and existing proof links remain in place.
 
 ---
 

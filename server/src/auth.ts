@@ -4,7 +4,8 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { config } from "./config.js";
-import { audit, pool, query } from "./db.js";
+import type { PoolConnection } from "mysql2/promise";
+import { audit, pool, query, withLock } from "./db.js";
 import { asyncHandler, HttpError, parse } from "./http.js";
 
 export type Role = "student" | "instructor" | "registrar";
@@ -116,20 +117,41 @@ async function lockSeconds(key: Buffer): Promise<number | null> {
   return row?.seconds ?? null;
 }
 
+const MAX_LOGIN_COUNTERS = 10_000;
+
+async function checkCounterCapacity(db: typeof pool | PoolConnection, key: Buffer): Promise<void> {
+  const [[capacity]] = (await db.execute(
+    `SELECT IF(EXISTS(SELECT 1 FROM LOGIN_ATTEMPT WHERE username_key = ?), FALSE,
+                EXISTS(SELECT 1 FROM LOGIN_ATTEMPT LIMIT 1 OFFSET ?)) AS full`,
+    [key, MAX_LOGIN_COUNTERS - 1],
+  )) as unknown as [{ full: number }[]];
+  if (capacity!.full) throw new HttpError(429, "Too many sign-in attempts. Try again later.");
+}
+
 async function recordMiss(key: Buffer, previousFailures: number): Promise<number | null> {
   const { lockoutThreshold: threshold, lockoutMinutes: minutes } = config;
-  await query(
-    `INSERT INTO LOGIN_ATTEMPT (username_key, failed_logins, locked_until)
-     VALUES (?, ?, IF(? >= ?, NOW() + INTERVAL ? MINUTE, NULL))
+  const db = await pool.getConnection();
+  try {
+    await withLock(db, "sigil:login-counters", async () => {
+      await checkCounterCapacity(db, key);
+      await db.execute(
+    `INSERT INTO LOGIN_ATTEMPT (username_key, failed_logins, locked_until, reap_after)
+     VALUES (?, ?, IF(? >= ?, NOW() + INTERVAL ? MINUTE, NULL),
+             GREATEST(NOW() + INTERVAL 1 DAY, COALESCE(locked_until, NOW())))
      ON DUPLICATE KEY UPDATE
        failed_logins = CASE WHEN locked_until > NOW() THEN LOGIN_ATTEMPT.failed_logins
-                            WHEN locked_until IS NOT NULL THEN 1
+                            WHEN locked_until IS NOT NULL OR reap_after <= NOW() THEN 1
                             ELSE LOGIN_ATTEMPT.failed_logins + 1 END,
        locked_until = CASE WHEN locked_until > NOW() THEN locked_until
                            WHEN LOGIN_ATTEMPT.failed_logins >= ? THEN NOW() + INTERVAL ? MINUTE
-                           ELSE NULL END`,
-    [key, previousFailures + 1, previousFailures + 1, threshold, minutes, threshold, minutes],
-  );
+                           ELSE NULL END,
+       reap_after = GREATEST(NOW() + INTERVAL 1 DAY, COALESCE(locked_until, NOW()))`,
+        [key, previousFailures + 1, previousFailures + 1, threshold, minutes, threshold, minutes],
+      );
+    });
+  } finally {
+    db.release();
+  }
   return lockSeconds(key);
 }
 
@@ -168,7 +190,8 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
 
       const [row] = await query<AppUserRow & { lock_seconds: number | null; failed_logins: number }>(
         `SELECT a.user_id, a.username, a.password_hash, a.role, a.student_id, a.instructor_id, a.university_id,
-                COALESCE(CONCAT(s.first_name, ' ', s.last_name), NULLIF(CONCAT_WS(' ', i.first_name, i.last_name), '')) AS display_name, a.failed_logins,
+                COALESCE(CONCAT(s.first_name, ' ', s.last_name), NULLIF(CONCAT_WS(' ', i.first_name, i.last_name), '')) AS display_name,
+                IF(a.locked_until IS NULL, a.failed_logins, 0) AS failed_logins,
                 IF(a.locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), a.locked_until) + 1, NULL) AS lock_seconds
          FROM APP_USER a
          LEFT JOIN STUDENT s ON s.student_id = a.student_id
@@ -184,6 +207,8 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
         logLoginFailure(row?.user_id, "login_blocked");
         throw lockedError(seconds);
       }
+      // Apply admission to both known and unknown names before checking a password.
+      await checkCounterCapacity(pool, key);
       const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
       if (!row || !ok) {
         const locked = await recordMiss(key, row?.failed_logins ?? 0);
@@ -205,7 +230,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       // Record the login first: if this fails, the request fails before any
       // signed-in session exists, so a failed login never leaves a valid cookie.
       // Only if no parallel request locked the account while bcrypt was running.
-      const [cleared] = await pool.query(
+      const [cleared] = await pool.execute(
         `UPDATE APP_USER a LEFT JOIN LOGIN_ATTEMPT l ON l.username_key = ?
          SET a.last_login_at = NOW(), a.failed_logins = 0, a.locked_until = NULL,
              l.failed_logins = 0, l.locked_until = NULL

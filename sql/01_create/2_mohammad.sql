@@ -17,6 +17,7 @@ create TABLE VERIFIER(
     organization_name   VARCHAR(100) NOT NULL,
     contact_email       VARCHAR(50) NOT NULL,
     owner_student_id    INT NULL,
+    directory_visible   BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY(verifier_id),
     UNIQUE KEY uq_directory_email ((IF(owner_student_id IS NULL, contact_email, NULL))),
     FOREIGN KEY (owner_student_id) REFERENCES STUDENT(student_id)

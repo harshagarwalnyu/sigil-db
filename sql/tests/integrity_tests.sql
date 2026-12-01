@@ -49,7 +49,7 @@ CALL test_assert(@bad = 0, 'Seed Merkle root does not commit to its grade leaves
 CALL test_assert(is_proof_valid(123456789) = 0, 'Missing proof must be invalid');
 
 START TRANSACTION;
-INSERT INTO MERKLE_CHECKPOINT VALUES
+INSERT INTO MERKLE_CHECKPOINT (checkpoint_id, university_id, term, version_no, root_hash, leaf_count, signature, published_at) VALUES
     (800001, 3, 'Fall 2025', 2, REPEAT('a',64), 2, 'test-only', NOW()),
     (800002, 2, 'Fall 2025', 2, REPEAT('b',64), 10, 'test-only', NOW()),
     (800003, 3, 'Spring 2026', 1, REPEAT('c',64), 10, 'test-only', NOW());
@@ -64,7 +64,7 @@ CALL test_reject('DELETE FROM GRADE WHERE grade_id=12');
 CALL test_reject('INSERT INTO GRADE (student_id,course_id,letter_grade,salt,leaf_hash) VALUES (1,1,''A'',''test'',''test-duplicate-original'')');
 CALL test_reject('INSERT INTO GRADE (student_id,course_id,letter_grade,salt,leaf_hash) VALUES (1,2,''A'',''test'',''test-cross-university'')');
 CALL test_reject('INSERT INTO GRADE (student_id,course_id,supersedes_grade_id,letter_grade,salt,leaf_hash,change_reason) VALUES (3,3,12,''A'',''test'',''test-blank-reason'',''  '')');
-CALL test_reject('INSERT INTO MERKLE_CHECKPOINT VALUES (800004,3,''Fall 2025'',2,REPEAT(''a'',64),1,''test-only'',NOW())');
+CALL test_reject('INSERT INTO MERKLE_CHECKPOINT (checkpoint_id, university_id, term, version_no, root_hash, leaf_count, signature, published_at) VALUES (800004,3,''Fall 2025'',2,REPEAT(''a'',64),1,''test-only'',NOW())');
 CALL test_reject('INSERT INTO COURSE (course_id,instructor_id,course_code,title,credit_hours,term) VALUES (800001,1,''TEST'',''Test'',0,''Fall 2025'')');
 CALL test_reject('INSERT INTO COURSE (course_id,instructor_id,course_code,title,credit_hours,term) VALUES (800001,NULL,''TEST'',''Test'',3,''Fall 2025'')');
 CALL test_reject('INSERT INTO COURSE (course_id,instructor_id,course_code,title,credit_hours,term) VALUES (800001,999999,''TEST'',''Test'',3,''Fall 2025'')');

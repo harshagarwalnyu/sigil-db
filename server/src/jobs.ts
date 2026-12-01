@@ -18,9 +18,18 @@ interface PendingNotification {
 let mailer: Transporter | null = null;
 
 export async function expireProofs(): Promise<number> {
-  const [sets] = await pool.query("CALL expire_proofs()");
+  const [sets] = await pool.execute("CALL expire_proofs()");
   const first = (sets as { expired: number }[][])[0];
   return Number(first?.[0]?.expired ?? 0);
+}
+
+export async function reapLoginAttempts(): Promise<number> {
+  const [result] = await pool.execute(
+    `DELETE FROM LOGIN_ATTEMPT
+     WHERE reap_after <= NOW() AND (locked_until IS NULL OR locked_until <= NOW())
+     ORDER BY reap_after LIMIT 500`,
+  );
+  return (result as { affectedRows: number }).affectedRows;
 }
 
 export async function deliverNotifications(limit = 20): Promise<number> {
@@ -39,7 +48,7 @@ export async function deliverNotifications(limit = 20): Promise<number> {
   for (const n of pending) {
     const channel = config.smtpUrl ? "email" : "log";
     // Claim the row first, so a notification is never sent twice.
-    const [claim] = await pool.query(
+    const [claim] = await pool.execute(
       "UPDATE NOTIFICATION SET sent_at = NOW(), channel = ? WHERE notification_id = ? AND sent_at IS NULL",
       [channel, n.notification_id],
     );
@@ -60,7 +69,7 @@ export async function deliverNotifications(limit = 20): Promise<number> {
         });
       } catch (err) {
         // Release the claim so the next run retries it.
-        await pool.query("UPDATE NOTIFICATION SET sent_at = NULL, channel = NULL WHERE notification_id = ?", [
+        await pool.execute("UPDATE NOTIFICATION SET sent_at = NULL, channel = NULL WHERE notification_id = ?", [
           n.notification_id,
         ]);
         throw err;
@@ -84,4 +93,5 @@ function every(ms: number, task: () => Promise<unknown>, name: string) {
 export function startJobs(): void {
   every(10 * 60 * 1000, expireProofs, "expire_proofs");
   every(60 * 1000, deliverNotifications, "notifications");
+  every(60 * 1000, reapLoginAttempts, "login_attempts");
 }

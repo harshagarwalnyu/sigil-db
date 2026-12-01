@@ -5,7 +5,7 @@ import { Router } from "express";
 import type { PoolConnection } from "mysql2/promise";
 import { requireRole } from "../auth.js";
 import { normalizePhone, PHONE_RULE } from "../phone.js";
-import { nextIds, query, termOrder, withActor, withLock } from "../db.js";
+import { placeholders, nextIds, query, termOrder, withActor, withLock } from "../db.js";
 import { z } from "zod";
 import { asyncHandler, HttpError, parse } from "../http.js";
 
@@ -64,8 +64,8 @@ studentRouter.post(
     const { ids } = parse(MarkRead, req.body ?? {});
     await query(
       `UPDATE NOTIFICATION SET read_at = NOW()
-       WHERE student_id = ? AND read_at IS NULL AND (? IS NULL OR notification_id IN (?))`,
-      [req.session.user!.studentId, ids ? 1 : null, ids ?? [0]],
+       WHERE student_id = ? AND read_at IS NULL ${ids ? `AND notification_id IN (${placeholders(ids)})` : ""}`,
+      [req.session.user!.studentId, ...(ids ?? [])],
     );
     res.json({ ok: true });
   }),
@@ -123,7 +123,7 @@ const NewPhone = z
 // Rows written before normalization (or loaded by hand) can still hold a formatted
 // number, so compare stored rows by their normalized form, not as raw strings.
 async function findStoredPhone(db: PoolConnection, studentId: number | null, normalized: string): Promise<string | undefined> {
-  const [rows] = (await db.query("SELECT phone_number FROM STUDENT_PHONE WHERE student_id = ?", [studentId])) as unknown as [
+  const [rows] = (await db.execute("SELECT phone_number FROM STUDENT_PHONE WHERE student_id = ?", [studentId])) as unknown as [
     { phone_number: string }[],
   ];
   return rows.find((r) => (normalizePhone(r.phone_number) ?? r.phone_number) === normalized)?.phone_number;
@@ -138,15 +138,15 @@ studentRouter.post(
       await db.query("START TRANSACTION");
       try {
         // Lock the student's row so two tabs can't both slip past the limit.
-        await db.query("SELECT student_id FROM STUDENT WHERE student_id = ? FOR UPDATE", [studentId]);
-        const [[count]] = (await db.query("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE student_id = ?", [
+        await db.execute("SELECT student_id FROM STUDENT WHERE student_id = ? FOR UPDATE", [studentId]);
+        const [[count]] = (await db.execute("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE student_id = ?", [
           studentId,
         ])) as unknown as [{ n: number }[]];
         if (Number(count?.n) >= MAX_PHONES) throw new HttpError(409, `You can keep a maximum of ${MAX_PHONES} phone numbers. Delete one first.`);
         // The STUDENT row lock above serializes this check with other adds for the same student.
         if (await findStoredPhone(db, studentId, phone_number)) throw new HttpError(409, "That number is on your list already");
         try {
-          await db.query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [studentId, phone_number]);
+          await db.execute("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [studentId, phone_number]);
         } catch (err) {
           // Only a duplicate key is a 409; any other database error stays a 500.
           if ((err as { code?: string }).code === "ER_DUP_ENTRY") throw new HttpError(409, "That number is on your list already");
@@ -174,12 +174,12 @@ studentRouter.post(
     const [result] = await withActor(req.session.user!.userId, async (db) => {
       // The list sends the exact stored value, so delete that row first. Older data can hold
       // two spellings of one number; an exact match removes the one the student chose.
-      const [exact] = await db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, input]);
+      const [exact] = await db.execute("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, input]);
       if ((exact as { affectedRows: number }).affectedRows === 1) return [exact];
       const normalized = normalizePhone(input);
       const stored = normalized && (await findStoredPhone(db, studentId, normalized));
       if (!stored) return [{ affectedRows: 0 }];
-      return db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, stored]);
+      return db.execute("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, stored]);
     });
     if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "That number is not on your list");
     res.json({ ok: true });
@@ -230,7 +230,7 @@ studentRouter.get(
          ORDER BY ${termOrder("c.term")}, c.course_code`,
         [req.session.user!.studentId],
       ),
-      query("SELECT verifier_id, organization_name FROM VERIFIER WHERE owner_student_id IS NULL OR owner_student_id = ? ORDER BY organization_name", [studentId]),
+      query("SELECT verifier_id, organization_name FROM VERIFIER WHERE (directory_visible = TRUE AND owner_student_id IS NULL) OR owner_student_id = ? ORDER BY organization_name", [studentId]),
     ]);
     res.json({ grades, verifiers });
   }),
@@ -265,36 +265,36 @@ studentRouter.post(
         try {
           let verifierId = body.verifier_id;
           if (verifierId !== undefined) {
-            const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ? AND (owner_student_id IS NULL OR owner_student_id = ?)", [verifierId, studentId])) as unknown as [
+            const [found] = (await db.execute("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ? AND ((directory_visible = TRUE AND owner_student_id IS NULL) OR owner_student_id = ?)", [verifierId, studentId])) as unknown as [
               unknown[],
             ];
             if (found.length === 0) throw new HttpError(400, "That organization does not exist");
           } else {
             [verifierId] = await nextIds(db, "VERIFIER");
-            await db.query("INSERT INTO VERIFIER (verifier_id, organization_name, contact_email, owner_student_id) VALUES (?, ?, ?, ?)", [
-              verifierId,
-              body.organization_name,
-              body.contact_email,
+            await db.execute("INSERT INTO VERIFIER (verifier_id, organization_name, contact_email, owner_student_id) VALUES (?, ?, ?, ?)", [
+              verifierId!,
+              body.organization_name!,
+              body.contact_email!,
               studentId,
             ]);
           }
           const [id] = await nextIds(db, "DISCLOSURE_PROOF");
-          await db.query(
+          await db.execute(
             `INSERT INTO DISCLOSURE_PROOF (proof_id, student_id, verifier_id, status, created_at, expires_at, share_token)
              VALUES (?, ?, ?, 'active', NOW(), NOW() + INTERVAL ? DAY, ?)`,
-            [id, studentId, verifierId, body.expires_in_days, tokenHash],
+            [id!, studentId, verifierId!, body.expires_in_days, tokenHash],
           );
           // Only the student's own, current, sealed grades go in; anything else is refused.
-          const [added] = await db.query(
+          const [added] = await db.execute(
             `INSERT INTO DISCLOSED_GRADE (proof_id, grade_id)
              SELECT ?, g.grade_id FROM GRADE g
-             WHERE g.grade_id IN (?) AND g.student_id = ? AND g.checkpoint_id IS NOT NULL
+             WHERE g.grade_id IN (${placeholders(gradeIds)}) AND g.student_id = ? AND g.checkpoint_id IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)`,
-            [id, gradeIds, studentId],
+            [id!, ...gradeIds, studentId],
           );
           if ((added as { affectedRows: number }).affectedRows !== gradeIds.length)
             throw new HttpError(400, "A proof can have only your current sealed grades. Reload and select again.");
-          const [[ok]] = (await db.query("SELECT is_proof_valid(?) AS ok", [id])) as unknown as [{ ok: number }[]];
+          const [[ok]] = (await db.execute("SELECT is_proof_valid(?) AS ok", [id!])) as unknown as [{ ok: number }[]];
           if (!ok?.ok) throw new HttpError(400, "This proof does not verify. Reload and try again.");
           await db.query("COMMIT");
           return id!;
@@ -345,7 +345,7 @@ studentRouter.post(
   asyncHandler(async (req, res) => {
     const { proofId } = parse(ProofParams, req.params);
     const [result] = await withActor(req.session.user!.userId, (db) =>
-      db.query("UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = ? AND student_id = ? AND status <> 'revoked'", [
+      db.execute("UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = ? AND student_id = ? AND status <> 'revoked'", [
         proofId,
         req.session.user!.studentId,
       ]),

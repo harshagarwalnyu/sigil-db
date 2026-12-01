@@ -90,7 +90,7 @@ export function Registry() {
             type="search"
             value={hashQuery}
             onChange={(e) => setFilter("q", e.target.value)}
-            placeholder="Start of the root hash, or a name"
+            placeholder="Start of the root hash or university name"
           />
         </label>
         {filtering && (

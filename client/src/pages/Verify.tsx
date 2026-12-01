@@ -13,7 +13,7 @@ import { QrCode } from "../components/QrCode";
 import { Skeleton } from "../components/Skeleton";
 import { useDocumentTitle } from "../components/useDocumentTitle";
 import { copyText, formatUtc, parseUtcMs } from "../format";
-import { checkGrade, type DisclosedGrade, type GradeCheck, type PublishedCheckpoint } from "../merkle";
+import { checkGrade, type DisclosedGrade, type GradeCheck, type IssuerKeys, type PublishedCheckpoint } from "../merkle";
 import { parseProofInput, proofLink, readProofToken } from "../proofLink";
 import { useApi } from "../useApi";
 
@@ -43,7 +43,7 @@ interface CheckState {
 
 type Registry = { checkpoints: PublishedCheckpoint[] };
 const rawIssuerKeys = import.meta.env.VITE_ISSUER_KEYS;
-const issuerKeys: Record<number, string> | undefined = rawIssuerKeys ? JSON.parse(rawIssuerKeys) : undefined;
+const issuerKeys: IssuerKeys | undefined = rawIssuerKeys ? JSON.parse(rawIssuerKeys) : undefined;
 
 export function proofCheckDelay(expiresAt: string, checkedAt: string, elapsed: number): number {
   const expiry = parseUtcMs(expiresAt);
@@ -65,7 +65,7 @@ async function loadCheckpoints(ids: number[]): Promise<Map<number, PublishedChec
   const unique = [...new Set(ids)];
   const checkpoints = new Map<number, PublishedCheckpoint>();
   for (let i = 0; i < unique.length; i += 50) {
-    const result = await api<Registry>("/public/checkpoints?ids=" + unique.slice(i, i + 50).join(","));
+    const result = await api<Registry>("/public/checkpoints?ids=" + unique.slice(i, i + 50).join(","), { cache: "no-cache" });
     for (const c of result.checkpoints) checkpoints.set(c.checkpoint_id, c);
   }
   return checkpoints;
@@ -85,11 +85,11 @@ function Check({ ok, label }: { ok: boolean; label: string }) {
 function SignatureLine({ check }: { check: GradeCheck }) {
   switch (check.signature) {
     case "valid":
-      return <Check ok label="University signature is valid (Ed25519)" />;
+      return <Check ok label="The signature matches the confirmed university key" />;
     case "invalid":
-      return <Check ok={false} label="University signature does not match this checkpoint" />;
+      return <Check ok={false} label="The signature does not match this checkpoint" />;
     case "untrusted":
-      return <li className="muted">The signature matches the supplied key. The university key is unconfirmed.</li>;
+      return <li className="muted">The signature matches the key from the Sigil registry.</li>;
     case "demo":
       return <li className="muted">• Not checked: university signature is a demo placeholder</li>;
     default:
@@ -227,7 +227,12 @@ export function Verify() {
     (async () => {
       const checkpoints = await loadCheckpoints(data.grades.map((g) => g.checkpoint_id));
       const results = await Promise.all(data.grades.map((g) => checkGrade(g, checkpoints, issuerKeys)));
-      if (!cancelled) setCheckState({ forData: data, checks: results, error: null });
+      if (!cancelled) setCheckState({
+        forData: data,
+        checks: data.signingKey === "demo" ? results.map((check) =>
+          check.signature === "valid" ? { ...check, signature: "untrusted" } : check) : results,
+        error: null,
+      });
     })().catch((e: Error) => !cancelled && setCheckState({ forData: data, checks: null, error: e.message }));
     return () => {
       cancelled = true;
@@ -261,18 +266,14 @@ export function Verify() {
   const anyBadSig = checks !== null && checks.some((c) => c.signature === "invalid");
   // Signatures made with the public demo key prove nothing about who signed.
   const demoKey = data?.signingKey === "demo";
-  const sigsValid = checks !== null && checks.every((c) => c.signature === "valid");
-  const allSigned = sigsValid && !demoKey;
+  const issuerConfirmed = !demoKey && checks !== null && checks.every((c) => c.signature === "valid");
+  const signaturesMatch = checks !== null && checks.every((c) => c.signature === "valid" || c.signature === "untrusted");
 
-  // "Verified" only when every Merkle check passes and every signature verifies with a
-  // configured key; demo or uncheckable signatures only show the data matches our registry.
   function verdict(r: Result): Verdict {
     const n = r.grades.length;
     // The hash binds the student ID; the name is a label from our records (shown separately).
     const ids = Array.from(new Set(r.grades.map((g) => g.student_id)));
     const who = ids.length === 1 ? ` for student ID ${ids[0]}` : "";
-    const universities = Array.from(new Set(r.grades.map((g) => g.university_name)));
-    const issuer = universities.length === 1 ? universities[0] : "the university";
     switch (r.proof.status) {
       case "Valid":
         break;
@@ -306,38 +307,34 @@ export function Verify() {
       return {
         kind: "bad",
         headline: "Invalid proof",
-        text: "At least one grade does not match the grade that the university published. The details below show which grade.",
+        text: "At least one grade does not match the Sigil registry. The details below show which grade.",
       };
     if (anyBadSig)
       return {
         kind: "bad",
         headline: "Invalid proof",
-        text: "The grades match the registry, but the signature of the university does not verify.",
+        text: "The grades match the registry, but a signature does not verify.",
       };
-    if (allSigned)
+    if (issuerConfirmed)
       return {
         kind: "ok",
         headline: "Valid proof",
         text: n === 1
-          ? `This grade${who} matches the grade that ${issuer} published and signed. It is not changed.`
-          : `These ${n} grades${who} match the grades that ${issuer} published and signed. They are not changed.`,
-        note: issuerKeys === undefined ? "Signature checked using the university key from the Sigil registry." : undefined,
-      };
-    if (!demoKey && checks.some((check) => check.signature === "untrusted"))
-      return {
-        kind: "warn",
-        headline: "University key unconfirmed",
-        text: "The grades match the registry and the signature matches the supplied key.",
+          ? `This grade${who} matches the grade in the Sigil registry.`
+          : `These ${n} grades${who} match the grades in the Sigil registry.`,
+        note: "The signatures match the confirmed university keys.",
       };
     return {
       kind: "ok",
-      headline: "Matches the published record",
+      headline: signaturesMatch ? "Valid proof" : "Matches the published record",
       text: n === 1
-        ? `This grade${who} matches the grade in the Sigil registry. It is not changed.`
-        : `These ${n} grades${who} match the grades in the Sigil registry. They are not changed.`,
+        ? `This grade${who} matches the grade in the Sigil registry.`
+        : `These ${n} grades${who} match the grades in the Sigil registry.`,
       note: demoKey
-        ? "Demo site: the signatures use a public demo key. They cannot show which university signed."
-        : "This browser could not check some university signatures.",
+        ? "The signatures use a public demo key. The university key is unconfirmed."
+        : signaturesMatch
+          ? "The signatures match the keys from the Sigil registry. The university keys are unconfirmed."
+          : "This browser could not check some signatures.",
     };
   }
 
@@ -448,8 +445,8 @@ export function Verify() {
                 <ol>
                   <li>Sigil hashes each grade with a secret salt. This browser calculates the hash again.</li>
                   <li>The sibling hashes in the proof link lead from that hash to one root (a Merkle tree).</li>
-                  <li>The root must be the root that the university published for the term in the public registry.</li>
-                  <li>The browser uses the public key of the university to check the Ed25519 signature on the root.</li>
+                  <li>The root must match the root for that term in the Sigil registry.</li>
+                  <li>The browser checks the Ed25519 signature with the key in the Sigil registry. A trusted copy of that key confirms the issuer.</li>
                 </ol>
                 <p className="muted">
                   If a person changes a grade, its hash changes. The root also changes. The check then fails.

@@ -4,7 +4,7 @@
 //
 //   npm run db:setup                 load into an empty database
 //   npm run db:setup -- --if-empty   do nothing if the tables already exist (safe on every start)
-//   npm run db:setup -- --upgrade-existing   apply the round-1 schema changes to a v2 database
+//   npm run db:setup -- --upgrade-existing   upgrade a v2 or v3 database and install the configured signing keys
 //   npm run db:setup -- --reset      drop our tables first, then reload (WIPES ALL DATA)
 //   npm run db:setup -- --dry-run    parse the SQL and print the statement count only
 //
@@ -20,8 +20,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
 // Written to APP_USER's table comment only after every statement has succeeded.
 // Bump the version when the schema changes, so an older database is not mistaken for current.
-const DONE_MARK = "sigil-setup-v3";
+const DONE_MARK = "sigil-setup-v4";
 const FIXTURE_MARK = "sigil-submission-fixture-v1";
+const DEMO_SECRET = "sigil-demo-signing-secret";
+export const dbSslOptions = { rejectUnauthorized: true, verifyIdentity: true };
 
 export function checkSubmissionTarget(database, secret, options) {
   if (!/^sigil_fixture_[0-9a-f]{32}$/.test(database) || secret !== "sigil-demo-signing-secret" ||
@@ -51,7 +53,7 @@ function dbConfig() {
 }
 
 // Inline every "SOURCE file;" line, like the mysql client does.
-function expand(file) {
+export function expand(file) {
   return readFileSync(path.join(ROOT, file), "utf8").replace(/^SOURCE\s+([^;\r\n]+);\s*$/gim, (_m, f) =>
     expand(f.trim()),
   );
@@ -91,22 +93,21 @@ function universityKey(id, secret) {
   return { privateKey, publicKeyHex: Buffer.from(spki).subarray(-32).toString("hex") };
 }
 
-// Same rule as the app: production keys must not come from the public demo secret.
-function signingSecret() {
-  const secret = process.env.SIGNING_SECRET || "sigil-demo-signing-secret";
-  if (process.env.NODE_ENV === "production" && (secret === "sigil-demo-signing-secret" || secret.length < 32))
+function signingSecret(upgrade = false) {
+  const secret = process.env.SIGNING_SECRET || DEMO_SECRET;
+  const legacyDemo = upgrade && process.env.SIGNING_SECRET === DEMO_SECRET;
+  if (process.env.NODE_ENV === "production" && secret.length < 32 && !legacyDemo)
     throw new Error("SIGNING_SECRET must be your own random value of 32 or more characters in production");
   return secret;
 }
 
-async function signSeedCheckpoints(db) {
-  const secret = signingSecret();
+export async function signSeedCheckpoints(db, secret = signingSecret()) {
   const [universities] = await db.query("SELECT university_id FROM UNIVERSITY");
   const keys = new Map();
   for (const { university_id: id } of universities) {
     const key = universityKey(id, secret);
     keys.set(id, key);
-    await db.query("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = ?", [key.publicKeyHex, id]);
+    await db.execute("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = ?", [key.publicKeyHex, id]);
   }
   const [checkpoints] = await db.query(
     "SELECT checkpoint_id, university_id, term, version_no, root_hash, leaf_count FROM MERKLE_CHECKPOINT WHERE signature LIKE 'DEMO-ONLY%'",
@@ -114,7 +115,7 @@ async function signSeedCheckpoints(db) {
   for (const c of checkpoints) {
     const message = `sigil-checkpoint:v1|${c.university_id}|${c.term}|${c.version_no}|${c.root_hash.toLowerCase()}|${c.leaf_count}`;
     const signature = sign(null, Buffer.from(message, "utf8"), keys.get(c.university_id).privateKey).toString("hex");
-    await db.query("UPDATE MERKLE_CHECKPOINT SET signature = ? WHERE checkpoint_id = ?", [signature, c.checkpoint_id]);
+    await db.execute("UPDATE MERKLE_CHECKPOINT SET signature = ? WHERE checkpoint_id = ?", [signature, c.checkpoint_id]);
   }
   console.log(`Signed ${checkpoints.length} checkpoints for ${universities.length} universities.`);
 }
@@ -138,7 +139,7 @@ async function run(db, statement) {
 }
 
 async function connect(cfg, createDatabase) {
-  const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
+  const ssl = process.env.DB_SSL === "true" ? dbSslOptions : undefined;
   try {
     return await mysql.createConnection({ ...cfg, ssl });
   } catch (err) {
@@ -158,29 +159,58 @@ async function setupMark(db) {
   return rows[0]?.c;
 }
 
-async function upgradeExisting(db) {
+export async function upgradeExisting(db) {
+  const secret = signingSecret(true);
   // This connection owns the lock until main closes it, including on failure.
   const [[lock]] = await db.query("SELECT GET_LOCK(CONCAT('sigil:upgrade:', MD5(DATABASE())), 15) AS held");
   if (lock.held !== 1) throw new Error("Could not acquire the Sigil schema upgrade lock");
   const mark = await setupMark(db);
-  if (mark === undefined || mark === DONE_MARK) return;
-  if (mark !== "sigil-setup-v2") throw new Error("Expected a completed Sigil v2 database. See README.md for upgrade details.");
+  if (mark === undefined) {
+    if (process.env.NODE_ENV === "production") signingSecret();
+    return;
+  }
+  if (!["sigil-setup-v2", "sigil-setup-v3", DONE_MARK].includes(mark))
+    throw new Error("Expected a completed Sigil database. See README.md for upgrade details.");
+
+  const [universities] = await db.query(mark === DONE_MARK
+    ? "SELECT university_id, COALESCE(signing_public_key, public_key) AS public_key FROM UNIVERSITY"
+    : "SELECT university_id, public_key FROM UNIVERSITY");
+  if (process.env.NODE_ENV === "production" && secret === DEMO_SECRET &&
+      (!universities.length || universities.some((u) => u.public_key.toLowerCase() !== universityKey(u.university_id, secret).publicKeyHex)))
+    throw new Error("The public demo secret can only be used with an existing demo-key database");
 
   // The v2 routines use NOW(). App requests and jobs already call them in UTC
   // sessions; give the existing hourly event the same clock if it is installed.
-  const [events] = await db.query(`
+  if (mark === "sigil-setup-v2") {
+    const [events] = await db.query(`
     SELECT TIME_ZONE AS zone FROM information_schema.events
     WHERE EVENT_SCHEMA = DATABASE() AND EVENT_NAME = 'expire_proofs_hourly'
   `);
-  if (events.length && events[0].zone !== "+00:00") {
-    await db.query(`ALTER EVENT expire_proofs_hourly DO BEGIN
+    if (events.length && events[0].zone !== "+00:00") {
+      await db.query(`ALTER EVENT expire_proofs_hourly DO BEGIN
       SET SESSION time_zone = '+00:00';
       CALL expire_proofs();
     END`);
+    }
+    for (const statement of splitStatements(expand("sql/06_migrations/round_1.sql"))) await db.query(statement);
   }
-  for (const statement of splitStatements(expand("sql/06_migrations/round_1.sql"))) await db.query(statement);
-  await db.query("ALTER TABLE APP_USER COMMENT = ?", [DONE_MARK]);
-  console.log("Upgraded the Sigil v2 schema.");
+  if (mark !== DONE_MARK) {
+    for (const statement of splitStatements(expand("sql/06_migrations/round_2.sql"))) await db.query(statement);
+  }
+  await db.beginTransaction();
+  try {
+    for (const u of universities) {
+      const key = universityKey(u.university_id, secret).publicKeyHex;
+      if (key !== u.public_key.toLowerCase())
+        await db.execute("UPDATE UNIVERSITY SET signing_public_key = ? WHERE university_id = ?", [key, u.university_id]);
+    }
+    await db.commit();
+  } catch (err) {
+    await db.rollback();
+    throw err;
+  }
+  if (mark !== DONE_MARK) await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);
+  console.log("Sigil schema and signing keys are ready.");
 }
 
 async function main() {
@@ -189,8 +219,8 @@ async function main() {
     console.log(`Parsed ${build.length} statements from build.sql`);
     return;
   }
-  signingSecret(); // refuse before changing anything
   const upgrade = args.has("--upgrade-existing");
+  if (!upgrade) signingSecret();
   if (upgrade && args.size !== 1) throw new Error("--upgrade-existing must be used by itself");
   if (upgrade && process.env.DYNO && !(process.env.DATABASE_URL || process.env.JAWSDB_URL || process.env.DB_USER)) {
     console.log("No database is attached yet. Postdeploy will initialize the JawsDB database.");
@@ -200,7 +230,7 @@ async function main() {
   const fixture = args.has("--submission-fixture");
   if (fixture) {
     checkSubmissionTarget(cfg.database, signingSecret(), args);
-    const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
+    const ssl = process.env.DB_SSL === "true" ? dbSslOptions : undefined;
     const admin = await mysql.createConnection({ ...cfg, database: undefined, ssl });
     try {
       // The name was checked above. CREATE without IF NOT EXISTS refuses an existing database.
@@ -256,7 +286,7 @@ async function main() {
       "UPDATE DISCLOSURE_PROOF SET expires_at = GREATEST(expires_at, NOW() + INTERVAL 90 DAY) WHERE proof_id = 1 AND status = 'active'",
     );
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
-    await db.query("ALTER TABLE APP_USER COMMENT = ?", [fixture ? FIXTURE_MARK : DONE_MARK]);
+    await db.query(`ALTER TABLE APP_USER COMMENT = '${fixture ? FIXTURE_MARK : DONE_MARK}'`);
     console.log("Done. Demo logins: student1 / student1-demo (see README).");
   } finally {
     await db.end();

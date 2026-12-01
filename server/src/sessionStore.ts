@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import mysql from "mysql2";
 import session, { type SessionData } from "express-session";
 import MySQLStoreFactory from "express-mysql-session";
 import { config } from "./config.js";
@@ -6,7 +7,21 @@ import { sessionPool } from "./db.js";
 
 export function createSessionStore(): session.Store {
   const MySQLStore = MySQLStoreFactory(session);
-  const db = new MySQLStore({ createDatabaseTable: false, disableTouch: true }, sessionPool as never);
+  const connection = {
+    query(sql: string, params: (string | number)[]) {
+      // Only the store supplies schema identifiers. Bind all data values on the server.
+      let index = 0;
+      const values: (string | number)[] = [];
+      const statement = sql.replace(/\?\??/g, (marker) => {
+        const value = params[index++]!;
+        if (marker === "??") return mysql.escapeId(String(value));
+        values.push(value);
+        return "?";
+      });
+      return sessionPool.execute(statement, values);
+    },
+  };
+  const db = new MySQLStore({ createDatabaseTable: false, disableTouch: true }, connection as never);
   const key = createHmac("sha256", config.sessionSecret).update("sigil:session-store:v1").digest();
   const tag = (id: string, payload: string) => createHmac("sha256", key).update(JSON.stringify([id, payload])).digest();
 

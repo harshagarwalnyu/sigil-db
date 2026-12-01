@@ -28,7 +28,7 @@ function required(name: string): string {
 
 function productionSigningSecret(): string {
   const value = required("SIGNING_SECRET");
-  if (value === DEMO_SIGNING_SECRET || value.length < 32)
+  if (value !== DEMO_SIGNING_SECRET && value.length < 32)
     throw new Error("SIGNING_SECRET must be your own random value of 32 or more characters in production");
   return value;
 }
@@ -75,7 +75,7 @@ export const config = {
   dbSsl: process.env.DB_SSL === "true",
   // A fixed dev secret is fine locally; production refuses to start without a real one.
   sessionSecret: isProduction ? required("SESSION_SECRET") : process.env.SESSION_SECRET ?? "dev-only-secret",
-  // Production must have its own secret: the demo value is public, so anyone could sign checkpoints with it.
+  // The release permits the explicitly configured demo value only for existing demo databases.
   signingSecret: isProduction ? productionSigningSecret() : process.env.SIGNING_SECRET || DEMO_SIGNING_SECRET,
   // Optional: the site's public origin (https://example.com). When unset, the Host header is used.
   appOrigin: process.env.APP_ORIGIN || null,

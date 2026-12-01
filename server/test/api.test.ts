@@ -1,15 +1,21 @@
 // API + database tests. Needs a MySQL loaded with `npm run db:setup` and DB_* env vars.
 // They change data (lockouts, a publication), so run them on a throwaway database.
 import request from "supertest";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { connect as connectSocket, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
+import { createServer as createTlsServer } from "node:tls";
+import mysql from "mysql2/promise";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { formatProofActivity } from "../../client/src/pages/StudentProofs";
 import { proofCheckDelay } from "../../client/src/pages/Verify";
 import { checkGrade, type PublishedCheckpoint } from "../../client/src/merkle";
-import { checkSubmissionTarget } from "../../scripts/db-setup.mjs";
+import { checkSubmissionTarget, dbSslOptions as setupSslOptions, expand, signSeedCheckpoints, splitStatements, upgradeExisting } from "../../scripts/db-setup.mjs";
 import { createApp } from "../src/app.js";
-import { pool, query } from "../src/db.js";
-import { deliverNotifications, expireProofs } from "../src/jobs.js";
+import { config, DEMO_SIGNING_SECRET } from "../src/config.js";
+import { dbSslOptions, pool, query } from "../src/db.js";
+import { deliverNotifications, expireProofs, reapLoginAttempts } from "../src/jobs.js";
 import { publishCheckpoint } from "../src/publish.js";
 import { checkpointMessage, signCheckpoint, universityKey, verifyCheckpoint } from "../src/signing.js";
 
@@ -147,7 +153,7 @@ describe("sign-in", () => {
       const login = (username: string) => request(app).post("/api/auth/login").send({ username, password: "incorrect" });
       const [known, unknown] = await Promise.all([login("student4"), login("latin1_é_missing")]);
       expect([known.status, unknown.status]).toEqual([401, 401]);
-      expect(unknown.body.message).toBe(known.body.message);
+      expect(unknown.body.error).toBe(known.body.error);
     } finally {
       const { charset_name, collation_name } = column!;
       expect(charset_name).toMatch(/^[a-z0-9_]+$/);
@@ -368,7 +374,7 @@ describe("proof verification", () => {
     expect(proofCheckDelay(body.proof.expiresAt, checkedAt, 60_000)).toBe(0);
   });
 
-  it("checks registry issuer keys by default and enforces configured pins", async () => {
+  it("leaves registry-supplied issuer keys unconfirmed without an independent pin", async () => {
     const { body } = await request(app).get("/api/public/proofs/demo-token-1");
     const grade = body.grades[0];
     const results = await request(app).get("/api/public/checkpoints").query({ ids: grade.checkpoint_id });
@@ -376,7 +382,7 @@ describe("proof verification", () => {
     const registry = new Map([[stored.checkpoint_id, stored]]);
     const pins = { [grade.university_id]: grade.public_key };
     expect(await checkGrade(grade, registry)).toMatchObject({
-      leafOk: true, pathOk: true, registryOk: true, signature: "valid",
+      leafOk: true, pathOk: true, registryOk: true, signature: "untrusted",
     });
     expect((await checkGrade(grade, registry, {})).signature).toBe("untrusted");
     expect(await checkGrade(grade, registry, pins)).toMatchObject({
@@ -392,7 +398,7 @@ describe("proof verification", () => {
     const signature = signCheckpoint(stored, substitute.privateKey);
     const altered = { ...grade, public_key: substitute.publicKeyHex, signature };
     const alteredRegistry = new Map([[stored.checkpoint_id, { ...stored, public_key: substitute.publicKeyHex, signature }]]);
-    expect(await checkGrade(altered, alteredRegistry, {})).toMatchObject({ registryOk: true, signature: "untrusted" });
+    expect(await checkGrade(altered, alteredRegistry)).toMatchObject({ registryOk: true, signature: "untrusted" });
     expect((await checkGrade(altered, alteredRegistry, pins)).signature).toBe("invalid");
   });
 
@@ -515,6 +521,67 @@ describe("database rules", () => {
 });
 
 describe("review fixes", () => {
+  it("reaps inactive sign-in counters in batches and keeps current locks", async () => {
+    const expired = [randomBytes(32), randomBytes(32)];
+    const locked = randomBytes(32);
+    await query(
+      `INSERT INTO LOGIN_ATTEMPT (username_key, failed_logins, locked_until, reap_after)
+       VALUES (?, 1, NULL, NOW() - INTERVAL 1 SECOND),
+              (?, 1, NULL, NOW() - INTERVAL 1 SECOND),
+              (?, 5, NOW() + INTERVAL 10 MINUTE, NOW() - INTERVAL 1 SECOND)`,
+      [...expired, locked],
+    );
+    try {
+      expect(await reapLoginAttempts()).toBeGreaterThanOrEqual(2);
+      expect(await query("SELECT username_key FROM LOGIN_ATTEMPT WHERE username_key IN (?, ?, ?)", [...expired, locked]))
+        .toEqual([{ username_key: locked }]);
+    } finally {
+      await query("DELETE FROM LOGIN_ATTEMPT WHERE username_key = ?", [locked]);
+    }
+  });
+
+  it("caps new sign-in counters without revealing whether a name exists", async () => {
+    const wrongPassword = (username: string) => request(app).post("/api/auth/login").send({ username, password: "wrong" });
+    expect((await wrongPassword("student1")).status).toBe(401); // keep this name tracked
+    await query(`INSERT INTO APP_USER (username, password_hash, role, university_id)
+      SELECT 'new-known-at-capacity', password_hash, role, university_id FROM APP_USER WHERE username = 'registrar1'`);
+    await query(`INSERT IGNORE INTO LOGIN_ATTEMPT (username_key, failed_logins, reap_after)
+      WITH RECURSIVE numbers(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM numbers WHERE n < 99)
+      SELECT UNHEX(SHA2(CONCAT('login-capacity-test:', a.n, ':', b.n), 256)), 0, '2099-01-01 00:00:00'
+      FROM numbers a CROSS JOIN numbers b`);
+    try {
+      const before = await query("SELECT COUNT(*) AS total FROM LOGIN_ATTEMPT");
+      const [unknown, known] = await Promise.all([wrongPassword("new-unknown-at-capacity"), wrongPassword("new-known-at-capacity")]);
+      expect([unknown.status, known.status]).toEqual([429, 429]);
+      expect(unknown.body.message).toBe(known.body.message);
+      expect(await query("SELECT COUNT(*) AS total FROM LOGIN_ATTEMPT")).toEqual(before);
+      await signIn("student1");
+    } finally {
+      await query("DELETE FROM LOGIN_ATTEMPT WHERE reap_after = '2099-01-01 00:00:00'");
+      await query("DELETE FROM APP_USER WHERE username = 'new-known-at-capacity'");
+    }
+  });
+
+  it("binds text parameters when MySQL uses NO_BACKSLASH_ESCAPES", async () => {
+    const connections = [];
+    for (let i = 0; i < 5; i++) connections.push(await pool.getConnection());
+    const active = connections.pop()!;
+    const [[saved]] = (await active.query("SELECT @@SESSION.sql_mode AS mode")) as unknown as [{ mode: string }[]];
+    try {
+      await active.execute("SET SESSION sql_mode = ?", [[saved!.mode, "NO_BACKSLASH_ESCAPES"].filter(Boolean).join(",")]);
+      active.release();
+      expect(await query("SELECT ? AS value", ["O'Reilly\\Library"])).toEqual([{ value: "O'Reilly\\Library" }]);
+      const res = await request(app).get("/api/public/checkpoints").query({ q: "O'Reilly" });
+      expect(res.status).toBe(200);
+      expect(res.body.checkpoints).toEqual([]);
+    } finally {
+      const connection = await pool.getConnection();
+      await connection.execute("SET SESSION sql_mode = ?", [saved!.mode]);
+      connection.release();
+      for (const held of connections) held.release();
+    }
+  });
+
   it("rejects an explicit empty id list when marking notifications read", async () => {
     const agent = await signIn("student1");
     expect((await agent.post("/api/student/notifications/read").send({ ids: [] })).status).toBe(400);
@@ -523,6 +590,78 @@ describe("review fixes", () => {
   it("tells the verifier when the public demo signing key is in use", async () => {
     const res = await request(app).get("/api/public/proofs/demo-token-1");
     expect(res.body.signingKey).toBe("demo");
+  });
+});
+
+it("searches checkpoint roots and university names by literal prefix", async () => {
+  const [first] = await query<{ root_hash: string; name: string }>(
+    "SELECT mc.root_hash, u.name FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u USING (university_id) WHERE mc.checkpoint_id = 1",
+  );
+  for (const prefix of [first!.root_hash.slice(0, 12).toUpperCase(), first!.name.slice(0, 9)]) {
+    const res = await request(app).get("/api/public/checkpoints").query({ q: prefix, university_id: 1, term: "Fall 2025", before: 9 });
+    expect(res.status).toBe(200);
+    expect(res.body.checkpoints.map((c: { checkpoint_id: number }) => c.checkpoint_id)).toEqual([1]);
+  }
+  for (const value of [first!.name.slice(1), "%", "_"]) {
+    const res = await request(app).get("/api/public/checkpoints").query({ q: value, university_id: 1 });
+    expect(res.status).toBe(200);
+    expect(res.body.checkpoints).toEqual([]);
+  }
+});
+
+it("recovers a shared-account seal after the registrar confirms its exact grade set", async () => {
+  const student = await signIn("student1");
+  const registrar = await signIn("registrar1");
+  const otherRegistrar = await signIn("registrar2");
+  const term = "Fall 2030";
+  const gradeId = 90;
+  await query(
+    "INSERT INTO COURSE (course_id, instructor_id, course_code, title, credit_hours, term) VALUES (90, 1, 'R2-REC', 'Recovery Test', 3, ?)",
+    [term],
+  );
+  await query("INSERT INTO ENROLLMENT (student_id, course_id, enrolled_at) VALUES (1, 90, NOW())");
+  await query("CALL submit_original_grade(1, ?, 1, 90, 'A')", [gradeId]);
+  const [grade] = await query<{ leaf_hash: string }>("SELECT leaf_hash FROM GRADE WHERE grade_id = ?", [gradeId]);
+  const originalSignature = "invalid-test-signature";
+  await query("CALL publish_checkpoint(1, ?, ?, ?)", [term, grade!.leaf_hash, originalSignature]);
+  const [sealed] = await query<{ checkpoint_id: number; signature: string }>(
+    "SELECT checkpoint_id, signature FROM MERKLE_CHECKPOINT WHERE university_id = 1 AND term = ?", [term],
+  );
+  const id = sealed!.checkpoint_id;
+  const path = `/api/registrar/publish/${id}/recovery`;
+  const token = "recovery-test-" + randomBytes(16).toString("hex");
+  await query(
+    `INSERT INTO DISCLOSURE_PROOF (proof_id, student_id, verifier_id, status, created_at, expires_at, share_token)
+     VALUES (93, 1, 1, 'active', NOW(), NOW() + INTERVAL 7 DAY, ?)`,
+    [createHash("sha256").update(token).digest("hex")],
+  );
+  await query("INSERT INTO DISCLOSED_GRADE VALUES (93, ?)", [gradeId]);
+  const lookup = () => request(app).get("/api/public/proofs/" + token);
+  const registry = () => request(app).get("/api/public/checkpoints").query({ ids: id });
+  expect((await lookup()).body.grades).toEqual([]);
+  expect((await registry()).body.checkpoints[0].signature).toBeNull();
+  expect((await student.get(path)).status).toBe(403);
+  expect((await otherRegistrar.get(path)).status).toBe(404);
+  expect((await registrar.get(path)).body.grades).toEqual([{ grade_id: gradeId, leaf_hash: grade!.leaf_hash, leaf_index: 0 }]);
+  const confirm = { root_hash: grade!.leaf_hash, leaf_count: 1 };
+  expect((await otherRegistrar.post(path).send(confirm)).status).toBe(404);
+  expect((await registrar.post(path).send({ ...confirm, leaf_count: 2 })).status).toBe(409);
+  expect((await registrar.post(path).send(confirm)).status).toBe(201);
+  expect((await registrar.post(path).send(confirm)).status).toBe(409);
+
+  expect(await query("SELECT checkpoint_id, signature FROM MERKLE_CHECKPOINT WHERE checkpoint_id = ?", [id])).toEqual([sealed]);
+  expect(await query("SELECT checkpoint_id, leaf_hash FROM GRADE WHERE grade_id = ?", [gradeId]))
+    .toEqual([{ checkpoint_id: id, leaf_hash: grade!.leaf_hash }]);
+  const [audit] = await query<{ username: string }>(
+    `SELECT u.username FROM AUDIT_LOG a JOIN APP_USER u ON u.user_id = a.actor_user_id
+     WHERE a.action = 'checkpoint_recovered' AND a.entity_id = ?`, [id],
+  );
+  expect(audit?.username).toBe("registrar1");
+  const proof = await lookup();
+  expect(proof.body.proof.status).toBe("Valid");
+  const entry = (await registry()).body.checkpoints[0] as PublishedCheckpoint;
+  expect(await checkGrade(proof.body.grades[0], new Map([[id, entry]]))).toMatchObject({
+    leafOk: true, pathOk: true, registryOk: true, signature: "untrusted",
   });
 });
 
@@ -756,6 +895,171 @@ describe("role screens", () => {
 });
 
 describe("local and submission configuration", () => {
+  it("grants the app only the student columns it uses", () => {
+    const grants = readFileSync("sql/05_security/grants.sql", "utf8");
+    const appStudentGrants = [...grants.matchAll(/^GRANT (.+) ON sigil\.STUDENT TO role_app;/gm)].map((match) => match[1]);
+    expect(appStudentGrants).toEqual(["SELECT (student_id, first_name, last_name, email, netid)"]);
+  });
+
+  it("rejects a trusted MySQL TLS certificate for a different hostname", async () => {
+    // This test-only certificate and private key are public fixtures.
+    const cert = readFileSync(new URL("./mysql-test.crt", import.meta.url));
+    const key = readFileSync(new URL("./mysql-test.key", import.meta.url));
+    const packet = (sequence: number, body: Buffer) => Buffer.concat([Buffer.from([body.length, 0, 0, sequence]), body]);
+    // MySQL protocol 10 greeting advertising SSL, protocol 4.1 and plugin authentication.
+    const greeting = packet(0, Buffer.concat([
+      Buffer.from("\x0a8.4.0\x00", "latin1"),
+      Buffer.from([1, 0, 0, 0]), Buffer.from("abcdefgh\0"),
+      Buffer.from([0, 0x8a, 45, 2, 0, 8, 0, 21]), Buffer.alloc(10),
+      Buffer.from("ijklmnopqrst\0mysql_native_password\0"),
+    ]));
+    const tls = createTlsServer({ cert, key }, (socket) => {
+      socket.once("data", () => socket.write(packet(3, Buffer.from([0, 0, 0, 2, 0, 0, 0]))));
+      socket.once("end", () => socket.end());
+    });
+    tls.listen(0, "127.0.0.1");
+    await once(tls, "listening");
+    const tlsPort = (tls.address() as AddressInfo).port;
+    const clients = new Set<Socket>();
+    const server = createTcpServer((socket) => {
+      clients.add(socket);
+      socket.once("close", () => clients.delete(socket));
+      socket.write(greeting);
+      let received = Buffer.alloc(0);
+      const upgrade = (data: Buffer) => {
+        received = Buffer.concat([received, data]);
+        if (received.length < 36) return; // 4-byte header and 32-byte SSL request
+        socket.off("data", upgrade);
+        const peer = connectSocket(tlsPort, "127.0.0.1");
+        socket.on("error", () => peer.destroy());
+        peer.on("error", () => socket.destroy());
+        socket.on("close", () => peer.destroy());
+        peer.on("close", () => socket.destroy());
+        peer.write(received.subarray(36));
+        socket.pipe(peer).pipe(socket);
+      };
+      socket.on("data", upgrade);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as AddressInfo).port;
+    try {
+      for (const options of [dbSslOptions, setupSslOptions]) {
+        const connect = (host: string) => mysql.createConnection({
+          host, port, user: "fixture", ssl: { ...options, ca: cert }, connectTimeout: 2_000,
+          stream: () => connectSocket(port, "127.0.0.1"),
+        });
+        const matched = await connect("db.sigil.test");
+        await matched.end();
+        await expect(connect("different.sigil.test")).rejects.toThrow(/Hostname\/IP does not match certificate/);
+      }
+    } finally {
+      for (const client of clients) client.destroy();
+      await Promise.all([new Promise<void>((resolve) => server.close(() => resolve())),
+        new Promise<void>((resolve) => tls.close(() => resolve()))]);
+    }
+  });
+
+  it("upgrades a demo v2 database, protects legacy recipients and rotates keys without losing proofs", async () => {
+    const database = "sigil_upgrade_" + randomBytes(8).toString("hex");
+    const admin = await mysql.createConnection({ ...config.db, database: undefined });
+    const upgrade = async (secret = DEMO_SIGNING_SECRET) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("SIGNING_SECRET", secret);
+      try { await upgradeExisting(admin); }
+      finally { vi.unstubAllEnvs(); }
+    };
+    const inFixture = async (
+      secret: string, run: (publish: typeof publishCheckpoint, app: typeof createApp) => Promise<void>, production = false,
+    ) => {
+      vi.resetModules();
+      for (const name of ["DATABASE_URL", "JAWSDB_URL", "PUBLISHER_DATABASE_URL", "SESSION_DATABASE_URL"])
+        vi.stubEnv(name, "");
+      vi.stubEnv("DB_HOST", config.db.host);
+      vi.stubEnv("DB_PORT", String(config.db.port));
+      vi.stubEnv("DB_USER", config.db.user);
+      vi.stubEnv("DB_PASSWORD", config.db.password);
+      vi.stubEnv("DB_NAME", database);
+      vi.stubEnv("SIGNING_SECRET", secret);
+      if (production) {
+        vi.stubEnv("NODE_ENV", "production");
+        vi.stubEnv("SESSION_SECRET", "upgrade-test-session-secret");
+      }
+      try {
+        const db = await import("../src/db.js");
+        try { await run((await import("../src/publish.js")).publishCheckpoint, (await import("../src/app.js")).createApp); }
+        finally { await db.pool.end(); }
+      } finally { vi.unstubAllEnvs(); }
+    };
+    try {
+      await admin.query("CREATE DATABASE " + mysql.escapeId(database));
+      await admin.changeUser({ database });
+      for (const statement of splitStatements(expand("build.sql"))) await admin.query(statement);
+      await signSeedCheckpoints(admin, DEMO_SIGNING_SECRET);
+      await admin.query("UPDATE DISCLOSURE_PROOF SET expires_at = NOW() + INTERVAL 30 DAY WHERE proof_id = 1");
+      // Restore the v2 schema before exercising the actual release command.
+      for (const statement of [
+        "DROP TRIGGER checkpoint_before_insert",
+        "DROP TRIGGER checkpoint_key_no_update",
+        "DROP TABLE CHECKPOINT_RECOVERY",
+        "DROP TABLE sessions",
+        "DROP TABLE LOGIN_ATTEMPT",
+        "ALTER TABLE UNIVERSITY DROP COLUMN signing_public_key",
+        "ALTER TABLE MERKLE_CHECKPOINT DROP COLUMN signing_public_key, DROP INDEX idx_checkpoint_root_id, " +
+          "DROP INDEX idx_checkpoint_term_id, DROP INDEX idx_checkpoint_university_term_id",
+        "ALTER TABLE VERIFIER DROP INDEX uq_directory_email",
+        "ALTER TABLE VERIFIER DROP FOREIGN KEY VERIFIER_ibfk_1",
+        "ALTER TABLE VERIFIER DROP COLUMN owner_student_id, DROP COLUMN directory_visible, ADD UNIQUE (contact_email)",
+        "ALTER TABLE APP_USER COMMENT = 'sigil-setup-v2'",
+      ]) await admin.query(statement);
+      // Drop the old uni/ID index only after another index supports its foreign key.
+      await admin.query("ALTER TABLE MERKLE_CHECKPOINT DROP INDEX idx_checkpoint_university_id");
+      await admin.execute("INSERT INTO VERIFIER VALUES (?, ?, ?)", [100, "Jane Example", "jane@example.test"]);
+      await admin.execute("UPDATE DISCLOSURE_PROOF SET verifier_id = ? WHERE proof_id = 1", [100]);
+      const [before] = await admin.query("SELECT grade_id, leaf_hash FROM GRADE ORDER BY grade_id");
+      await upgrade();
+      await upgrade(); // safe to retry the release with the same configuration
+      await inFixture(DEMO_SIGNING_SECRET, async (publish) => { await publish(null, 3, "Fall 2025"); }, true);
+      expect((await admin.query("SELECT grade_id, leaf_hash FROM GRADE ORDER BY grade_id"))[0]).toEqual(before);
+      const privateSecret = randomBytes(32).toString("hex");
+      await upgrade(privateSecret);
+      await admin.query("INSERT INTO COURSE (course_id, instructor_id, course_code, title, credit_hours, term) " +
+        "VALUES (100, 3, 'R2-KEY', 'Signing Key Rotation', 3, 'Fall 2025')");
+      await admin.query("INSERT INTO ENROLLMENT (student_id, course_id, enrolled_at) VALUES (3, 100, NOW())");
+      await admin.query("CALL submit_original_grade(3, 100, 3, 100, 'A')");
+      await inFixture(privateSecret, async (publish) => { await publish(null, 3, "Fall 2025"); }, true);
+      const [versions] = (await admin.query(
+        `SELECT mc.*, COALESCE(mc.signing_public_key, u.public_key) AS public_key
+         FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u USING (university_id)
+         WHERE mc.university_id = 3 AND mc.term = 'Fall 2025' ORDER BY mc.version_no`,
+      )) as unknown as [(Parameters<typeof verifyCheckpoint>[0] & { public_key: string; signature: string })[]];
+      expect(versions.map((c) => c.public_key)).toEqual([
+        universityKey(3, DEMO_SIGNING_SECRET).publicKeyHex, universityKey(3, DEMO_SIGNING_SECRET).publicKeyHex,
+        universityKey(3, privateSecret).publicKeyHex,
+      ]);
+      expect(versions.every((c) => verifyCheckpoint(c, c.public_key, c.signature))).toBe(true);
+      await inFixture(privateSecret, async (_publish, makeApp) => {
+        const fixtureApp = makeApp();
+        const proof = await request(fixtureApp).get("/api/public/proofs/demo-token-1");
+        expect(proof.body.proof).toMatchObject({ status: "Valid", organization: "Jane Example" });
+        expect(proof.body.signingKey).toBe("demo");
+        const student = request.agent(fixtureApp).set("Origin", "http://127.0.0.1");
+        expect((await student.post("/api/auth/login").send({ username: "student2", password: "student2-demo" })).status).toBe(200);
+        const options = await student.get("/api/student/proof-options");
+        expect(options.status).toBe(200);
+        const verifierIds = options.body.verifiers.map((v: { verifier_id: number }) => v.verifier_id);
+        expect(verifierIds).toContain(1);
+        expect(verifierIds).not.toContain(100);
+        expect((await student.post("/api/student/proofs").send({
+          grade_ids: [options.body.grades[0].grade_id], verifier_id: 100, expires_in_days: 7,
+        })).status).toBe(400);
+      });
+    } finally {
+      await admin.query("DROP DATABASE IF EXISTS " + mysql.escapeId(database));
+      await admin.end();
+    }
+  });
+
   it("publishes the local demo port on IPv4 loopback only", () => {
     expect(readFileSync("compose.yaml", "utf8")).toMatch(/ports:\s*\r?\n\s*- "127\.0\.0\.1:3000:3000"/);
   });

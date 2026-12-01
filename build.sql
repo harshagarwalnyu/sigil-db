@@ -25,6 +25,7 @@ CREATE TABLE sessions (
 SOURCE sql/02_advanced/harsh.sql;
 SOURCE sql/02_advanced/ui_workflows.sql;
 SOURCE sql/02_advanced/platform.sql;
+SOURCE sql/02_advanced/checkpoint_recovery.sql;
 
 -- 3. Seed data
 SOURCE sql/03_seed/1_khalid.sql;
@@ -32,3 +33,4 @@ SOURCE sql/03_seed/2_mohammad.sql;
 SOURCE sql/03_seed/3_pratyush.sql;
 SOURCE sql/03_seed/4_ui_support.sql;
 SOURCE sql/03_seed/5_app_user.sql;
+SOURCE sql/03_seed/public_verifiers.sql;

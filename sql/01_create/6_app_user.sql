@@ -4,7 +4,9 @@
 CREATE TABLE LOGIN_ATTEMPT (
     username_key BINARY(32) PRIMARY KEY,
     failed_logins INT UNSIGNED NOT NULL,
-    locked_until DATETIME NULL
+    locked_until DATETIME NULL,
+    reap_after DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_login_reap (reap_after)
 );
 
 CREATE TABLE APP_USER (

@@ -43,7 +43,7 @@ def main() -> None:
     # Regression: ordinary databases and unexpected columns cannot reach export.
     fixture_columns = {name.upper(): set(fields.split()) for name, fields in DUMP_COLUMNS.items()}
     fixture_tables(FIXTURE_MARK, fixture_columns)
-    for marker, extra in (("sigil-setup-v3", False), (FIXTURE_MARK, True)):
+    for marker, extra in (("sigil-setup-v4", False), (FIXTURE_MARK, True)):
         if extra:
             fixture_columns["STUDENT"].add("private_note")
         try:
@@ -191,11 +191,20 @@ def main() -> None:
             "l.failed_logins = 0, l.locked_until = NULL "
             "WHERE a.username = 'student1' AND (l.locked_until IS NULL OR l.locked_until <= NOW()); ROLLBACK;",
             label="sigil_app: clear both lockout counters on sign-in")
-    allowed("sigil_app", "START TRANSACTION; INSERT INTO LOGIN_ATTEMPT VALUES (UNHEX(REPEAT('ab', 32)), 1, NULL) "
+    allowed("sigil_app", "START TRANSACTION; INSERT INTO LOGIN_ATTEMPT (username_key, failed_logins, locked_until) VALUES (UNHEX(REPEAT('ab', 32)), 1, NULL) "
             "ON DUPLICATE KEY UPDATE failed_logins = failed_logins + 1; "
             "SELECT COUNT(*) FROM LOGIN_ATTEMPT WHERE username_key = UNHEX(REPEAT('ab', 32)); ROLLBACK;",
             1, label="sigil_app: shared lockout store")
     denied("sigil_app", "SELECT contact_email FROM VERIFIER;")
+    allowed("sigil_app", "SELECT student_id, first_name, last_name, email, netid FROM STUDENT LIMIT 1;")
+    denied("sigil_app", "SELECT date_of_birth FROM STUDENT;")
+    denied("sigil_app", "SELECT student_number FROM STUDENT;")
+    allowed("sigil_app", "DELETE FROM LOGIN_ATTEMPT WHERE reap_after <= NOW() AND locked_until IS NULL LIMIT 0;")
+    denied("sigil_app", "INSERT INTO CHECKPOINT_RECOVERY (checkpoint_id, public_key, signature) VALUES (1, REPEAT('0', 64), REPEAT('0', 128));")
+    allowed("sigil_publisher", "START TRANSACTION; INSERT INTO CHECKPOINT_RECOVERY (checkpoint_id, public_key, signature) "
+            "VALUES (1, REPEAT('0', 64), REPEAT('0', 128)); ROLLBACK;")
+    denied("sigil_publisher", "UPDATE CHECKPOINT_RECOVERY SET signature = REPEAT('1', 128) WHERE checkpoint_id = 1;")
+    denied("sigil_publisher", "DELETE FROM CHECKPOINT_RECOVERY WHERE checkpoint_id = 1;")
     allowed("sigil_app", "UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = -1;", label="sigil_app: revoke a proof")
     allowed("sigil_app", "UPDATE NOTIFICATION SET read_at = NOW(), sent_at = NULL, channel = NULL WHERE notification_id = -1;",
             label="sigil_app: mark notifications")

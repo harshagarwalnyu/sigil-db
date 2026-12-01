@@ -8,6 +8,17 @@ const roster = [
 ];
 
 describe("parseGradeCsv", () => {
+  it("uses exact NetIDs and rejects ambiguous spellings", () => {
+    const open = ["Ada", "ada", "Bob"].map((netid, i) => ({ ...roster[0]!, netid, student_id: i + 1 }));
+    expect(parseGradeCsv("netid,letter_grade\nAda,A\nada,B\nBOB,C", open)).toEqual({
+      grades: [{ student_id: 1, letter_grade: "A" }, { student_id: 2, letter_grade: "B" }, { student_id: 3, letter_grade: "C" }],
+      errors: [],
+    });
+    expect(parseGradeCsv("netid,letter_grade\nADA,A", open)).toMatchObject({
+      grades: [], errors: [expect.stringContaining("More than one student")],
+    });
+  });
+
   it("round-trips CSV delimiters, newlines, quotes and spreadsheet formula prefixes in NetIDs", () => {
     const open = ['smith,j', 'a"b', 'a\nb', '=test', '~%3Dtest', '\tname'].map((netid, i) => ({
       ...roster[0]!, student_id: i + 10, netid,

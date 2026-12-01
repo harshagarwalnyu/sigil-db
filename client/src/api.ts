@@ -35,13 +35,14 @@ export function newAuthGeneration(): void {
   authGeneration++;
 }
 
-export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: string; body?: unknown; cache?: RequestCache } = {}): Promise<T> {
   const sentInGeneration = authGeneration;
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method: options.method ?? "GET",
       credentials: "same-origin",
+      cache: options.cache,
       headers: options.body ? { "Content-Type": "application/json" } : undefined,
       body: options.body ? JSON.stringify(options.body) : undefined,
     });

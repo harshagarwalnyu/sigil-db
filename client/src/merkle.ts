@@ -43,6 +43,7 @@ export interface PublishedCheckpoint {
 }
 
 export type SignatureCheck = "valid" | "invalid" | "untrusted" | "demo" | "unsupported";
+export type IssuerKeys = Readonly<Record<number, string | readonly string[]>>;
 
 export interface GradeCheck {
   leafOk: boolean;
@@ -84,7 +85,7 @@ export async function keyFingerprint(publicKey: string | undefined): Promise<str
   return hex(await sha256(bytesFromHex(publicKey))).slice(0, 16);
 }
 
-export async function checkSignature(g: DisclosedGrade, registryKey?: string | null, pinnedKey?: string): Promise<SignatureCheck> {
+export async function checkSignature(g: DisclosedGrade, registryKey?: string | null, pin?: string | readonly string[]): Promise<SignatureCheck> {
   // Our seed data uses placeholder signatures, so we say so instead of pretending.
   if (typeof g.signature === "string" && g.signature.startsWith("DEMO-ONLY")) return "demo";
   const missing =
@@ -98,11 +99,11 @@ export async function checkSignature(g: DisclosedGrade, registryKey?: string | n
   // Present but malformed: that's a bad signature, not a missing one.
   if (!KEY.test(registryKey) || !SIG.test(g.signature)) return "invalid";
 
-  if (pinnedKey !== undefined && (typeof pinnedKey !== "string" ||
-      !KEY.test(pinnedKey) || pinnedKey.toLowerCase() !== registryKey.toLowerCase())) return "invalid";
+  if (pin !== undefined && ![pin].flat().some((key) =>
+    typeof key === "string" && KEY.test(key) && key.toLowerCase() === registryKey.toLowerCase())) return "invalid";
   let key: CryptoKey;
   try {
-    key = await crypto.subtle.importKey("raw", bytesFromHex(pinnedKey ?? registryKey) as BufferSource, { name: "Ed25519" }, false, [
+    key = await crypto.subtle.importKey("raw", bytesFromHex(registryKey) as BufferSource, { name: "Ed25519" }, false, [
       "verify",
     ]);
   } catch {
@@ -124,7 +125,7 @@ export async function checkSignature(g: DisclosedGrade, registryKey?: string | n
 export async function checkGrade(
   g: DisclosedGrade,
   registry: Map<number, PublishedCheckpoint>,
-  issuerKeys?: Readonly<Record<number, string>>,
+  issuerKeys?: IssuerKeys,
 ): Promise<GradeCheck> {
   // Same field order and separator as the database: CONCAT_WS('|', grade_id, student_id, course_id, letter_grade, salt)
   const payload = [g.grade_id, g.student_id, g.course_id, g.letter_grade, g.salt].join("|");
@@ -157,6 +158,6 @@ export async function checkGrade(
   const pinnedKey = g.university_id === undefined ? undefined : issuerKeys?.[g.university_id];
   const registryKey = published?.public_key;
   const [checked, fingerprint] = await Promise.all([checkSignature(g, registryKey, pinnedKey), keyFingerprint(registryKey ?? undefined)]);
-  const signature = checked === "valid" && issuerKeys !== undefined && pinnedKey === undefined ? "untrusted" : checked;
+  const signature = checked === "valid" && pinnedKey === undefined ? "untrusted" : checked;
   return { leafOk, pathOk, registryOk, signature, keyFingerprint: fingerprint };
 }

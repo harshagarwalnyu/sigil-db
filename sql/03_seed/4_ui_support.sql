@@ -45,7 +45,7 @@ INSERT INTO COURSE
 VALUES (21,1,'CS-UY 1134','Data Structures and Algorithms',4,'Spring 2026','2026-05-20 23:59:59'),
        (22,1,'MA-UY 2314','Discrete Mathematics',4,'Spring 2026','2026-05-20 23:59:59');
 INSERT INTO ENROLLMENT VALUES (1,21,'2026-01-20 09:00:00'),(1,22,'2026-01-20 09:00:00');
-INSERT INTO MERKLE_CHECKPOINT VALUES
+INSERT INTO MERKLE_CHECKPOINT (checkpoint_id, university_id, term, version_no, root_hash, leaf_count, signature, published_at) VALUES
     (11,1,'Spring 2026',1,
      SHA2(CONCAT(UNHEX(SHA2('13|1|21|A-|salt13',256)),UNHEX(SHA2('14|1|22|B+|salt14',256))),256),
      2,'DEMO-ONLY-signature-11','2026-06-01 10:00:00');

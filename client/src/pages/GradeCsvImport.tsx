@@ -120,7 +120,14 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
   if (header.lastIndexOf("netid") !== netidCol || header.lastIndexOf("letter_grade") !== gradeCol)
     return { grades, errors: ['The first row must have the columns "netid" and "letter_grade" one time only.'] };
   if (lines.length - 1 > MAX_ROWS) return { grades, errors: [`The file has ${lines.length - 1} grade rows. The limit is ${MAX_ROWS}.`] };
-  const byNetid = new Map(roster.filter((s) => s.netid).map((s) => [s.netid!.toLowerCase(), s]));
+  const exact = new Map<string, RosterRow>();
+  const folded = new Map<string, RosterRow | null>();
+  for (const student of roster) {
+    if (!student.netid) continue;
+    exact.set(student.netid, student);
+    const key = student.netid.toLowerCase();
+    folded.set(key, folded.has(key) ? null : student);
+  }
   const seen = new Set<number>();
   lines.slice(1).forEach(({ line, row }) => {
     const cells = splitCsvLine(line);
@@ -136,9 +143,10 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
         return;
       }
     }
-    const netid = value.toLowerCase();
+    const netid = value;
     const letter = (cells[gradeCol] ?? "").toUpperCase();
-    const student = byNetid.get(netid);
+    const student = exact.get(netid) ?? folded.get(netid.toLowerCase());
+    if (student === null) return errors.push(`Row ${row}: More than one student has this NetID. Enter the NetID as shown on the roster.`);
     if (!student) return errors.push(`Row ${row}: NetID "${cells[netidCol] ?? ""}" is not on this roster.`);
     if (seen.has(student.student_id)) return errors.push(`Row ${row}: ${netid} is in the file more than one time.`);
     // Template downloads emit empty letter_grade cells for open students; skip blanks so partial CSVs work.
