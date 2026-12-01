@@ -462,6 +462,10 @@ describe("student phone numbers", () => {
     await expect(
       query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, '9175550199')", [me!.student_id]),
     ).rejects.toThrow(/check constraint/i);
+    // MySQL's $ matches before a final line break; the CHECK must still refuse it.
+    await expect(
+      query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [me!.student_id, "+19175550199\n"]),
+    ).rejects.toThrow(/check constraint/i);
 
     // Another student's number can't be deleted (404), and stays in the table.
     const [other] = await query<{ phone_number: string }>(
