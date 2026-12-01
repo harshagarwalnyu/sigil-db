@@ -84,14 +84,17 @@ export function requireRole(...roles: Role[]) {
 
 // Unknown usernames get the same lockout as real accounts (same count, same 423), so
 // the response never tells an attacker which usernames exist. Kept in memory, bounded.
+// MySQL compares usernames case- and accent-insensitively, so "Ghost", "ghost" and
+// "ghóst" must share one counter, as they would share one APP_USER row.
+const ghostKey = (u: string) => u.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 const ghostFails = new Map<string, { fails: number; lockedUntil: number }>();
 function ghostLockSeconds(username: string): number | null {
-  const g = ghostFails.get(username.toLowerCase());
+  const g = ghostFails.get(ghostKey(username));
   if (!g || g.lockedUntil <= Date.now()) return null;
   return Math.ceil((g.lockedUntil - Date.now()) / 1000);
 }
 function ghostMiss(username: string): boolean {
-  const key = username.toLowerCase();
+  const key = ghostKey(username);
   const g = ghostFails.get(key);
   // A parallel request may have set the lock while this one was in bcrypt: keep it.
   if (g && g.lockedUntil > Date.now()) return true;
