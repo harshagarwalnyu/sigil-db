@@ -25,4 +25,4 @@ export function isStoredPhone(stored: string): boolean {
   return /^\+?[0-9]{7,15}$/.test(stored) && stored.length <= 15 && !NANP.test(stored);
 }
 
-export const PHONE_RULE = "Must have 7 to 15 digits (7 to 14 after a +)";
+export const PHONE_RULE = "must have 7 to 15 digits (7 to 14 after a +)";

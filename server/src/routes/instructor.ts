@@ -27,7 +27,7 @@ instructorRouter.get(
 );
 
 const LETTERS = ["A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "F"] as const;
-const Letter = z.enum(LETTERS, { message: "Must be a letter grade (A to F)" });
+const Letter = z.enum(LETTERS, { message: "must be a letter grade (A to F)" });
 const CourseParams = z.object({ courseId: z.coerce.number().int().positive() });
 
 // The course, if this instructor teaches it, with whether grades can still be submitted.

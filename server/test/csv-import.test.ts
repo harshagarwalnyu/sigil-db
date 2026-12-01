@@ -44,4 +44,20 @@ describe("parseGradeCsv", () => {
     const rows = Array.from({ length: MAX_ROWS + 1 }, () => "oh0001,A").join("\n");
     expect(parseGradeCsv(`netid,letter_grade\n${rows}`, roster).errors[0]).toMatch(/limit is 500/);
   });
+
+  it("skips blank letter_grade cells so partial templates work and supports reversed headers", () => {
+    expect(parseGradeCsv("letter_grade,netid\n,lk0002\nB+,oh0001\n", roster)).toEqual({
+      grades: [{ student_id: 1, letter_grade: "B+" }],
+      errors: [],
+    });
+    expect(parseGradeCsv("netid,letter_grade\noh0001,\n", roster)).toEqual({
+      grades: [],
+      errors: [],
+    });
+  });
+
+  it("refuses duplicate rows even when one has a blank grade", () => {
+    const r = parseGradeCsv("netid,letter_grade\noh0001,\noh0001,A", roster);
+    expect(r.errors[0]).toMatch(/more than one time/);
+  });
 });
