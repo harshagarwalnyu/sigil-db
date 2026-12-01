@@ -316,11 +316,13 @@ studentRouter.post(
 );
 
 // Screen 5: the student's proof links with their status and contents (never the token).
+// seconds_left uses the database clock, so the page can re-check at the real expiry time.
 studentRouter.get(
   "/proofs",
   asyncHandler(async (req, res) => {
     const rows = await query(
       `SELECT dp.proof_id, v.organization_name, dp.created_at, dp.expires_at, dp.revoked_at,
+              TIMESTAMPDIFF(SECOND, NOW(), dp.expires_at) AS seconds_left,
               CASE WHEN dp.status = 'revoked' THEN 'Revoked'
                    WHEN dp.status = 'expired' OR dp.expires_at <= NOW() THEN 'Expired'
                    WHEN is_proof_valid(dp.proof_id) THEN 'Active'

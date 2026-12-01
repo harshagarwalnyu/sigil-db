@@ -429,7 +429,9 @@ describe("role screens", () => {
     expect(seen.body.grades.map((g: { grade_id: number }) => g.grade_id)).toEqual([gradeId]);
 
     const list = await agent.get("/api/student/proofs");
-    expect(list.body.proofs.find((p: { proof_id: number }) => p.proof_id === made.body.proof_id).link_status).toBe("Active");
+    const listed = list.body.proofs.find((p: { proof_id: number }) => p.proof_id === made.body.proof_id);
+    expect(listed.link_status).toBe("Active");
+    expect(Number(listed.seconds_left)).toBeGreaterThan(0);
     expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(200);
     expect((await request(app).get(`/api/public/proofs/${made.body.token}`)).body.proof.status).toBe("Revoked");
     expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(404);
@@ -511,6 +513,27 @@ describe("role screens", () => {
     expect((await registrar.get(`/api/registrar/ledger?q=${encodeURIComponent(fullName)}`)).body.rows.length).toBeGreaterThan(0);
     const other = await signIn("registrar2");
     expect((await other.get(`/api/registrar/ledger?q=${encodeURIComponent("CS-UY 1134")}`)).body.rows.length).toBe(0);
+  });
+
+  it("registrar: ledger filters by term and entry type on the server", async () => {
+    const registrar = await signIn("registrar1");
+    // The whole ledger (seed data is far below the 5000-row limit) has more than one term.
+    const everything = (await registrar.get("/api/registrar/ledger")).body.rows as { grade_id: number; term: string }[];
+    const termsSeen = [...new Set(everything.map((r) => r.term))];
+    expect(termsSeen.length).toBeGreaterThan(1);
+    const term = termsSeen[0];
+    const byTerm = await registrar.get(`/api/registrar/ledger?term=${encodeURIComponent(term)}`);
+    expect(byTerm.status).toBe(200);
+    const ids = (rows: { grade_id: number }[]) => rows.map((r) => r.grade_id).sort((a, b) => a - b);
+    expect(ids(byTerm.body.rows)).toEqual(ids(everything.filter((r) => r.term === term)));
+    const all = (await registrar.get("/api/registrar/ledger?q=CS205")).body.rows as { term: string; entry_type: string }[];
+    for (const type of ["Original", "Correction", "Superseded"]) {
+      const res = await registrar.get(`/api/registrar/ledger?q=CS205&type=${type}`);
+      expect(res.status).toBe(200);
+      expect(res.body.rows.length).toBe(all.filter((r) => r.entry_type === type).length);
+      expect(res.body.rows.every((r: { entry_type: string }) => r.entry_type === type)).toBe(true);
+    }
+    expect((await registrar.get("/api/registrar/ledger?type=Pending")).status).toBe(400);
   });
 });
 

@@ -4,11 +4,13 @@ import { useState, type FormEvent } from "react";
 import { api, toApiError, type ApiError } from "../api";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { DataTable } from "../components/DataTable";
+import { EmptyState } from "../components/EmptyState";
 import { ErrorBanner, PageState } from "../components/PageState";
+import { formatRelative, formatUtc } from "../format";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
-import { formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { useNow } from "../useNow";
 
 interface Notification {
   notification_id: number;
@@ -26,15 +28,24 @@ interface ProofView {
   outcome: string;
 }
 
+const proofOutcomeClass: Record<string, string> = {
+  Valid: "status-sealed",
+  Revoked: "status-revoked",
+  Expired: "status-waiting",
+  "Invalid or outdated grades": "status-error",
+};
+
 const kindLabel: Record<Notification["kind"], string> = {
   grade_published: "Grade published",
   grade_corrected: "Grade corrected",
 };
 
 export function Notifications() {
-  const { data, apiError, loading, reload } = useApi<{ notifications: Notification[] }>("/student/notifications");
+  const now = useNow(); // keeps the relative times current on an open page
+  const { data, apiError, loading, refreshing, reload } = useApi<{ notifications: Notification[] }>("/student/notifications");
   const [busy, setBusy] = useState(false);
   const [markError, setMarkError] = useState<ApiError | null>(null);
+  const [unreadOnly, setUnreadOnly] = useState(false);
 
   if (apiError?.status === 404) return null;
   const list = data?.notifications ?? [];
@@ -45,6 +56,7 @@ export function Notifications() {
     setMarkError(null);
     try {
       await api("/student/notifications/read", { method: "POST", body: {} });
+      setUnreadOnly(false);
       reload();
     } catch (e) {
       setMarkError(toApiError(e));
@@ -60,13 +72,25 @@ export function Notifications() {
           Notifications
           {unread > 0 && <span className="badge">{unread} unread</span>}
         </h2>
-        {unread > 0 && (
-          <button type="button" className="btn-secondary" onClick={markAllRead} disabled={busy}>
-            {busy ? "Marking…" : "Mark all read"}
-          </button>
-        )}
+        <div className="share-buttons">
+          {list.length > 0 && unread > 0 && unread < list.length && (
+            <button
+              type="button"
+              className="btn-secondary btn-small"
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly((v) => !v)}
+            >
+              {unreadOnly ? `Show all (${list.length})` : `Unread only (${unread})`}
+            </button>
+          )}
+          {unread > 0 && (
+            <button type="button" className="btn-secondary" onClick={markAllRead} disabled={busy || refreshing}>
+              {busy ? "Marking…" : "Mark all read"}
+            </button>
+          )}
+        </div>
       </div>
-      {markError && <ErrorBanner error={markError} onRetry={markAllRead} />}
+      {markError && <ErrorBanner error={markError} onRetry={markAllRead} onDismiss={() => setMarkError(null)} />}
       <PageState
         loading={loading}
         error={apiError}
@@ -75,23 +99,45 @@ export function Notifications() {
         isEmpty={(d) => d.notifications.length === 0}
         empty={{ title: "No notifications", hint: "A note shows here when a grade is published or corrected." }}
       >
-        {(d) => (
-          <ul className="list">
-            {d.notifications.map((n) => (
-              <li key={n.notification_id} className={n.read_at ? undefined : "unread"}>
-                <strong>{kindLabel[n.kind] ?? n.kind}</strong>
-                {!n.read_at && <span className="sr-only"> (unread)</span>}: {n.course_code} {n.title}
-                <div className="muted small">{formatUtc(n.created_at)}</div>
-              </li>
-            ))}
-          </ul>
-        )}
+        {(d) => {
+          const shown = unreadOnly ? d.notifications.filter((n) => !n.read_at) : d.notifications;
+          if (shown.length === 0) {
+            return (
+              <EmptyState
+                title="No unread notifications"
+                action={
+                  <button type="button" className="btn-secondary" onClick={() => setUnreadOnly(false)}>
+                    Show all ({d.notifications.length})
+                  </button>
+                }
+              />
+            );
+          }
+          return (
+            <ul className="list">
+              {shown.map((n) => {
+                const rel = formatRelative(n.created_at, now);
+                return (
+                  <li key={n.notification_id} className={n.read_at ? undefined : "unread"}>
+                    <strong>{kindLabel[n.kind] ?? n.kind}</strong>
+                    {!n.read_at && <span className="sr-only"> (unread)</span>}: {n.course_code} {n.title}
+                    <div className="muted small">
+                      {rel ? `${rel} · ` : ""}
+                      {formatUtc(n.created_at)}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        }}
       </PageState>
     </section>
   );
 }
 
 export function ProofViews() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { data, apiError, loading, reload } = useApi<{ views: ProofView[] }>("/student/proof-views");
   if (apiError?.status === 404) return null;
   return (
@@ -110,13 +156,21 @@ export function ProofViews() {
       >
         {(d) => (
           <DataTable caption="Views of your shared proofs" columns={["Proof link for", "Opened", "Result shown"]}>
-            {d.views.map((v, i) => (
-              <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
-                <td>{v.organization}</td>
-                <td>{formatUtc(v.viewed_at)}</td>
-                <td>{v.outcome}</td>
-              </tr>
-            ))}
+            {d.views.map((v, i) => {
+              const rel = formatRelative(v.viewed_at, now);
+              return (
+                <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
+                  <td>{v.organization}</td>
+                  <td>
+                    {formatUtc(v.viewed_at)}
+                    {rel && <div className="muted small">{rel}</div>}
+                  </td>
+                  <td>
+                    <span className={`status ${proofOutcomeClass[v.outcome] ?? ""}`}>{v.outcome}</span>
+                  </td>
+                </tr>
+              );
+            })}
           </DataTable>
         )}
       </PageState>
@@ -132,10 +186,12 @@ export function formatPhone(stored: string): string {
 
 // Contact phone numbers (STUDENT_PHONE): list, add and delete the student's own numbers.
 export function Phones() {
-  const { data, apiError, loading, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
   const [phone, setPhone] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
   const action = useAction();
+  // Locked until the list reloads, so a deleted number cannot be deleted again.
+  const locked = action.busy || refreshing;
   if (apiError?.status === 404) return null;
 
   async function add(e: FormEvent) {
@@ -183,10 +239,10 @@ export function Phones() {
           placeholder="Example: 917-555-0123"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          disabled={action.busy || !data}
+          disabled={locked || !data}
           required
         />
-        <button type="submit" disabled={action.busy || !data || phone.trim() === ""}>
+        <button type="submit" disabled={locked || !data || phone.trim() === ""}>
           {action.busy ? "Saving…" : "Add number"}
         </button>
       </form>
@@ -212,7 +268,7 @@ export function Phones() {
                   busyLabel="Deleting…"
                   question={`Delete ${formatPhone(p.phone_number)}?`}
                   danger
-                  disabled={action.busy}
+                  disabled={locked}
                   onConfirm={() => remove(p.phone_number)}
                 />
               </li>

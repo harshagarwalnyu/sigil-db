@@ -52,45 +52,47 @@ function Shell() {
   }
 
   return (
-    <header className={`topbar role-${user?.role ?? "public"}`}>
-      <Link to="/" className="brand">
-        Sigil
-      </Link>
-      <nav aria-label="Main">
-        {user && (
-          <NavLink to={homeFor[user.role]} end>
-            Home
-          </NavLink>
-        )}
-        {user &&
-          roleLinks[user.role].map((l) => (
-            <NavLink key={l.to} to={l.to}>
-              {l.label}
+    <header className="topbar">
+      <div className="topbar-inner">
+        <div className="topbar-branding">
+          <Link to="/" className="brand">Sigil</Link>
+          <p className="topbar-tagline">NYU Tandon School of Engineering · Grade Ledger</p>
+        </div>
+        <nav aria-label="Main">
+          {user && (
+            <NavLink to={homeFor[user.role]} end>
+              Home
             </NavLink>
-          ))}
-        <NavLink to="/verify">Verify a proof</NavLink>
-        <NavLink to="/registry">Checkpoint registry</NavLink>
-      </nav>
-      <div className="spacer" />
-      <div className="topbar-user">
-        <ThemeToggle />
-        {user ? (
-          <>
-            <span className="muted topbar-who">
-              {user.displayName ?? user.username} · {roleLabel[user.role]}
-            </span>
-            {signOutError && (
-              <span className="error" role="alert">
-                {signOutError}
+          )}
+          {user &&
+            roleLinks[user.role].map((l) => (
+              <NavLink key={l.to} to={l.to}>
+                {l.label}
+              </NavLink>
+            ))}
+          <NavLink to="/verify">Verify a proof</NavLink>
+          <NavLink to="/registry">Checkpoint registry</NavLink>
+        </nav>
+        <div className="topbar-user">
+          <ThemeToggle />
+          {user ? (
+            <>
+              <span className="topbar-who">
+                {user.displayName ?? user.username} · {roleLabel[user.role]}
               </span>
-            )}
-            <button type="button" className="btn-link" onClick={onSignOut}>
-              Sign out
-            </button>
-          </>
-        ) : (
-          <NavLink to="/login">Sign in</NavLink>
-        )}
+              {signOutError && (
+                <span className="error" role="alert">
+                  {signOutError}
+                </span>
+              )}
+              <button type="button" className="btn-link" onClick={onSignOut}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <NavLink to="/login">Sign in</NavLink>
+          )}
+        </div>
       </div>
     </header>
   );
@@ -190,6 +192,9 @@ export function App() {
           </Routes>
         </Suspense>
       </main>
+      <footer className="site-footer">
+        <p>Sigil is a CS-UY 3083 course project. It is not an official NYU service.</p>
+      </footer>
     </>
   );
 }

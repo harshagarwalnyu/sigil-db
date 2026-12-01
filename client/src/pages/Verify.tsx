@@ -11,6 +11,7 @@ import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner } from "../components/PageState";
 import { QrCode } from "../components/QrCode";
 import { Skeleton } from "../components/Skeleton";
+import { useDocumentTitle } from "../components/useDocumentTitle";
 import { copyText, formatUtc } from "../format";
 import { checkGrade, type DisclosedGrade, type GradeCheck } from "../merkle";
 import { parseProofInput, proofLink, readProofToken } from "../proofLink";
@@ -41,7 +42,7 @@ interface CheckState {
 }
 
 type Registry = { checkpoints: { checkpoint_id: number; root_hash: string }[] };
-type VerdictKind = "ok" | "warn" | "bad" | "info";
+type VerdictKind = "ok" | "warn" | "bad" | "info" | "revoked";
 interface Verdict {
   kind: VerdictKind;
   headline: string;
@@ -49,7 +50,7 @@ interface Verdict {
   note?: string;
 }
 
-const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…" };
+const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…", revoked: "−" };
 
 // Only the checkpoints this proof needs (server caps ?ids at 50); falls back to the
 // full registry if the answer doesn't include them (e.g. an older server).
@@ -130,7 +131,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
   }
 
   return (
-    <form className="field" onSubmit={onSubmit} noValidate>
+    <form className="card field proof-form" onSubmit={onSubmit} noValidate>
       <label htmlFor="proof-input">Proof link</label>
       <p id="proof-hint" className="muted small">
         Paste the proof link that the student sent to you. For example: {window.location.origin}{proofLink("demo-token-1")}
@@ -148,9 +149,18 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
           spellCheck={false}
         />
         <button type="submit">Check proof</button>
+        {!initial && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => navigate("/verify/demo-token-1", { state: { at: Date.now() } })}
+          >
+            Try demo proof
+          </button>
+        )}
       </div>
       {inputError && (
-        <p id="proof-error" className="error">
+        <p id="proof-error" className="error" role="alert">
           {inputError}
         </p>
       )}
@@ -159,13 +169,19 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
 }
 
 export function Verify() {
-  const { hash, state } = useLocation();
-  const token = readProofToken(hash);
+  useDocumentTitle("Verify a proof");
+  // The token is in the URL fragment (#t=...), which browsers never send to a server.
+  const location = useLocation();
+  const token = readProofToken(location.hash);
   // Each "Check proof" click navigates with a fresh timestamp, so re-checking the same
   // link asks the server again (it may have been revoked or expired since).
-  const navState = state as { at?: number } | null;
+  const navState = location.state as { at?: number } | null;
+  const navigateTo = useNavigate();
+  // "Try again" is a new check: a fresh key drops the old verdict while the new lookup runs.
+  const checkAgain = () =>
+    navigateTo(location.pathname + location.hash, { replace: true, state: { at: Date.now() } });
   const lookup = useMemo(() => ({ method: "POST", body: { token } }), [token]);
-  const { data, apiError, loading, reload } = useApi<Result>(
+  const { data, apiError, loading } = useApi<Result>(
     token ? "/public/proofs/lookup" : null,
     navState?.at ?? 0,
     lookup,
@@ -233,20 +249,20 @@ export function Verify() {
         break;
       case "Revoked":
         return {
-          kind: "bad",
-          headline: "This proof link is withdrawn",
+          kind: "revoked",
+          headline: "Proof link revoked",
           text: "The student revoked this proof link, so the grades are hidden. Ask the student for a new proof link.",
         };
       case "Expired":
         return {
           kind: "warn",
-          headline: "This proof link is expired",
+          headline: "Proof link expired",
           text: "A proof link stops working after its expiry date. Ask the student for a new proof link.",
         };
       case "Invalid or outdated grades":
         return {
-          kind: "warn",
-          headline: "This proof cannot be confirmed",
+          kind: "bad",
+          headline: "Invalid or outdated proof",
           text: "The proof does not match the current record. A grade can be corrected, or the proof link can change during the check. Ask the student for a new proof link.",
         };
       default:
@@ -260,19 +276,19 @@ export function Verify() {
     if (!merkleOk)
       return {
         kind: "bad",
-        headline: "Do not trust these grades",
+        headline: "Invalid proof",
         text: "At least one grade does not match the grade that the university published. The details below show which grade.",
       };
     if (anyBadSig)
       return {
         kind: "bad",
-        headline: "Do not trust these grades",
+        headline: "Invalid proof",
         text: "The grades match the registry, but the signature of the university does not verify.",
       };
     if (allSigned)
       return {
         kind: "ok",
-        headline: "Verified",
+        headline: "Valid proof",
         text: n === 1
           ? `This grade${who} matches the grade that ${issuer} published and signed. It is not changed.`
           : `These ${n} grades${who} match the grades that ${issuer} published and signed. They are not changed.`,
@@ -292,7 +308,7 @@ export function Verify() {
   const v = data ? verdict(data) : null;
 
   return (
-    <section>
+    <section className="verify">
       <PageHeader title="Verify a proof" subtitle="Your browser runs the checks. You do not have to trust our server." />
       {!token && (
         <>
@@ -303,7 +319,7 @@ export function Verify() {
         </>
       )}
       {loading && <Skeleton variant="card" />}
-      {apiError && <ErrorBanner error={apiError} onRetry={reload} />}
+      {apiError && <ErrorBanner error={apiError} onRetry={checkAgain} />}
       {data && v && (
         <>
           <div className={`verdict verdict-${v.kind}`}>
@@ -316,7 +332,7 @@ export function Verify() {
             <p>{v.text}</p>
             {v.note && <p className="verdict-note">{v.note}</p>}
             {checkError && (
-              <button type="button" className="btn-secondary" onClick={reload}>
+              <button type="button" className="btn-secondary" onClick={checkAgain}>
                 Try again
               </button>
             )}

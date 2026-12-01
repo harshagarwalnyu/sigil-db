@@ -15,11 +15,12 @@ interface Props {
   children: ReactNode;
   requestId?: string | null; // the server's reference for a failed request
   action?: ReactNode;
+  onDismiss?: () => void;
   // "auto": errors/warnings are alerts, the rest polite status. "none" when a parent live region announces it.
   live?: "auto" | "none";
 }
 
-export function StatusBanner({ kind, children, requestId, action, live = "auto" }: Props) {
+export function StatusBanner({ kind, children, requestId, action, onDismiss, live = "auto" }: Props) {
   const role = live === "none" ? undefined : kind === "error" || kind === "warning" ? "alert" : "status";
   return (
     <div className={`banner banner-${kind}`} role={role}>
@@ -33,6 +34,11 @@ export function StatusBanner({ kind, children, requestId, action, live = "auto" 
         {requestId && <p className="small muted">Reference: {requestId}</p>}
         {action && <div className="banner-action">{action}</div>}
       </div>
+      {onDismiss && (
+        <button type="button" className="btn-link banner-close" onClick={onDismiss} aria-label="Dismiss message">
+          ×
+        </button>
+      )}
     </div>
   );
 }

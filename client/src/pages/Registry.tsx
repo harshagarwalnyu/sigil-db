@@ -1,6 +1,5 @@
 // Screen 15 (Harsh): public list of published Merkle checkpoints, filterable by
-// university and term. Filters live in the URL (?university=&term=) so a verifier can
-// follow a link from a proof straight to its checkpoint, and share or bookmark a view.
+// university, term, and root hash prefix. Filters live in the URL so links are shareable.
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
@@ -49,6 +48,7 @@ export function Registry() {
   const [params, setParams] = useSearchParams();
   const university = params.get("university") ?? "";
   const term = params.get("term") ?? "";
+  const hashQuery = params.get("q") ?? "";
   // The whole registry is small and cached for 30s, so it is filtered here.
   const { data, apiError, loading, reload } = useApi<{ checkpoints: Checkpoint[] }>("/public/checkpoints");
 
@@ -62,17 +62,23 @@ export function Registry() {
     [data],
   );
 
-  function setFilter(key: "university" | "term", value: string) {
+  function setFilter(key: "university" | "term" | "q", value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next, { replace: true });
   }
 
+  const normalizedQ = hashQuery.trim().toLowerCase();
   const filtered = data?.checkpoints.filter(
-    (c) => (!university || String(c.university_id) === university) && (!term || c.term === term),
+    (c) =>
+      (!university || String(c.university_id) === university) &&
+      (!term || c.term === term) &&
+      (!normalizedQ ||
+        c.root_hash.toLowerCase().includes(normalizedQ) ||
+        c.university_name.toLowerCase().includes(normalizedQ)),
   );
-  const filtering = Boolean(university || term);
+  const filtering = Boolean(university || term || hashQuery.trim());
 
   return (
     <section>
@@ -107,6 +113,15 @@ export function Registry() {
             ))}
           </select>
         </label>
+        <label>
+          Root hash or university
+          <input
+            type="search"
+            value={hashQuery}
+            onChange={(e) => setFilter("q", e.target.value)}
+            placeholder="Start of the root hash, or a name"
+          />
+        </label>
         {filtering && (
           <button type="button" className="btn-secondary" onClick={() => setParams({}, { replace: true })}>
             Clear filters
@@ -126,20 +141,21 @@ export function Registry() {
         isEmpty={(d) => d.checkpoints.length === 0}
         empty={{
           title: filtering ? "No checkpoints match these filters" : "No checkpoints are published",
-          hint: filtering ? "That university did not seal this term. Clear the filters to see all checkpoints." : undefined,
+          hint: filtering ? "Clear the filters to see all checkpoints." : undefined,
         }}
       >
         {(d) => (
           <DataTable
             caption="Published Merkle checkpoints, newest term first within each university"
             columns={["University", "Term", "Version", "Grades", "Root hash", "Published"]}
+            numericColumns={[2, 3]}
           >
             {d.checkpoints.map((c) => (
               <tr key={c.checkpoint_id}>
                 <td>{c.university_name}</td>
                 <td>{c.term}</td>
-                <td>v{c.version_no}</td>
-                <td>{c.leaf_count}</td>
+                <td className="number">v{c.version_no}</td>
+                <td className="number">{c.leaf_count}</td>
                 <HashCell hash={c.root_hash} />
                 <td>{formatUtc(c.published_at)}</td>
               </tr>

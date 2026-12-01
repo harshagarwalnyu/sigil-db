@@ -6,6 +6,36 @@ export function formatUtc(value: string | null | undefined): string {
   return value; // dates without a time, or anything unexpected, shown as-is
 }
 
+// Parse a UTC datetime string ('YYYY-MM-DD HH:MM:SS' or ISO) into epoch milliseconds.
+export function parseUtcMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const ms = Date.parse(iso.endsWith("Z") ? iso : `${iso}Z`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+// Human-friendly relative label ("in 19 days", "3 hours ago", "just now") alongside exact UTC.
+export function formatRelative(value: string | null | undefined, nowMs = Date.now()): string | null {
+  const ms = parseUtcMs(value);
+  if (ms === null) return null;
+  const diffSec = Math.round((ms - nowMs) / 1000);
+  const abs = Math.abs(diffSec);
+  if (abs < 60) return "just now";
+  const mins = Math.round(abs / 60);
+  if (mins < 60) {
+    const unit = mins === 1 ? "minute" : "minutes";
+    return diffSec > 0 ? `in ${mins} ${unit}` : `${mins} ${unit} ago`;
+  }
+  const hours = Math.round(abs / 3600);
+  if (hours < 48) {
+    const unit = hours === 1 ? "hour" : "hours";
+    return diffSec > 0 ? `in ${hours} ${unit}` : `${hours} ${unit} ago`;
+  }
+  const days = Math.round(abs / 86400);
+  const unit = days === 1 ? "day" : "days";
+  return diffSec > 0 ? `in ${days} ${unit}` : `${days} ${unit} ago`;
+}
+
 // Copies text; returns false when the browser blocks the clipboard.
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -31,4 +61,39 @@ export function compareTerms(a: string, b: string): number {
   if (ka !== null) return -1;
   if (kb !== null) return 1;
   return a.localeCompare(b);
+}
+
+// Grade points in hundredths, so the sums stay exact integers.
+const GRADE_POINTS_X100: Record<string, number> = {
+  A: 400,
+  "A-": 370,
+  "B+": 330,
+  B: 300,
+  "B-": 270,
+  "C+": 230,
+  C: 200,
+  "C-": 170,
+  "D+": 130,
+  D: 100,
+  F: 0,
+};
+
+// Credit-weighted GPA over graded courses, rounded half up to 2 decimals like
+// ROUND(SUM(...)/SUM(credit_hours), 2) in sql/04_queries/khalid.sql (exact decimal math).
+export function computeGpa(rows: { letter_grade: string | null; credit_hours: number }[]): string | null {
+  let points = 0; // sum of credits x grade points x 100
+  let credits = 0;
+  for (const r of rows) {
+    if (!r.letter_grade) continue;
+    const pts = GRADE_POINTS_X100[r.letter_grade.trim().toUpperCase()]; // MySQL compares grades case-insensitively
+    if (pts === undefined) continue;
+    const ch = Number(r.credit_hours);
+    if (!Number.isInteger(ch) || ch <= 0) continue; // credit_hours is a positive INT
+    points += ch * pts;
+    credits += ch;
+  }
+  if (credits === 0) return null;
+  // GPA x 100 = points / credits; round half up once, with integers only (MySQL ROUND on DECIMAL).
+  const hundredths = Math.floor((2 * points + credits) / (2 * credits));
+  return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")}`;
 }

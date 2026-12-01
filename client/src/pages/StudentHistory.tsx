@@ -3,8 +3,9 @@
 import { Link, useParams } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
-import { formatUtc } from "../format";
+import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { useNow } from "../useNow";
 
 interface Version {
   grade_id: number;
@@ -26,9 +27,12 @@ interface History {
 }
 
 export function StudentHistory() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { courseId } = useParams();
   const { data, apiError, loading, reload } = useApi<History>(`/student/courses/${encodeURIComponent(courseId ?? "")}/history`);
   const title = data ? `${data.course.course_code} grade history` : "Grade history";
+  const currentSealed = data?.versions.find((v) => v.is_current && v.checkpoint_id !== null);
+
   return (
     <section>
       <p className="breadcrumb">
@@ -36,7 +40,14 @@ export function StudentHistory() {
       </p>
       <PageHeader
         title={title}
-        subtitle={data ? `${data.course.title} · ${data.course.term} · ${data.course.instructor}` : undefined}
+        subtitle={data ? `${data.course.title} · ${data.course.term} · ${data.course.credit_hours} credits · ${data.course.instructor}` : undefined}
+        actions={
+          currentSealed ? (
+            <Link className="btn" to={`/student/proofs/new?grade=${currentSealed.grade_id}`}>
+              Share this grade
+            </Link>
+          ) : undefined
+        }
       />
       <PageState
         loading={loading}
@@ -53,33 +64,41 @@ export function StudentHistory() {
               in the record.
             </p>
             <ol className="timeline">
-              {d.versions.map((v) => (
-                <li key={v.grade_id} className={v.is_current ? "current" : undefined}>
-                  <div className="timeline-head">
-                    <span className="grade-letter">{v.letter_grade}</span>
-                    <div>
-                      <strong>
-                        {v.supersedes_grade_id ? "Correction" : "Original grade"}
-                        {v.is_current ? " · current" : " · replaced"}
-                      </strong>
-                      <div className="muted">Recorded {formatUtc(v.recorded_at)}</div>
+              {d.versions.map((v) => {
+                const recordedRel = formatRelative(v.recorded_at, now);
+                return (
+                  <li key={v.grade_id} className={v.is_current ? "current" : undefined}>
+                    <div className="timeline-head">
+                      <span className="grade-letter">{v.letter_grade}</span>
+                      <div>
+                        <strong>
+                          {v.supersedes_grade_id ? "Correction" : "Original grade"}
+                        </strong>{" "}
+                        <span className={`status ${v.is_current ? "status-sealed" : "status-open"}`}>
+                          {v.is_current ? "Current" : "Replaced"}
+                        </span>
+                        <div className="muted">
+                          Recorded {formatUtc(v.recorded_at)}
+                          {recordedRel ? ` (${recordedRel})` : ""}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  {v.change_reason && <p>Reason: {v.change_reason}</p>}
-                  <p className="muted">
-                    {v.checkpoint_id ? (
-                      <>
-                        Sealed {formatUtc(v.published_at)} in{" "}
-                        <Link to={`/registry?university=${v.university_id ?? ""}&term=${encodeURIComponent(v.checkpoint_term ?? "")}`}>
-                          checkpoint v{v.version_no}
-                        </Link>
-                      </>
-                    ) : (
-                      "Not sealed. The registrar publishes it with the next checkpoint."
-                    )}
-                  </p>
-                </li>
-              ))}
+                    {v.change_reason && <p>Reason: {v.change_reason}</p>}
+                    <p className="muted">
+                      {v.checkpoint_id ? (
+                        <>
+                          Sealed {formatUtc(v.published_at)} in{" "}
+                          <Link to={`/registry?university=${v.university_id ?? ""}&term=${encodeURIComponent(v.checkpoint_term ?? "")}`}>
+                            checkpoint v{v.version_no}
+                          </Link>
+                        </>
+                      ) : (
+                        "Not sealed. The registrar publishes it with the next checkpoint."
+                      )}
+                    </p>
+                  </li>
+                );
+              })}
             </ol>
           </>
         )}

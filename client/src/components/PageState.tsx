@@ -24,11 +24,12 @@ export function PageState<T>({ loading, error, data, onRetry, isEmpty, empty, sk
   return <>{children(data)}</>;
 }
 
-export function ErrorBanner({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
+export function ErrorBanner({ error, onRetry, onDismiss }: { error: ApiError; onRetry?: () => void; onDismiss?: () => void }) {
   return (
     <StatusBanner
       kind="error"
       requestId={error.requestId}
+      onDismiss={onDismiss}
       action={
         onRetry && (
           <button type="button" className="btn-secondary" onClick={onRetry}>
