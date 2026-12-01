@@ -220,6 +220,7 @@ studentRouter.get(
 studentRouter.get(
   "/proof-options",
   asyncHandler(async (req, res) => {
+    const studentId = req.session.user!.studentId;
     const [grades, verifiers] = await Promise.all([
       query(
         `SELECT g.grade_id, c.course_code, c.title, c.term, c.credit_hours, g.letter_grade
@@ -229,7 +230,7 @@ studentRouter.get(
          ORDER BY ${termOrder("c.term")}, c.course_code`,
         [req.session.user!.studentId],
       ),
-      query("SELECT verifier_id, organization_name FROM VERIFIER ORDER BY organization_name"),
+      query("SELECT verifier_id, organization_name FROM VERIFIER WHERE owner_student_id IS NULL OR owner_student_id = ? ORDER BY organization_name", [studentId]),
     ]);
     res.json({ grades, verifiers });
   }),
@@ -264,26 +265,18 @@ studentRouter.post(
         try {
           let verifierId = body.verifier_id;
           if (verifierId !== undefined) {
-            const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ?", [verifierId])) as unknown as [
+            const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ? AND (owner_student_id IS NULL OR owner_student_id = ?)", [verifierId, studentId])) as unknown as [
               unknown[],
             ];
             if (found.length === 0) throw new HttpError(400, "That organization does not exist");
           } else {
-            const [found] = (await db.query("SELECT verifier_id, organization_name FROM VERIFIER WHERE contact_email = ?", [
+            [verifierId] = await nextIds(db, "VERIFIER");
+            await db.query("INSERT INTO VERIFIER (verifier_id, organization_name, contact_email, owner_student_id) VALUES (?, ?, ?, ?)", [
+              verifierId,
+              body.organization_name,
               body.contact_email,
-            ])) as unknown as [{ verifier_id: number; organization_name: string }[]];
-            if (found[0] && found[0].organization_name.trim().toLowerCase() !== body.organization_name!.toLowerCase())
-              // Do not name the other organization: that would tell anyone who owns an email.
-              throw new HttpError(409, "That contact email cannot be used with this organization name. Select the organization from the list, or use another email.");
-            if (found[0]) verifierId = found[0].verifier_id;
-            else {
-              [verifierId] = await nextIds(db, "VERIFIER");
-              await db.query("INSERT INTO VERIFIER (verifier_id, organization_name, contact_email) VALUES (?, ?, ?)", [
-                verifierId,
-                body.organization_name,
-                body.contact_email,
-              ]);
-            }
+              studentId,
+            ]);
           }
           const [id] = await nextIds(db, "DISCLOSURE_PROOF");
           await db.query(

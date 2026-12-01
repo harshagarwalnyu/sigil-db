@@ -1,17 +1,35 @@
-import mysql, { type PoolConnection } from "mysql2/promise";
+import mysql from "mysql2";
+import type { PoolConnection } from "mysql2/promise";
 import { config } from "./config.js";
 import { HttpError } from "./http.js";
 
-// One small shared pool. The free JawsDB plan allows 10 connections in total,
-// and the session store shares this pool, so keep the limit low.
-export const pool = mysql.createPool({
-  ...config.db,
-  ssl: config.dbSsl ? { rejectUnauthorized: true } : undefined,
-  connectionLimit: 5,
-  waitForConnections: true,
-  dateStrings: true,
-  timezone: "Z",
-});
+// Keep the total below ten connections, with short queues on all three pools.
+function createPool(db: typeof config.db, connectionLimit: number) {
+  const result = mysql.createPool({
+    ...db,
+    ssl: config.dbSsl ? { rejectUnauthorized: true } : undefined,
+    connectionLimit,
+    queueLimit: 50,
+    waitForConnections: true,
+    dateStrings: true,
+    timezone: "Z",
+    typeCast(field, next) {
+      if (field.type !== "DATETIME" && field.type !== "TIMESTAMP") return next();
+      return field.string()?.replace(" ", "T").concat("Z") ?? null;
+    },
+  });
+  // This command is queued before the pool hands the new connection to a caller.
+  result.on("connection", (connection) => {
+    connection.query("SET SESSION time_zone = '+00:00'", (err) => {
+      if (err) connection.destroy();
+    });
+  });
+  return result.promise();
+}
+
+export const pool = createPool(config.db, 5);
+export const publisherPool = config.publisherDb ? createPool(config.publisherDb, 2) : pool;
+export const sessionPool = config.sessionDb ? createPool(config.sessionDb, 2) : pool;
 
 // Every query goes through placeholders (?), never string concatenation,
 // so user input can't change the SQL (prevents SQL injection).
@@ -31,8 +49,8 @@ export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]
 // Runs signed-in writes on one connection with @sigil_actor set, so the audit
 // triggers record who made the change. Use it for any INSERT/UPDATE/CALL a user triggers:
 //   await withActor(req.session.user!.userId, (db) => db.query("CALL review_correction(?, ?)", [id, ok]));
-export async function withActor<T>(userId: number | null, fn: (db: PoolConnection) => Promise<T>): Promise<T> {
-  const conn = await pool.getConnection();
+export async function withActor<T>(userId: number | null, fn: (db: PoolConnection) => Promise<T>, actorPool = pool): Promise<T> {
+  const conn = await actorPool.getConnection();
   try {
     await conn.query("SET @sigil_actor = ?", [userId]);
     return await fn(conn);

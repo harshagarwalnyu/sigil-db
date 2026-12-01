@@ -5,6 +5,7 @@
 DROP DATABASE IF EXISTS sigil;
 CREATE DATABASE sigil;
 USE sigil;
+SET SESSION time_zone = '+00:00';
 
 -- 1. Tables (order matters: referenced tables first)
 SOURCE sql/01_create/1_khalid.sql;
@@ -14,6 +15,11 @@ SOURCE sql/01_create/4_ui_support.sql;
 SOURCE sql/01_create/5_views.sql;
 SOURCE sql/01_create/6_app_user.sql;
 SOURCE sql/01_create/7_platform.sql;
+CREATE TABLE sessions (
+    session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+    expires INT UNSIGNED NOT NULL,
+    data MEDIUMTEXT COLLATE utf8mb4_bin
+) DEFAULT CHARACTER SET utf8mb4;
 
 -- 2. Advanced commands (before data, so triggers/checks validate the seed rows)
 SOURCE sql/02_advanced/harsh.sql;

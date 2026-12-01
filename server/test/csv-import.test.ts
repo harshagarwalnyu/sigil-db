@@ -1,6 +1,6 @@
 // Unit tests for the browser CSV parser used by the instructor grade import.
 import { describe, expect, it } from "vitest";
-import { MAX_ROWS, parseGradeCsv } from "../../client/src/pages/GradeCsvImport";
+import { gradeCsvTemplate, MAX_ROWS, parseGradeCsv } from "../../client/src/pages/GradeCsvImport";
 
 const roster = [
   { student_id: 1, netid: "oh0001", first_name: "Omar", last_name: "Haddad", entry_state: "Missing" as const },
@@ -8,6 +8,21 @@ const roster = [
 ];
 
 describe("parseGradeCsv", () => {
+  it("round-trips CSV delimiters, newlines, quotes and spreadsheet formula prefixes in NetIDs", () => {
+    const open = ['smith,j', 'a"b', 'a\nb', '=test', '~%3Dtest', '\tname'].map((netid, i) => ({
+      ...roster[0]!, student_id: i + 10, netid,
+    }));
+    const template = gradeCsvTemplate(open);
+    expect(template).toContain('"smith,j",,');
+    expect(template).toContain('"a""b",,');
+    expect(template).toContain('"a\nb",,');
+    expect(template).not.toContain('"=test"');
+    expect(parseGradeCsv(template.replaceAll('",,\r\n', '",A,\r\n'), open)).toEqual({
+      grades: open.map(({ student_id }) => ({ student_id, letter_grade: "A" })),
+      errors: [],
+    });
+  });
+
   it("reads quoted cells and a byte order mark", () => {
     expect(parseGradeCsv('﻿netid,letter_grade\r\n"oh0001","A-"\r\n', roster)).toEqual({
       grades: [{ student_id: 1, letter_grade: "A-" }],

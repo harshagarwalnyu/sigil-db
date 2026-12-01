@@ -33,6 +33,10 @@ const statusClass: Record<Proof["link_status"], string> = {
   Outdated: "status-waiting",
 };
 
+export function formatProofActivity(views: number): string {
+  return Number(views) === 1 ? "1 event" : `${views} events`;
+}
+
 const MAX_RECHECKS = 10;
 const RECHECK_SPACING_MS = 30_000; // a failed recheck waits this long, so a short outage cannot use up every retry
 
@@ -196,7 +200,7 @@ export function StudentProofs() {
                 }
               />
             ) : (
-              <DataTable caption="Your proof links" columns={["Shared with", "Grades", "Status", "Expires", "Opened", ""]} numericColumns={[1, 4]}>
+              <DataTable caption="Opens with the same result are grouped within one minute." captionHidden={false} columns={["Shared with", "Grades", "Status", "Expires", "Recorded activity", ""]} numericColumns={[1, 4]}>
                 {filtered.map((p) => {
                   const status = p.link_status;
                   const expiryRel = status === "Revoked" ? formatRelative(p.revoked_at, now) : formatRelative(p.expires_at, now);
@@ -214,7 +218,7 @@ export function StudentProofs() {
                         {status === "Revoked" ? `Revoked ${formatUtc(p.revoked_at)}` : formatUtc(p.expires_at)}
                         {expiryRel && <div className="muted small">{expiryRel}</div>}
                       </td>
-                      <td className="number">{Number(p.views) === 1 ? "1 time" : `${p.views} times`}</td>
+                      <td className="number">{formatProofActivity(p.views)}</td>
                       <td className="table-actions">
                         <div className="share-buttons">
                           {(status === "Outdated" || status === "Expired") && (

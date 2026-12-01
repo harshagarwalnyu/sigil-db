@@ -2,11 +2,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import session from "express-session";
-import MySQLStoreFactory from "express-mysql-session";
 import helmet from "helmet";
 import { createAuthRouter } from "./auth.js";
 import { config } from "./config.js";
-import { pool } from "./db.js";
+import { createSessionStore } from "./sessionStore.js";
 import { errorHandler, HttpError } from "./http.js";
 import { requestLogger, sameOriginWrites } from "./middleware.js";
 import { instructorRouter } from "./routes/instructor.js";
@@ -21,7 +20,6 @@ export interface AppOptions {
 // Builds the Express app without starting it, so tests can drive it with supertest.
 export function createApp(options: AppOptions = {}) {
   const app = express();
-  const MySQLStore = MySQLStoreFactory(session);
 
   // Preserve the query parameter shapes used by the registry's filter validation.
   app.set("query parser", "extended");
@@ -39,7 +37,7 @@ export function createApp(options: AppOptions = {}) {
     session({
       name: "sigil.sid",
       secret: config.sessionSecret,
-      store: new MySQLStore({ createDatabaseTable: true }, pool as never),
+      store: createSessionStore(),
       resave: false,
       saveUninitialized: false,
       cookie: {

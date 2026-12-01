@@ -104,28 +104,50 @@ JOIN UNIVERSITY u ON u.university_id = m.university_id;
 -- ---------------------------------------------------------------------------------------
 -- 2. Roles (groups of privileges).
 -- ---------------------------------------------------------------------------------------
-CREATE ROLE IF NOT EXISTS role_dba, role_app, role_developer,
+CREATE ROLE IF NOT EXISTS role_dba, role_app, role_publisher, role_sessions, role_developer,
   role_student, role_instructor, role_registrar, role_verifier;
-REVOKE ALL PRIVILEGES, GRANT OPTION FROM role_dba, role_app, role_developer,
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM role_dba, role_app, role_publisher, role_sessions, role_developer,
   role_student, role_instructor, role_registrar, role_verifier;
 -- Also remove any role-in-role membership added by hand (e.g. GRANT role_developer TO
 -- role_student), so a student can never inherit base-table access.
-REVOKE IF EXISTS role_dba, role_app, role_developer, role_student, role_instructor, role_registrar, role_verifier
-  FROM role_dba, role_app, role_developer, role_student, role_instructor, role_registrar, role_verifier;
+REVOKE IF EXISTS role_dba, role_app, role_publisher, role_sessions, role_developer, role_student, role_instructor, role_registrar, role_verifier
+  FROM role_dba, role_app, role_publisher, role_sessions, role_developer, role_student, role_instructor, role_registrar, role_verifier;
 
 -- DBA: owns the schema (build.sql, migrations, these grants).
 GRANT ALL PRIVILEGES ON sigil.* TO role_dba WITH GRANT OPTION;
 
--- App server: only what the Express API needs. It reads everything, but it can only
+-- App server: only what the Express API needs. It can only
 -- INSERT grades, never UPDATE or DELETE them, and only the columns the API writes.
 -- Corrections (supersedes_grade_id) go through review_correction, which checks the rules.
 -- No DDL (ALTER/DROP) on the ledger and no GRANT.
-GRANT SELECT ON sigil.* TO role_app;
--- EXECUTE only on the five routines the API calls, not schema-wide: test helpers and internal
+GRANT SELECT (user_id, username, password_hash, role, student_id, instructor_id, university_id,
+  failed_logins, locked_until) ON sigil.APP_USER TO role_app;
+GRANT SELECT ON sigil.CORRECTION_REQUEST TO role_app;
+GRANT SELECT ON sigil.COURSE TO role_app;
+GRANT SELECT ON sigil.COURSE_CONTEXT TO role_app;
+GRANT SELECT ON sigil.DISCLOSED_GRADE TO role_app;
+GRANT SELECT ON sigil.DISCLOSURE_PROOF TO role_app;
+GRANT SELECT ON sigil.ENROLLMENT TO role_app;
+GRANT SELECT ON sigil.GRADE TO role_app;
+GRANT SELECT ON sigil.GRADE_DRAFT TO role_app;
+GRANT SELECT ON sigil.INSTRUCTOR TO role_app;
+GRANT SELECT ON sigil.MERKLE_CHECKPOINT TO role_app;
+GRANT SELECT ON sigil.NOTIFICATION TO role_app;
+GRANT SELECT ON sigil.PROOF_VIEW TO role_app;
+GRANT SELECT ON sigil.STUDENT TO role_app;
+GRANT SELECT ON sigil.STUDENT_PHONE TO role_app;
+GRANT SELECT ON sigil.UNIVERSITY TO role_app;
+GRANT SELECT (verifier_id, organization_name, owner_student_id) ON sigil.VERIFIER TO role_app;
+GRANT SELECT ON sigil.LOGIN_ATTEMPT TO role_app;
+-- EXECUTE only on the routines the API calls, not schema-wide: test helpers and internal
 -- routines such as merkle_root_of stay out of reach of the web account.
 GRANT EXECUTE ON PROCEDURE sigil.submit_course_grades TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.review_correction TO role_app;
-GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_publisher;
+GRANT SELECT (leaf_hash, grade_id, course_id, checkpoint_id) ON sigil.GRADE TO role_publisher;
+GRANT SELECT (course_id, university_id, term) ON sigil.COURSE_CONTEXT TO role_publisher;
+GRANT SELECT (university_id, term, version_no) ON sigil.MERKLE_CHECKPOINT TO role_publisher;
+GRANT SELECT (university_id, public_key) ON sigil.UNIVERSITY TO role_publisher;
 GRANT EXECUTE ON PROCEDURE sigil.expire_proofs TO role_app;
 GRANT EXECUTE ON FUNCTION sigil.is_proof_valid TO role_app;
 GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
@@ -133,7 +155,7 @@ GRANT INSERT (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) ON
 GRANT INSERT (proof_id, grade_id) ON sigil.DISCLOSED_GRADE TO role_app;
 GRANT INSERT (proof_id, student_id, verifier_id, status, created_at, expires_at, share_token)
   ON sigil.DISCLOSURE_PROOF TO role_app;
-GRANT INSERT (verifier_id, organization_name, contact_email) ON sigil.VERIFIER TO role_app;
+GRANT INSERT (verifier_id, organization_name, contact_email, owner_student_id) ON sigil.VERIFIER TO role_app;
 GRANT INSERT (grade_id, instructor_id, proposed_letter_grade, change_reason, evidence_uri, status, requested_at)
   ON sigil.CORRECTION_REQUEST TO role_app;
 GRANT INSERT (actor_user_id, action, entity, entity_id, detail) ON sigil.AUDIT_LOG TO role_app;  -- append only
@@ -143,7 +165,8 @@ GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/de
 GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
 GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
 GRANT UPDATE (read_at, sent_at, channel) ON sigil.NOTIFICATION TO role_app;
-GRANT CREATE, SELECT, INSERT, UPDATE, DELETE ON sigil.sessions TO role_app;  -- login session store
+GRANT INSERT, UPDATE ON sigil.LOGIN_ATTEMPT TO role_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sigil.sessions TO role_sessions;
 
 -- Developers: read access for debugging, but not to secrets. Column-level grants leave out
 -- APP_USER.password_hash, GRADE.salt and DISCLOSURE_PROOF.share_token. No writes.
@@ -194,6 +217,7 @@ REVOKE IF EXISTS UPDATE, DELETE ON sigil.PROOF_VIEW FROM role_app, role_develope
 -- ---------------------------------------------------------------------------------------
 CREATE USER IF NOT EXISTS 'sigil_admin'@'localhost' ACCOUNT LOCK;   -- DBA: local connections only
 CREATE USER IF NOT EXISTS 'sigil_app'@'%' ACCOUNT LOCK;             -- the Express server
+CREATE USER IF NOT EXISTS 'sigil_publisher'@'%', 'sigil_sessions'@'%' ACCOUNT LOCK;
 CREATE USER IF NOT EXISTS 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%' ACCOUNT LOCK;
 CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%',
   'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%',
@@ -201,6 +225,8 @@ CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'student3'@'%', 'stude
 
 GRANT role_dba TO 'sigil_admin'@'localhost';
 GRANT role_app TO 'sigil_app'@'%';
+GRANT role_publisher TO 'sigil_publisher'@'%';
+GRANT role_sessions TO 'sigil_sessions'@'%';
 GRANT role_developer TO 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%';
 GRANT role_student TO 'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%';
 GRANT role_instructor TO 'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%';
@@ -208,7 +234,7 @@ GRANT role_registrar TO 'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%';
 GRANT role_verifier TO 'verifier1'@'%';
 
 -- Turn each account's role on automatically when it logs in.
-SET DEFAULT ROLE ALL TO 'sigil_admin'@'localhost', 'sigil_app'@'%',
+SET DEFAULT ROLE ALL TO 'sigil_admin'@'localhost', 'sigil_app'@'%', 'sigil_publisher'@'%', 'sigil_sessions'@'%',
   'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%',
   'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%',
   'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%',

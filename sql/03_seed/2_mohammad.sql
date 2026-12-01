@@ -12,7 +12,7 @@ INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, da
 (9,  9,  'Yusuf',   'Demir',    'yusuf.demir@cornell.edu',    '2003-12-05'),
 (10, 10, 'Grace',   'Patel',    'grace.patel@cmu.edu',        '2004-06-21');
 
-INSERT INTO VERIFIER VALUES
+INSERT INTO VERIFIER (verifier_id, organization_name, contact_email) VALUES
 (1,  'Google',              'hiring@google.com'),
 (2,  'Microsoft',           'recruiting@microsoft.com'),
 (3,  'Amazon',              'talent@amazon.com'),

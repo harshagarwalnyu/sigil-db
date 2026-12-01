@@ -5,8 +5,27 @@
   "keywords": ["node", "express", "react", "mysql"],
   "stack": "heroku-24",
   "buildpacks": [{ "url": "heroku/nodejs" }],
-  "addons": [{ "plan": "jawsdb:kitefin" }],
+  "addons": ["jawsdb:kitefin"],
+  "scripts": {
+    "postdeploy": "npm run db:setup -- --if-empty"
+  },
   "env": {
+    "DATABASE_URL": {
+      "description": "Optional MySQL connection URL. Defaults to the JawsDB add-on's JAWSDB_URL.",
+      "required": false
+    },
+    "PUBLISHER_DATABASE_URL": {
+      "description": "Optional separate MySQL publisher account on the same database.",
+      "required": false
+    },
+    "SESSION_DATABASE_URL": {
+      "description": "Optional separate MySQL session account on the same database.",
+      "required": false
+    },
+    "VITE_ISSUER_KEYS": {
+      "description": "Optional JSON map of university IDs to independently verified Ed25519 public keys.",
+      "required": false
+    },
     "SESSION_SECRET": {
       "description": "Signs login cookies. Generated for you.",
       "generator": "secret"
@@ -16,7 +35,7 @@
       "value": "production"
     },
     "SIGNING_SECRET": {
-      "description": "Derives each university's Ed25519 checkpoint-signing key. Generated for you.",
+      "description": "Derives the keys used to sign checkpoints. Generated for you.",
       "generator": "secret"
     },
     "DEMO_MODE": {
@@ -27,9 +46,6 @@
       "description": "Optional SMTP connection string for grade emails (smtp://user:pass@host:587). Leave empty to only show notifications in the app.",
       "required": false
     }
-  },
-  "scripts": {
-    "postdeploy": "npm run db:setup -- --if-empty"
   },
   "formation": {
     "web": { "quantity": 1, "size": "basic" }

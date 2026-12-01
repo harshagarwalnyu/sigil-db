@@ -10,6 +10,7 @@ import os
 import secrets
 import subprocess
 from pathlib import Path
+from build_submission import DUMP_COLUMNS, FIXTURE_MARK, fixture_tables
 
 ROOT = Path(__file__).resolve().parents[1]
 DENIED = ("ERROR 1142", "ERROR 1143", "ERROR 1044", "ERROR 1370", "ERROR 1227")
@@ -36,8 +37,21 @@ def main() -> None:
     args = parser.parse_args()
     if not args.container and not args.mysql:
         parser.error("give --container or --mysql")
-    root_pw = os.environ["MYSQL_PWD"]
+    root_pw = os.environ.get("MYSQL_PWD", "")
     failures = []
+
+    # Regression: ordinary databases and unexpected columns cannot reach export.
+    fixture_columns = {name.upper(): set(fields.split()) for name, fields in DUMP_COLUMNS.items()}
+    fixture_tables(FIXTURE_MARK, fixture_columns)
+    for marker, extra in (("sigil-setup-v3", False), (FIXTURE_MARK, True)):
+        if extra:
+            fixture_columns["STUDENT"].add("private_note")
+        try:
+            fixture_tables(marker, fixture_columns)
+        except ValueError:
+            pass
+        else:
+            failures.append("Submission export accepted a missing fixture marker or unexpected column")
 
     def root(sql):
         r = run(args, "root", root_pw, sql)
@@ -48,7 +62,7 @@ def main() -> None:
     print("Applying sql/05_security/grants.sql", flush=True)
     root((ROOT / "sql/05_security/grants.sql").read_text(encoding="utf-8"))
 
-    accounts = ["sigil_app", "dev_harsh", "student1", "student2", "instructor1", "registrar1", "registrar2", "verifier1"]
+    accounts = ["sigil_app", "sigil_publisher", "sigil_sessions", "dev_harsh", "student1", "student2", "instructor1", "registrar1", "registrar2", "verifier1"]
     pw = {a: secrets.token_hex(16) for a in accounts}
     root("".join(f"ALTER USER '{a}'@'%' IDENTIFIED BY '{pw[a]}' ACCOUNT UNLOCK;\n" for a in accounts))
 
@@ -136,11 +150,26 @@ def main() -> None:
     allowed("sigil_app", "CALL expire_proofs();", label="sigil_app: call expire_proofs()")
     denied("sigil_app", "SELECT merkle_root_of(1);")
     denied("sigil_app", "CALL submit_original_grade(1, -1, 1, 1, 'A');")
-    allowed("sigil_app", "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, "
-            "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB; "
-            "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "
+    denied("sigil_app", "CALL publish_checkpoint(3, 'Fall 2025', REPEAT('f', 64), 'x');")
+    allowed("sigil_publisher", "SELECT COUNT(root_hash) FROM (SELECT leaf_hash AS root_hash FROM GRADE "
+            "JOIN COURSE_CONTEXT USING (course_id) WHERE university_id = 3 AND term = 'Fall 2025') AS leaves;",
+            label="sigil_publisher: read grade leaves")
+    publish = run(args, "sigil_publisher", pw["sigil_publisher"], "CALL publish_checkpoint(3, 'Fall 2025', REPEAT('f', 64), 'x');")
+    if publish.returncode == 0 or "Root hash does not match" not in publish.stderr:
+        failures.append(f"sigil_publisher should reach the root check: {publish.stderr.strip()}")
+    else:
+        print("ok   allowed  sigil_publisher: call publish_checkpoint and reach the root check")
+    denied("sigil_publisher", "SELECT password_hash FROM APP_USER;")
+    denied("sigil_publisher", "SELECT * FROM sessions;")
+    denied("sigil_app", "SELECT * FROM sessions;")
+    denied("sigil_app", "UPDATE sessions SET data = '{}' WHERE session_id = 'chk';")
+    allowed("sigil_sessions", "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "
+            "SELECT COUNT(*) AS n FROM sessions WHERE session_id = 'chk'; "
             "UPDATE sessions SET expires = 2 WHERE session_id = 'chk'; DELETE FROM sessions WHERE session_id = 'chk';",
-            label="sigil_app: session store create/insert/update/delete")
+            1, label="sigil_sessions: session store read/insert/update/delete")
+    denied("sigil_sessions", "SELECT password_hash FROM APP_USER;")
+    denied("sigil_sessions", "ALTER TABLE sessions ADD COLUMN x INT;")
+    denied("sigil_sessions", "CALL publish_checkpoint(3, 'Fall 2025', REPEAT('f', 64), 'x');")
     allowed("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) "
             "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash FROM GRADE WHERE FALSE;",
             label="sigil_app: INSERT a new grade (the six API columns)")
@@ -156,6 +185,17 @@ def main() -> None:
             "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
             label="sigil_app: update login counters")
+    allowed("sigil_app", "START TRANSACTION; "
+            "UPDATE APP_USER a LEFT JOIN LOGIN_ATTEMPT l ON l.username_key = UNHEX(REPEAT('ab', 32)) "
+            "SET a.last_login_at = NOW(), a.failed_logins = 0, a.locked_until = NULL, "
+            "l.failed_logins = 0, l.locked_until = NULL "
+            "WHERE a.username = 'student1' AND (l.locked_until IS NULL OR l.locked_until <= NOW()); ROLLBACK;",
+            label="sigil_app: clear both lockout counters on sign-in")
+    allowed("sigil_app", "START TRANSACTION; INSERT INTO LOGIN_ATTEMPT VALUES (UNHEX(REPEAT('ab', 32)), 1, NULL) "
+            "ON DUPLICATE KEY UPDATE failed_logins = failed_logins + 1; "
+            "SELECT COUNT(*) FROM LOGIN_ATTEMPT WHERE username_key = UNHEX(REPEAT('ab', 32)); ROLLBACK;",
+            1, label="sigil_app: shared lockout store")
+    denied("sigil_app", "SELECT contact_email FROM VERIFIER;")
     allowed("sigil_app", "UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = -1;", label="sigil_app: revoke a proof")
     allowed("sigil_app", "UPDATE NOTIFICATION SET read_at = NOW(), sent_at = NULL, channel = NULL WHERE notification_id = -1;",
             label="sigil_app: mark notifications")
