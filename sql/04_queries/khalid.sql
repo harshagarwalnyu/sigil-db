@@ -64,8 +64,8 @@ SELECT phone_number FROM STUDENT_PHONE WHERE student_id=@student_id ORDER BY pho
 -- The student home page adds and deletes numbers with these statements
 -- (server/src/routes/student.ts; student_id always comes from the session).
 START TRANSACTION;
-INSERT INTO STUDENT_PHONE (student_id,phone_number) VALUES (@student_id,'917-555-0100');
-DELETE FROM STUDENT_PHONE WHERE student_id=@student_id AND phone_number='917-555-0100';
+INSERT INTO STUDENT_PHONE (student_id,phone_number) VALUES (@student_id,'+19175550100');
+DELETE FROM STUDENT_PHONE WHERE student_id=@student_id AND phone_number='+19175550100';
 ROLLBACK;
 
 -- S4 creation: all selected grades must be owned/current/sealed. Validate the

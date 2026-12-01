@@ -37,6 +37,12 @@ create TABLE DISCLOSURE_PROOF (
 create TABLE STUDENT_PHONE(
     student_id      INT         NOT NULL,
     phone_number    VARCHAR(15) NOT NULL,
+    -- One stored form per number (+ and digits), so formatted copies cannot be duplicate rows.
+    -- North American numbers must carry +1, so 9175550123 and +19175550123 cannot both exist.
+    -- MySQL's $ also matches before a final line break, so also refuse any character that is not + or a digit.
+    CHECK (phone_number REGEXP '^[+]?[0-9]{7,15}$'
+           AND NOT phone_number REGEXP '[^+0-9]'
+           AND NOT phone_number REGEXP '^1?[2-9][0-9]{2}[2-9][0-9]{6}$'),
     PRIMARY KEY(student_id, phone_number),
     FOREIGN KEY(student_id) REFERENCES STUDENT(student_id)
 );

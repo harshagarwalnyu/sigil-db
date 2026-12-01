@@ -2,7 +2,9 @@
 // so a student can only ever see their own records.
 import { createHash, randomBytes } from "node:crypto";
 import { Router } from "express";
+import type { PoolConnection } from "mysql2/promise";
 import { requireRole } from "../auth.js";
+import { normalizePhone, PHONE_RULE } from "../phone.js";
 import { nextIds, query, termOrder, withActor, withLock } from "../db.js";
 import { z } from "zod";
 import { asyncHandler, HttpError, parse } from "../http.js";
@@ -105,11 +107,27 @@ const NewPhone = z
     phone_number: z
       .string()
       .trim()
-      .max(15, "must be 15 characters or fewer")
-      .regex(/^\+?[0-9(][0-9 ()-]*[0-9]$/, "Use digits. You can add +, spaces, dashes, or brackets")
-      .refine((v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")), "must have 7 to 15 digits"),
+      .max(20, "must be 20 characters or fewer")
+      .regex(/^\+?[0-9(][0-9 ().-]*[0-9]$/, "Use digits. You can add +, spaces, dashes, dots, or brackets")
+      .transform((v, ctx) => {
+        const stored = normalizePhone(v);
+        if (!stored) {
+          ctx.addIssue({ code: "custom", message: PHONE_RULE });
+          return z.NEVER;
+        }
+        return stored;
+      }),
   })
   .strict();
+
+// Rows written before normalization (or loaded by hand) can still hold a formatted
+// number, so compare stored rows by their normalized form, not as raw strings.
+async function findStoredPhone(db: PoolConnection, studentId: number | null, normalized: string): Promise<string | undefined> {
+  const [rows] = (await db.query("SELECT phone_number FROM STUDENT_PHONE WHERE student_id = ?", [studentId])) as unknown as [
+    { phone_number: string }[],
+  ];
+  return rows.find((r) => (normalizePhone(r.phone_number) ?? r.phone_number) === normalized)?.phone_number;
+}
 
 studentRouter.post(
   "/phones",
@@ -125,6 +143,8 @@ studentRouter.post(
           studentId,
         ])) as unknown as [{ n: number }[]];
         if (Number(count?.n) >= MAX_PHONES) throw new HttpError(409, `You can keep a maximum of ${MAX_PHONES} phone numbers. Delete one first.`);
+        // The STUDENT row lock above serializes this check with other adds for the same student.
+        if (await findStoredPhone(db, studentId, phone_number)) throw new HttpError(409, "That number is on your list already");
         try {
           await db.query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [studentId, phone_number]);
         } catch (err) {
@@ -142,16 +162,25 @@ studentRouter.post(
   }),
 );
 
-const DeletePhone = z.object({ phone_number: z.string().trim().min(1).max(15) }).strict();
+const DeletePhone = z.object({ phone_number: z.string().trim().min(1).max(20) }).strict();
 
 // The number goes in the body, not the URL, so it is not written to request logs.
+// Any written form of a listed number deletes it: "917-555-0123" finds "+19175550123".
 studentRouter.post(
   "/phones/delete",
   asyncHandler(async (req, res) => {
-    const { phone_number: phone } = parse(DeletePhone, req.body ?? {});
-    const [result] = await withActor(req.session.user!.userId, (db) =>
-      db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [req.session.user!.studentId, phone]),
-    );
+    const { phone_number: input } = parse(DeletePhone, req.body ?? {});
+    const studentId = req.session.user!.studentId;
+    const [result] = await withActor(req.session.user!.userId, async (db) => {
+      // The list sends the exact stored value, so delete that row first. Older data can hold
+      // two spellings of one number; an exact match removes the one the student chose.
+      const [exact] = await db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, input]);
+      if ((exact as { affectedRows: number }).affectedRows === 1) return [exact];
+      const normalized = normalizePhone(input);
+      const stored = normalized && (await findStoredPhone(db, studentId, normalized));
+      if (!stored) return [{ affectedRows: 0 }];
+      return db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, stored]);
+    });
     if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "That number is not on your list");
     res.json({ ok: true });
   }),
