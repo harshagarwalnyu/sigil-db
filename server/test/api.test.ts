@@ -128,8 +128,9 @@ describe("sign-in", () => {
     const [u] = await query<{ password_hash: string }>("SELECT password_hash FROM APP_USER WHERE username = 'student2'");
     await query("UPDATE APP_USER SET password_hash = CONCAT(LEFT(password_hash, 59), IF(RIGHT(password_hash, 1) = 'x', 'y', 'x')) WHERE username = 'student2'");
     try {
-      expect((await agent.get("/api/student/transcript")).status).toBe(401);
-      expect((await agent.get("/api/auth/me")).body.user).toBeNull(); // session destroyed
+      // /me is checked too, so a reload does not show the old account.
+      expect((await agent.get("/api/auth/me")).body.user).toBeNull();
+      expect((await agent.get("/api/student/transcript")).status).toBe(401); // session destroyed
     } finally {
       await query("UPDATE APP_USER SET password_hash = ? WHERE username = 'student2'", [u!.password_hash]);
     }
@@ -172,12 +173,13 @@ describe("proof verification", () => {
   it("records repeated lookups of the same proof once a minute", async () => {
     const count = async () =>
       Number((await query<{ n: number }>("SELECT COUNT(*) AS n FROM PROOF_VIEW WHERE proof_id = 1"))[0]!.n);
-    await request(app).get("/api/public/proofs/demo-token-1");
-    await new Promise((r) => setTimeout(r, 200)); // the view insert does not block the answer
     const before = await count();
+    await request(app).get("/api/public/proofs/demo-token-1");
+    await new Promise((r) => setTimeout(r, 300)); // the view insert does not block the answer
+    expect(await count()).toBe(before + 1);
     for (let i = 0; i < 3; i++) await request(app).get("/api/public/proofs/demo-token-1");
-    await new Promise((r) => setTimeout(r, 200));
-    expect(await count()).toBe(before);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await count()).toBe(before + 1);
   });
 
   it("returns a valid proof whose checkpoints carry real Ed25519 signatures", async () => {

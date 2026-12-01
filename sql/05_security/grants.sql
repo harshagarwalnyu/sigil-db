@@ -121,9 +121,8 @@ GRANT ALL PRIVILEGES ON sigil.* TO role_dba WITH GRANT OPTION;
 -- Corrections (supersedes_grade_id) go through review_correction, which checks the rules.
 -- No DDL (ALTER/DROP) on the ledger and no GRANT.
 GRANT SELECT ON sigil.* TO role_app;
--- EXECUTE only on the routines the API calls, not schema-wide: test helpers and internal
+-- EXECUTE only on the five routines the API calls, not schema-wide: test helpers and internal
 -- routines such as merkle_root_of stay out of reach of the web account.
-GRANT EXECUTE ON PROCEDURE sigil.submit_original_grade TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.submit_course_grades TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.review_correction TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_app;

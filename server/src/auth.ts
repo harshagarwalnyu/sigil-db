@@ -93,7 +93,9 @@ function ghostLockSeconds(username: string): number | null {
 function ghostMiss(username: string): boolean {
   const key = username.toLowerCase();
   const g = ghostFails.get(key);
-  const fails = (g && g.lockedUntil <= Date.now() && g.lockedUntil !== 0 ? 0 : g?.fails ?? 0) + 1;
+  // A parallel request may have set the lock while this one was in bcrypt: keep it.
+  if (g && g.lockedUntil > Date.now()) return true;
+  const fails = (g && g.lockedUntil !== 0 ? 0 : g?.fails ?? 0) + 1; // an expired lock starts over
   ghostFails.delete(key); // re-insert so the Map stays in least-recently-used order
   if (ghostFails.size >= 10_000) ghostFails.delete(ghostFails.keys().next().value!);
   const locked = fails >= config.lockoutThreshold;
@@ -212,8 +214,13 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
     });
   });
 
-  authRouter.get("/me", (req, res) => {
-    res.json({ user: req.session.user ?? null });
+  // The client restores sign-in from here, so it gets the same account check as the guards.
+  authRouter.get("/me", (req, res, next) => {
+    if (!req.session.user) return void res.json({ user: null });
+    currentUser(req).then(
+      (user) => res.json({ user }),
+      (err) => (err instanceof HttpError && err.status === 401 ? res.json({ user: null }) : next(err)),
+    );
   });
 
   return authRouter;

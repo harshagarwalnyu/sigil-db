@@ -20,7 +20,7 @@ def run(target, user, password, sql):
     if target.container:
         cmd = ["docker", "exec", "-i", "-e", "MYSQL_PWD", target.container, "mysql"]
     else:  # a local MySQL server: --mysql <client path> --host --port
-        cmd = [target.mysql, f"--host={target.host}", f"--port={target.port}"]
+        cmd = [target.mysql, "--protocol=TCP", f"--host={target.host}", f"--port={target.port}"]
     return subprocess.run(
         cmd + ["--batch", "--raw", "--skip-column-names", f"--user={user}", "sigil"],
         input=sql, text=True, capture_output=True, env=env,
@@ -135,6 +135,7 @@ def main() -> None:
     allowed("sigil_app", "SELECT is_proof_valid(1) IS NOT NULL;", 1, "sigil_app: call is_proof_valid()")
     allowed("sigil_app", "CALL expire_proofs();", label="sigil_app: call expire_proofs()")
     denied("sigil_app", "SELECT merkle_root_of(1);")
+    denied("sigil_app", "CALL submit_original_grade(1, -1, 1, 1, 'A');")
     allowed("sigil_app", "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, "
             "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB; "
             "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "
