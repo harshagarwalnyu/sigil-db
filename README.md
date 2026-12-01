@@ -25,7 +25,7 @@ Open http://localhost:3000. The first start loads the schema and demo data. Stop
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/harshagarwalnyu/sigil-db)
 
-The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
+The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and `SIGNING_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
 
 **Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
 1. `npm install`
@@ -72,7 +72,7 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 ### Settings (environment variables)
 | Name | Default | What it does |
 |---|---|---|
-| `SIGNING_SECRET` | public demo value | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. |
+| `SIGNING_SECRET` | public demo value (development only) | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. Required in production: 32 or more random characters, never the demo value. |
 | `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
 | `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
 | `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |

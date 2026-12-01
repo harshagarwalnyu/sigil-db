@@ -85,6 +85,9 @@ function universityKey(id, secret) {
 
 async function signSeedCheckpoints(db) {
   const secret = process.env.SIGNING_SECRET || "sigil-demo-signing-secret";
+  // Same rule as the app: production keys must not come from the public demo secret.
+  if (process.env.NODE_ENV === "production" && (secret === "sigil-demo-signing-secret" || secret.length < 32))
+    throw new Error("SIGNING_SECRET must be your own random value of 32 or more characters in production");
   const [universities] = await db.query("SELECT university_id FROM UNIVERSITY");
   const keys = new Map();
   for (const { university_id: id } of universities) {
