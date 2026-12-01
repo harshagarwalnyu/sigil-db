@@ -42,13 +42,19 @@ INSERT INTO GRADE VALUES
  SHA2(CONCAT_WS('|', 10, 10, 10, 'A', 'salt10'), 256),
  0, NULL, '2025-12-19 16:00:00'),
 
-(11, 1,  1,  1,    1,    'A',  'salt11',
+(11, 1,  1,  NULL, 1,    'A',  'salt11',
  SHA2(CONCAT_WS('|', 11, 1, 1, 'A', 'salt11'), 256),
- 1, 'Final exam question 4 regraded after review; approved by registrar.', '2025-12-28 14:00:00'),
+ NULL, 'Final exam question 4 regraded after review; approved by registrar.', '2026-01-09 14:00:00'),
 
 (12, 3,  3,  NULL, 3,    'A-', 'salt12',
  SHA2(CONCAT_WS('|', 12, 3, 3, 'A-', 'salt12'), 256),
  NULL, 'Midterm rubric adjustment verified by instructor; approved by registrar.', '2026-01-10 09:30:00');
+
+-- Seal the approved correction in the next checkpoint, with one leaf at index zero.
+INSERT INTO MERKLE_CHECKPOINT
+SELECT 12, 1, 'Fall 2025', 2, leaf_hash, 1, 'DEMO-ONLY-signature-12', '2026-01-12 10:00:00'
+FROM GRADE WHERE grade_id = 11;
+UPDATE GRADE SET checkpoint_id = 12, leaf_index = 0 WHERE grade_id = 11;
 
 INSERT INTO DISCLOSED_GRADE VALUES
 (1,  11),

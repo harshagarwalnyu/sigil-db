@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
+import { csvCell, downloadCsv } from "../csv";
 import { compareTerms, copyText, formatUtc } from "../format";
 import { useApi } from "../useApi";
 
@@ -33,14 +34,7 @@ const sortLabels: Record<SortKey, string> = {
 
 function toCsv(rows: Row[]): string {
   const cols: (keyof Row)[] = ["grade_id", "recorded_at", "netid", "student", "course_code", "term", "letter_grade", "entry_type", "supersedes_grade_id", "change_reason", "version_no", "leaf_hash"];
-  // Quote every cell, and prefix anything a spreadsheet could read as a formula (OWASP CSV
-  // injection: = + - @, tab, carriage return, and their full-width forms) with an apostrophe.
-  const cell = (v: unknown) => {
-    let s = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/.test(s)) s = `'${s}`;
-    return `"${s.replace(/"/g, '""')}"`;
-  };
-  return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
+  return [cols.map(csvCell).join(","), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(","))].join("\r\n");
 }
 
 const ENTRY_TYPES: Row["entry_type"][] = ["Original", "Correction", "Superseded"];
@@ -74,6 +68,7 @@ export function RegistrarLedger() {
   const rawType = params.get("type") ?? "";
   const entryType = ENTRY_TYPES.includes(rawType as Row["entry_type"]) ? rawType : "";
   const [text, setText] = useState(q);
+  const [downloadStatus, setDownloadStatus] = useState<"idle" | "preparing" | "done" | "failed">("idle");
   const [sort, setSort] = useState<SortKey>("recorded_at");
   useEffect(() => setText(q), [q]);
 
@@ -131,18 +126,21 @@ export function RegistrarLedger() {
 
   const filtering = Boolean(q || term || entryType);
 
-  function download() {
-    const blob = new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `sigil-ledger${q ? `-${q.replace(/[^\w-]+/g, "_")}` : ""}${term ? `-${term.replace(/[^\w-]+/g, "_")}` : ""}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  async function download() {
+    setDownloadStatus("preparing");
+    // Paint the busy state before converting the ledger rows.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    try {
+      const filename = `sigil-ledger${q ? `-${q.replace(/[^\w-]+/g, "_")}` : ""}${term ? `-${term.replace(/[^\w-]+/g, "_")}` : ""}.csv`;
+      downloadCsv(toCsv(rows), filename);
+      setDownloadStatus("done");
+    } catch {
+      setDownloadStatus("failed");
+    }
   }
 
   return (
-    <section>
+    <section className="registrar-ledger">
       <PageHeader title="Grade ledger" subtitle="Each grade version at your university, with replaced versions." />
       <div className="filters">
         <label>
@@ -151,7 +149,7 @@ export function RegistrarLedger() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="NetID, name, course, or grade ID"
+            placeholder="Search ledger"
           />
         </label>
         <label>
@@ -195,7 +193,7 @@ export function RegistrarLedger() {
             ))}
           </select>
         </label>
-        {filtering && (
+        {filtering && (!data || rows.length > 0) && (
           <button
             type="button"
             className="btn-secondary"
@@ -204,9 +202,14 @@ export function RegistrarLedger() {
             Clear filters
           </button>
         )}
-        <button type="button" className="btn-secondary" onClick={download} disabled={rows.length === 0}>
-          Download CSV
+        <button type="button" className="btn-secondary" onClick={download} disabled={rows.length === 0 || downloadStatus === "preparing"}>
+          {downloadStatus === "preparing" ? "Preparing…" : "Download CSV"}
         </button>
+      </div>
+      <div className="muted small" role="status">
+        {downloadStatus === "preparing" && "Preparing CSV…"}
+        {downloadStatus === "done" && "CSV download started."}
+        {downloadStatus === "failed" && "The CSV download did not start. Try again."}
       </div>
       {data && (
         <p className="muted" role="status">

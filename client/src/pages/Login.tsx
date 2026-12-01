@@ -1,11 +1,12 @@
 // Screen 1: sign in (Pratyush owns hardening: rate limiting, lockout, etc.).
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { toApiError, type ApiError } from "../api";
 import { homeFor, useAuth } from "../auth";
 import { StatusBanner } from "../components/StatusBanner";
 import { useDocumentTitle } from "../components/useDocumentTitle";
 import { roleLabel, useDemoAccounts, useDemoLogin } from "../demo";
+import { validateReturnTo } from "../returnTo";
 
 const minutes = (secs: number | null) => (secs === null ? null : Math.max(1, Math.ceil(secs / 60)));
 const plural = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
@@ -15,7 +16,7 @@ function loginMessage(err: ApiError): string {
   const m = minutes(err.retryAfterSeconds);
   switch (err.status) {
     case 401:
-      return "Wrong username or password";
+      return "Check your username and password, then try again. Check if Caps Lock is on.";
     case 423:
       return m
         ? `This account is locked because of too many failed sign-ins. Try again in ${plural(m)}.`
@@ -57,7 +58,8 @@ function DemoHelper({ formBusy, onBusyChange }: { formBusy: boolean; onBusyChang
 export function Login() {
   useDocumentTitle("Sign in");
   const { user, loading, login, sessionExpired } = useAuth();
-  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const returnTo = validateReturnTo(searchParams.get("returnTo"));
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -65,15 +67,14 @@ export function Login() {
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
 
-  if (user) return <Navigate to={homeFor[user.role]} replace />;
+  if (user) return <Navigate to={returnTo ?? homeFor[user.role]} replace />;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const u = await login(username, password);
-      navigate(homeFor[u.role]); // each role lands on its own home screen
+      await login(username, password);
     } catch (err) {
       setError(toApiError(err));
     } finally {
@@ -85,9 +86,11 @@ export function Login() {
     <form className="card narrow" onSubmit={onSubmit}>
       <h1 tabIndex={-1}>Sign in</h1>
       {sessionExpired && !error && <StatusBanner kind="info">Your session ended. Sign in again.</StatusBanner>}
-      <label>
-        Username
+      {returnTo && !sessionExpired && !error && <StatusBanner kind="info">Sign in to continue to the page you requested.</StatusBanner>}
+      <div className="field">
+        <label htmlFor="login-username">Username</label>
         <input
+          id="login-username"
           value={username}
           onChange={(e) => {
             setUsername(e.target.value);
@@ -97,7 +100,7 @@ export function Login() {
           autoComplete="username"
           required
         />
-      </label>
+      </div>
       <div className="field">
         <label htmlFor="login-password">Password</label>
         <div className="password-row">

@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
+import { DemoDataNote } from "../demo";
 import { copyText, formatUtc, compareTerms } from "../format";
 import { useApi } from "../useApi";
 
@@ -86,6 +87,7 @@ export function Registry() {
         title="Checkpoint registry"
         subtitle="The Merkle root of each sealed term, published and signed by the university. A proof is valid only if its root is in this list."
       />
+      <DemoDataNote />
       <div className="filters" role="group" aria-label="Filter checkpoints">
         <label>
           University
@@ -149,6 +151,7 @@ export function Registry() {
             caption="Published Merkle checkpoints, newest term first within each university"
             columns={["University", "Term", "Version", "Grades", "Root hash", "Published"]}
             numericColumns={[2, 3]}
+            grow
           >
             {d.checkpoints.map((c) => (
               <tr key={c.checkpoint_id}>

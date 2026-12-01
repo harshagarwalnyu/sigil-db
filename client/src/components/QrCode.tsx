@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 // QR code of a URL as an SVG image. The qrcode library loads on demand so it
 // stays out of the main bundle.
-export function QrCode({ value, alt, size = 132 }: { value: string; alt: string; size?: number }) {
+export function QrCode({ value, size = 132 }: { value: string; size?: number }) {
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export function QrCode({ value, alt, size = 132 }: { value: string; alt: string;
   if (!src) return null;
   return (
     <div className="qr">
-      <img src={src} alt={alt} width={size} height={size} />
+      <img src={src} alt="QR code that opens the proof link" width={size} height={size} />
     </div>
   );
 }

@@ -160,11 +160,6 @@ export function InstructorGrades() {
             : undefined
         }
       />
-      {action.done && (
-        <StatusBanner kind="success" onDismiss={action.clear}>
-          {action.done}
-        </StatusBanner>
-      )}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.roster.length === 0} empty={{ title: "No students enrolled" }}>
         {(d) => (
@@ -174,10 +169,10 @@ export function InstructorGrades() {
             )}
             <ul className="stats" aria-label="Roster summary">
               <li>
-                <strong>{d.roster.length - open.length}</strong> / {d.roster.length} submitted
+                <strong>{d.roster.length - open.length}</strong> submitted
               </li>
               <li>
-                <strong>{filled.length}</strong> ready / drafts
+                <strong>{filled.length}</strong> {filled.length === 1 ? "draft ready" : "drafts ready"}
               </li>
               <li>
                 <strong>{open.length - filled.length}</strong> missing
@@ -267,7 +262,8 @@ export function InstructorGrades() {
                           <strong>{s.submitted_grade}</strong>
                         ) : (
                           <select
-                            aria-label={`Grade for ${s.first_name} ${s.last_name}`}
+                            className="roster-grade"
+                            aria-label={`Grade for ${s.last_name}, ${s.first_name}${s.netid ? ` (${s.netid})` : ""}`}
                             value={entries[s.student_id] ?? ""}
                             disabled={!isOpen || busy}
                             onChange={(e) => {
@@ -298,7 +294,7 @@ export function InstructorGrades() {
             {isOpen && open.length > 0 && (
               <div className="form-actions">
                 <button type="button" className="btn-secondary" onClick={saveDrafts} disabled={busy || !changed}>
-                  {changed ? "Save drafts" : "Drafts saved"}
+                  Save drafts
                 </button>
                 {changed && (
                   <button type="button" className="btn-link" onClick={discardEdits} disabled={busy}>
@@ -323,6 +319,7 @@ export function InstructorGrades() {
           </>
         )}
       </PageState>
+      <div className="roster-action-status ok small" role="status">{action.done}</div>
       {lastData && (
         <GradeCsvImport
           courseId={courseId ?? ""}

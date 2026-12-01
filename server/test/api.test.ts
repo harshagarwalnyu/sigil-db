@@ -230,7 +230,10 @@ describe("proof verification", () => {
     const res = await request(app).get("/api/public/proofs/demo-token-1");
     expect(res.status).toBe(200);
     expect(res.body.proof.status).toBe("Valid");
-    expect(res.body.grades.length).toBeGreaterThan(0);
+    expect(res.body.grades).toEqual(expect.arrayContaining([
+      expect.objectContaining({ grade_id: 11, checkpoint_id: 12, version_no: 2, leaf_index: 0 }),
+      expect.objectContaining({ grade_id: 13, checkpoint_id: 11, version_no: 1 }),
+    ]));
     for (const g of res.body.grades) {
       const fields = {
         university_id: g.university_id,
