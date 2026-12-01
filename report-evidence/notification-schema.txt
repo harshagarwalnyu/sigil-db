@@ -1,0 +1,13 @@
+DESCRIBE NOTIFICATION;
++-----------------+-------------+------+-----+-------------------+-------------------+
+| Field           | Type        | Null | Key | Default           | Extra             |
++-----------------+-------------+------+-----+-------------------+-------------------+
+| notification_id | bigint      | NO   | PRI | NULL              | auto_increment    |
+| student_id      | int         | NO   | MUL | NULL              |                   |
+| grade_id        | int         | NO   | MUL | NULL              |                   |
+| kind            | varchar(20) | NO   |     | NULL              |                   |
+| created_at      | datetime    | NO   |     | CURRENT_TIMESTAMP | DEFAULT_GENERATED |
+| read_at         | datetime    | YES  |     | NULL              |                   |
+| sent_at         | datetime    | YES  | MUL | NULL              |                   |
+| channel         | varchar(10) | YES  |     | NULL              |                   |
++-----------------+-------------+------+-----+-------------------+-------------------+

@@ -1,0 +1,12 @@
+DESCRIBE AUDIT_LOG;
++---------------+-------------+------+-----+----------------------+-------------------+
+| Field         | Type        | Null | Key | Default              | Extra             |
++---------------+-------------+------+-----+----------------------+-------------------+
+| audit_id      | bigint      | NO   | PRI | NULL                 | auto_increment    |
+| occurred_at   | datetime(3) | NO   | MUL | CURRENT_TIMESTAMP(3) | DEFAULT_GENERATED |
+| actor_user_id | int         | YES  | MUL | NULL                 |                   |
+| action        | varchar(40) | NO   |     | NULL                 |                   |
+| entity        | varchar(30) | NO   | MUL | NULL                 |                   |
+| entity_id     | int         | YES  |     | NULL                 |                   |
+| detail        | json        | YES  |     | NULL                 |                   |
++---------------+-------------+------+-----+----------------------+-------------------+

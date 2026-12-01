@@ -5,7 +5,7 @@ DESCRIBE DISCLOSURE_PROOF;
 | proof_id    | int         | NO   | PRI | NULL    |       |
 | student_id  | int         | NO   | MUL | NULL    |       |
 | verifier_id | int         | NO   | MUL | NULL    |       |
-| status      | varchar(10) | NO   |     | NULL    |       |
+| status      | varchar(10) | NO   | MUL | NULL    |       |
 | created_at  | datetime    | NO   |     | NULL    |       |
 | expires_at  | datetime    | NO   |     | NULL    |       |
 | share_token | char(64)    | YES  | UNI | NULL    |       |

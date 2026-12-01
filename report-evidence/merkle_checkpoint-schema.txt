@@ -4,7 +4,7 @@ DESCRIBE MERKLE_CHECKPOINT;
 +---------------+-------------+------+-----+---------+----------------+
 | checkpoint_id | int         | NO   | PRI | NULL    | auto_increment |
 | university_id | int         | NO   | MUL | NULL    |                |
-| term          | varchar(50) | NO   |     | NULL    |                |
+| term          | varchar(50) | NO   | MUL | NULL    |                |
 | version_no    | int         | NO   |     | NULL    |                |
 | root_hash     | char(64)    | NO   |     | NULL    |                |
 | leaf_count    | int         | NO   |     | NULL    |                |

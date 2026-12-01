@@ -1,6 +1,8 @@
 +--------------------+-----------+
 | table_name         | row_count |
 +--------------------+-----------+
+| APP_USER           |        10 |
+| AUDIT_LOG          |        46 |
 | CORRECTION_REQUEST |        10 |
 | COURSE             |        22 |
 | DISCLOSED_GRADE    |        12 |
@@ -10,6 +12,8 @@
 | GRADE_DRAFT        |        10 |
 | INSTRUCTOR         |        10 |
 | MERKLE_CHECKPOINT  |        11 |
+| NOTIFICATION       |        14 |
+| PROOF_VIEW         |         0 |
 | STUDENT            |        10 |
 | STUDENT_PHONE      |        12 |
 | UNIVERSITY         |        10 |
