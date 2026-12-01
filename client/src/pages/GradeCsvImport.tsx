@@ -83,12 +83,16 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
   const netidCol = header.indexOf("netid");
   const gradeCol = header.indexOf("letter_grade");
   if (netidCol < 0 || gradeCol < 0) return { grades, errors: ['The first row must have the columns "netid" and "letter_grade".'] };
+  if (header.lastIndexOf("netid") !== netidCol || header.lastIndexOf("letter_grade") !== gradeCol)
+    return { grades, errors: ['The first row must have the columns "netid" and "letter_grade" one time only.'] };
   if (lines.length - 1 > MAX_ROWS) return { grades, errors: [`The file has ${lines.length - 1} grade rows. The limit is ${MAX_ROWS}.`] };
   const byNetid = new Map(roster.filter((s) => s.netid).map((s) => [s.netid!.toLowerCase(), s]));
   const seen = new Set<number>();
   lines.slice(1).forEach(({ line, row }) => {
     const cells = splitCsvLine(line);
     if (!cells) return errors.push(`Row ${row}: the quotes in this row are not correct.`);
+    // A row with more or fewer cells than the header could put a grade in the wrong column.
+    if (cells.length !== header.length) return errors.push(`Row ${row}: has ${cells.length} cells, but the first row has ${header.length}.`);
     const netid = (cells[netidCol] ?? "").toLowerCase();
     const letter = (cells[gradeCol] ?? "").toUpperCase();
     const student = byNetid.get(netid);
@@ -166,6 +170,9 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
         </button>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="CSV file with grades" />
       </div>
+      {roster.filter((s) => s.netid && s.entry_state !== "Submitted").length > MAX_ROWS && (
+        <p className="muted small">The template has more than {MAX_ROWS} rows. Split it into files of {MAX_ROWS} rows or fewer before you import.</p>
+      )}
       {unsavedEdits && <p className="muted small">Save or undo the grade changes above before you import a file.</p>}
       {rowErrors.length > 0 && (
         <StatusBanner kind="error">

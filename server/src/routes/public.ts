@@ -6,6 +6,15 @@ import { config, DEMO_SIGNING_SECRET } from "../config.js";
 import { query, termOrder } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 import { buildTree, merklePath } from "../merkle.js";
+import { universityKey } from "../signing.js";
+
+// Public keys derived from the public demo secret, per university (cached: HKDF + key export).
+const demoKeys = new Map<number, string>();
+function isDemoKey(universityId: number, publicKeyHex: string): boolean {
+  let key = demoKeys.get(universityId);
+  if (!key) demoKeys.set(universityId, (key = universityKey(universityId, DEMO_SIGNING_SECRET).publicKeyHex));
+  return key === publicKeyHex.toLowerCase();
+}
 
 interface GradeRow {
   grade_id: number;
@@ -223,8 +232,12 @@ publicRouter.get(
         expiresAt: proof.expires_at,
         status,
       },
-      // "demo": keys come from the public demo secret, so anyone could make these signatures.
-      signingKey: config.signingSecret === DEMO_SIGNING_SECRET ? "demo" : "configured",
+      // "demo": anyone could make these signatures, because the running secret is the public
+      // demo value or a stored university key came from it (e.g. an imported COMMANDS.sql).
+      signingKey:
+        config.signingSecret === DEMO_SIGNING_SECRET || grades.some((g) => isDemoKey(g.university_id, g.public_key))
+          ? "demo"
+          : "configured",
       grades,
     });
   }),

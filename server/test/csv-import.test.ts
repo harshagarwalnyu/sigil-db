@@ -33,6 +33,13 @@ describe("parseGradeCsv", () => {
     expect(r.grades).toEqual([{ student_id: 1, letter_grade: "B" }]);
   });
 
+  it("refuses repeated headers and rows with the wrong number of cells", () => {
+    expect(parseGradeCsv("netid,letter_grade,letter_grade\noh0001,A,B", roster).errors[0]).toMatch(/one time only/);
+    const r = parseGradeCsv("netid,letter_grade\noh0001,A,B", roster);
+    expect(r.grades).toEqual([]);
+    expect(r.errors[0]).toMatch(/Row 2: has 3 cells/);
+  });
+
   it("refuses more rows than the drafts API accepts", () => {
     const rows = Array.from({ length: MAX_ROWS + 1 }, () => "oh0001,A").join("\n");
     expect(parseGradeCsv(`netid,letter_grade\n${rows}`, roster).errors[0]).toMatch(/limit is 500/);
