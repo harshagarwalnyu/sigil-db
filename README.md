@@ -188,6 +188,10 @@ constraints or stored routines.
 See [implementation notes](docs/implementation-notes.md) for the publication
 exception to append-only grades, fixture cryptography, and verification limits.
 
+## Milestone 4 submission files
+
+- `Milestone4.pdf`: the submitted Milestone 4 report (web app).
+
 ## Milestone 3 submission files
 
 - `Milestone3.pdf`: the submitted Milestone 3 report.
