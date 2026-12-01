@@ -144,9 +144,10 @@ export function Phones() {
     // Same input rules as the server (server/src/phone.ts), so the message names no API field.
     // The server stores one form of each number, for example +19175550123.
     const digits = value.replace(/\D/g, "").length;
-    if (value.length > 20 || !/^\+?[0-9(][0-9 ().-]*[0-9]$/.test(value) || digits < 7 || digits > 15) {
+    const maxDigits = value.startsWith("+") ? 14 : 15;
+    if (value.length > 20 || !/^\+?[0-9(][0-9 ().-]*[0-9]$/.test(value) || digits < 7 || digits > maxDigits) {
       action.clear();
-      setInputError("Enter 7 to 15 digits. You can use +, spaces, dashes, dots and brackets.");
+      setInputError("Enter 7 to 15 digits (7 to 14 after a +). You can use +, spaces, dashes, dots and brackets.");
       return;
     }
     setInputError(null);

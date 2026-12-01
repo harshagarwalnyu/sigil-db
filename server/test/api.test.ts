@@ -458,6 +458,10 @@ describe("student phone numbers", () => {
     await expect(
       query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, '917-555-0100')", [me!.student_id]),
     ).rejects.toThrow(/check constraint/i);
+    // A North American number without +1 would duplicate the stored form, so it is refused too.
+    await expect(
+      query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, '9175550199')", [me!.student_id]),
+    ).rejects.toThrow(/check constraint/i);
 
     // Another student's number can't be deleted (404), and stays in the table.
     const [other] = await query<{ phone_number: string }>(

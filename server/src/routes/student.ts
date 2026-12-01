@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Router } from "express";
 import type { PoolConnection } from "mysql2/promise";
 import { requireRole } from "../auth.js";
-import { normalizePhone } from "../phone.js";
+import { normalizePhone, PHONE_RULE } from "../phone.js";
 import { nextIds, query, termOrder, withActor, withLock } from "../db.js";
 import { z } from "zod";
 import { asyncHandler, HttpError, parse } from "../http.js";
@@ -112,7 +112,7 @@ const NewPhone = z
       .transform((v, ctx) => {
         const stored = normalizePhone(v);
         if (!stored) {
-          ctx.addIssue({ code: "custom", message: "Must have 7 to 15 digits" });
+          ctx.addIssue({ code: "custom", message: PHONE_RULE });
           return z.NEVER;
         }
         return stored;
@@ -171,11 +171,14 @@ studentRouter.post(
   asyncHandler(async (req, res) => {
     const { phone_number: input } = parse(DeletePhone, req.body ?? {});
     const studentId = req.session.user!.studentId;
-    const normalized = normalizePhone(input);
-    if (!normalized) throw new HttpError(404, "That number is not on your list");
     const [result] = await withActor(req.session.user!.userId, async (db) => {
-      const stored = await findStoredPhone(db, studentId, normalized);
-      if (stored === undefined) return [{ affectedRows: 0 }];
+      // The list sends the exact stored value, so delete that row first. Older data can hold
+      // two spellings of one number; an exact match removes the one the student chose.
+      const [exact] = await db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, input]);
+      if ((exact as { affectedRows: number }).affectedRows === 1) return [exact];
+      const normalized = normalizePhone(input);
+      const stored = normalized && (await findStoredPhone(db, studentId, normalized));
+      if (!stored) return [{ affectedRows: 0 }];
       return db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [studentId, stored]);
     });
     if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "That number is not on your list");
