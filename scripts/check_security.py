@@ -156,6 +156,49 @@ def main() -> None:
             "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
             label="sigil_app: update login counters")
+    allowed("sigil_app", "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) "
+            "SELECT student_id, university_id, first_name, last_name, email, date_of_birth FROM STUDENT WHERE FALSE;",
+            label="sigil_app: create a student profile")
+    allowed("sigil_app", "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
+            "SELECT university_id, first_name, last_name, email FROM INSTRUCTOR WHERE FALSE;",
+            label="sigil_app: create an instructor profile")
+    account_columns = "username, password_hash, role, student_id, instructor_id"
+    allowed("sigil_app", f"INSERT INTO APP_USER ({account_columns}) SELECT {account_columns} FROM APP_USER WHERE FALSE;",
+            label="sigil_app: create an account")
+    allowed("sigil_app", "START TRANSACTION; "
+            "SELECT a.user_id FROM APP_USER a LEFT JOIN STUDENT s ON s.student_id = a.student_id "
+            "LEFT JOIN INSTRUCTOR i ON i.instructor_id = a.instructor_id "
+            "WHERE a.user_id = 1 AND ((a.role = 'student' AND s.university_id = 1) OR "
+            "(a.role = 'instructor' AND i.university_id = 1)) FOR UPDATE; ROLLBACK;", 1,
+            "sigil_app: lock a scoped account")
+    allowed("sigil_app", "UPDATE APP_USER SET password_hash = '', failed_logins = 0, locked_until = NULL WHERE user_id = -1;",
+            label="sigil_app: reset a password")
+    allowed("sigil_app", "UPDATE APP_USER SET failed_logins = 0, locked_until = NULL WHERE user_id = -1;",
+            label="sigil_app: unlock an account")
+    denied("sigil_app", f"INSERT INTO APP_USER ({account_columns}, university_id) "
+           f"SELECT {account_columns}, university_id FROM APP_USER WHERE FALSE;")
+    invalid_registrar = run(args, "sigil_app", pw["sigil_app"],
+                            f"START TRANSACTION; INSERT INTO APP_USER ({account_columns}) "
+                            "VALUES (CONCAT('check_', UUID()), REPEAT('x', 60), 'registrar', NULL, NULL); ROLLBACK;")
+    if invalid_registrar.returncode and invalid_registrar.stderr.startswith("ERROR 3819"):
+        print("ok   constraint  sigil_app: account shape prevents registrar creation")
+    else:
+        failures.append("sigil_app: registrar INSERT should fail the account shape constraint")
+    for column in ("user_id", "username", "role", "student_id", "instructor_id", "university_id"):
+        denied("sigil_app", f"UPDATE APP_USER SET {column} = {column} WHERE user_id = -1;")
+    for table, key in (("APP_USER", "user_id"), ("STUDENT", "student_id"), ("INSTRUCTOR", "instructor_id")):
+        denied("sigil_app", f"DELETE FROM {table} WHERE {key} = -1;")
+    for table, key in (("STUDENT", "student_id"), ("INSTRUCTOR", "instructor_id")):
+        for column in (key, "university_id", "email"):
+            denied("sigil_app", f"UPDATE {table} SET {column} = {column} WHERE {key} = -1;")
+    for user in ("registrar1", "student1", "instructor1"):
+        denied(user, "SELECT password_hash FROM APP_USER;")
+        denied(user, f"INSERT INTO APP_USER ({account_columns}) VALUES ('check_user', '', 'student', 1, NULL);")
+        denied(user, "UPDATE APP_USER SET password_hash = '' WHERE user_id = -1;")
+        denied(user, "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) "
+               "VALUES (-1, 1, 'Check', 'User', 'check@example.test', '2000-01-01');")
+        denied(user, "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
+               "VALUES (1, 'Check', 'User', 'check@example.test');")
     allowed("sigil_app", "UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = -1;", label="sigil_app: revoke a proof")
     allowed("sigil_app", "UPDATE NOTIFICATION SET read_at = NOW(), sent_at = NULL, channel = NULL WHERE notification_id = -1;",
             label="sigil_app: mark notifications")
@@ -165,7 +208,6 @@ def main() -> None:
     denied("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash, supersedes_grade_id, change_reason) "
            "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash, grade_id, 'x' FROM GRADE WHERE FALSE;")
     denied("sigil_app", "DELETE FROM AUDIT_LOG WHERE audit_id = -1;")
-    denied("sigil_app", "UPDATE APP_USER SET password_hash = '' WHERE user_id = -1;")
     denied("sigil_app", "UPDATE DISCLOSURE_PROOF SET revoked_at = NULL WHERE proof_id = -1;")
     denied("sigil_app", "DROP TABLE GRADE;")
     denied("sigil_app", "DROP TABLE sessions;")

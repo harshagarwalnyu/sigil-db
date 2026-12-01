@@ -6,9 +6,11 @@ import { nextIds, pool, query, termOrder, withActor, withLock } from "../db.js";
 import { publishCheckpoint } from "../publish.js";
 import { clearRegistryCache } from "./public.js";
 import { asyncHandler, parse } from "../http.js";
+import { accountsRouter } from "./registrarAccounts.js";
 
 export const registrarRouter = Router();
 registrarRouter.use(requireRole("registrar"));
+registrarRouter.use("/accounts", accountsRouter);
 
 // Screen 9: dashboard. Unpublished grades per term and pending correction requests.
 registrarRouter.get(

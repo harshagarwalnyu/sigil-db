@@ -24,12 +24,14 @@ const InstructorCorrections = lazy(() => import("./pages/InstructorCorrections")
 const RegistrarCorrections = lazy(() => import("./pages/RegistrarCorrections").then((m) => ({ default: m.RegistrarCorrections })));
 const RegistrarPublish = lazy(() => import("./pages/RegistrarPublish").then((m) => ({ default: m.RegistrarPublish })));
 const RegistrarLedger = lazy(() => import("./pages/RegistrarLedger").then((m) => ({ default: m.RegistrarLedger })));
+const RegistrarAccounts = lazy(() => import("./pages/RegistrarAccounts").then((m) => ({ default: m.RegistrarAccounts })));
 
 // Each role's own pages, shown in the top bar after Home.
 const roleLinks: Record<Role, { to: string; label: string }[]> = {
   student: [{ to: "/student/proofs", label: "My proof links" }],
   instructor: [{ to: "/instructor/corrections", label: "Corrections" }],
   registrar: [
+    { to: "/registrar/accounts", label: "Accounts" },
     { to: "/registrar/corrections", label: "Corrections" },
     { to: "/registrar/publish", label: "Publish" },
     { to: "/registrar/ledger", label: "Ledger" },
@@ -185,6 +187,7 @@ export function App() {
             <Route path="/instructor/courses/:courseId" element={<RequireRole role="instructor"><InstructorGrades /></RequireRole>} />
             <Route path="/instructor/corrections" element={<RequireRole role="instructor"><InstructorCorrections /></RequireRole>} />
             <Route path="/registrar" element={<RequireRole role="registrar"><RegistrarHome /></RequireRole>} />
+            <Route path="/registrar/accounts" element={<RequireRole role="registrar"><RegistrarAccounts /></RequireRole>} />
             <Route path="/registrar/corrections" element={<RequireRole role="registrar"><RegistrarCorrections /></RequireRole>} />
             <Route path="/registrar/publish" element={<RequireRole role="registrar"><RegistrarPublish /></RequireRole>} />
             <Route path="/registrar/ledger" element={<RequireRole role="registrar"><RegistrarLedger /></RequireRole>} />

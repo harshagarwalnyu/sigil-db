@@ -140,7 +140,10 @@ GRANT INSERT (actor_user_id, action, entity, entity_id, detail) ON sigil.AUDIT_L
 GRANT INSERT (proof_id, outcome) ON sigil.PROOF_VIEW TO role_app;                                -- append only
 GRANT INSERT, DELETE, UPDATE (letter_grade, saved_at) ON sigil.GRADE_DRAFT TO role_app;
 GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/delete their own numbers
-GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
+GRANT INSERT (username, password_hash, role, student_id, instructor_id) ON sigil.APP_USER TO role_app;
+GRANT INSERT (student_id, university_id, first_name, last_name, email, date_of_birth) ON sigil.STUDENT TO role_app;
+GRANT INSERT (university_id, first_name, last_name, email) ON sigil.INSTRUCTOR TO role_app;
+GRANT UPDATE (password_hash, last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
 GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
 GRANT UPDATE (read_at, sent_at, channel) ON sigil.NOTIFICATION TO role_app;
 GRANT CREATE, SELECT, INSERT, UPDATE, DELETE ON sigil.sessions TO role_app;  -- login session store
