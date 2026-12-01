@@ -97,9 +97,14 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
     const letter = (cells[gradeCol] ?? "").toUpperCase();
     const student = byNetid.get(netid);
     if (!student) return errors.push(`Row ${row}: NetID "${cells[netidCol] ?? ""}" is not on this roster.`);
+    if (seen.has(student.student_id)) return errors.push(`Row ${row}: ${netid} is in the file more than one time.`);
+    // Template downloads emit empty letter_grade cells for open students; skip blanks so partial CSVs work.
+    if (letter === "") {
+      seen.add(student.student_id);
+      return;
+    }
     if (student.entry_state === "Submitted") return errors.push(`Row ${row}: ${netid} already has a final grade.`);
     if (!(LETTERS as readonly string[]).includes(letter)) return errors.push(`Row ${row}: "${cells[gradeCol] ?? ""}" is not a letter grade (A to F).`);
-    if (seen.has(student.student_id)) return errors.push(`Row ${row}: ${netid} is in the file more than one time.`);
     seen.add(student.student_id);
     grades.push({ student_id: student.student_id, letter_grade: letter });
   });
@@ -159,7 +164,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
     <section className="section" aria-labelledby="csv-import-heading">
       <h2 id="csv-import-heading">Import grades from a CSV file</h2>
       <p className="muted small">
-        Use the columns netid and letter_grade. The grades are saved as drafts. Do a check of the drafts, then submit them.
+        Use the columns netid and letter_grade. Leave letter_grade empty to skip a student. The grades are saved as drafts. Do a check of the drafts, then submit them.
       </p>
       <div className="row">
         <button type="button" className="btn-secondary" onClick={downloadTemplate}>

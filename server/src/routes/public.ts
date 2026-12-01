@@ -47,14 +47,14 @@ export const publicRouter = Router();
 const CheckpointQuery = z.object({
   university_id: z
     .string()
-    .regex(/^[1-9]\d{0,9}$/, "Must be a positive whole number")
-    .refine((v) => Number(v) <= 2147483647, "Must be a positive whole number") // MySQL INT max
+    .regex(/^[1-9]\d{0,9}$/, "must be a positive whole number")
+    .refine((v) => Number(v) <= 2147483647, "must be a positive whole number") // MySQL INT max
     .optional(),
-  term: z.string().trim().max(50, "Is too long").optional(),
+  term: z.string().trim().max(50, "is too long").optional(),
   // Comma list of checkpoint ids: the verifier asks only for the roots it needs.
   ids: z
     .string()
-    .regex(/^[1-9]\d{0,9}(,[1-9]\d{0,9}){0,49}$/, "Must be up to 50 checkpoint IDs, separated by commas")
+    .regex(/^[1-9]\d{0,9}(,[1-9]\d{0,9}){0,49}$/, "must be up to 50 checkpoint IDs, separated by commas")
     .optional(),
 });
 
