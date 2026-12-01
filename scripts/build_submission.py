@@ -96,15 +96,18 @@ def main():
     # This is a real server export, including data, routines and triggers.
     mysql_path = Path(args.mysql)
     dump = str(mysql_path.with_name('mysqldump.exe' if mysql_path.suffix.lower()=='.exe' else 'mysqldump')) if mysql_path.parent != Path('.') else 'mysqldump'
-    result = subprocess.run([dump,*connection,'--routines','--triggers','--no-tablespaces',
+    result = subprocess.run([dump,*connection,'--routines','--triggers','--events','--no-tablespaces',
         '--set-gtid-purged=OFF','--add-drop-database','--databases','sigil'],check=True,capture_output=True,text=True,encoding='utf-8')
     exported = re.sub(r'/\*!\d+ DEFINER=`[^`]+`@`[^`]+`\*/', '', result.stdout)
     exported = re.sub(r'DEFINER=`[^`]+`@`[^`]+`\s*', '', exported)
+    # Drop db-setup's "already loaded" marker: an imported export must still let
+    # `db:setup --if-empty` re-sign checkpoints with the operator's SIGNING_SECRET.
+    exported = re.sub(r" COMMENT='sigil-setup-v\d+'", '', exported)
     # Windows folds table names to lower case. Preserve the team's upper-case
     # identifiers so this export also imports on case-sensitive Linux MySQL.
     names = {name.lower():name for name in tables + ['COURSE_CONTEXT']}
     exported = re.sub(r'`([^`]+)`', lambda m:'`'+names.get(m[1].lower(),m[1])+'`',exported)
-    bundle = ['-- Sigil Milestone 3: actual MySQL export plus tested application queries.',
+    bundle = ['-- Sigil: actual MySQL export plus tested application queries.',
               '-- WARNING: importing recreates the disposable sigil database.', exported]
     for path in sorted((ROOT / 'sql/04_queries').glob('*.sql')):
         bundle += [f'\n-- Application queries: {path.name}\n',path.read_text(encoding='utf-8')]

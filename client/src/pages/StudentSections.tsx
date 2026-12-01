@@ -152,7 +152,7 @@ export function Phones() {
   return (
     <section className="section" aria-labelledby="phones-heading">
       <h2 id="phones-heading">Contact phone numbers</h2>
-      <p className="muted small">Your university uses these to reach you about grade corrections. Up to 5.</p>
+      <p className="muted small">Phone numbers on your student record. Only you can see and change them here. Up to 5.</p>
       <form className="row" onSubmit={add}>
         <label htmlFor="new-phone" className="sr-only">
           New phone number

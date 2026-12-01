@@ -438,6 +438,7 @@ describe("student phone numbers", () => {
     expect(added.status).toBe(201);
     expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0199" })).status).toBe(409);
     expect((await student.post("/api/student/phones").send({ phone_number: "call me" })).status).toBe(400);
+    expect((await student.post("/api/student/phones").send({ phone_number: "1-----2" })).status).toBe(400);
     // 16 characters would be truncated by VARCHAR(15), so it is refused instead.
     expect((await student.post("/api/student/phones").send({ phone_number: "+123456789012345" })).status).toBe(400);
     expect((await student.post("/api/student/phones").send({ phone_number: "+12345678901234" })).status).toBe(201);

@@ -106,7 +106,8 @@ const NewPhone = z
       .string()
       .trim()
       .max(15, "can be at most 15 characters")
-      .regex(/^\+?[0-9][0-9 ()-]{5,13}[0-9]$/, "should be digits, with optional +, spaces, dashes or brackets (7-15 characters)"),
+      .regex(/^\+?[0-9][0-9 ()-]*[0-9]$/, "should be digits, with optional +, spaces, dashes or brackets")
+      .refine((v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")), "should have 7 to 15 digits"),
   })
   .strict();
 
