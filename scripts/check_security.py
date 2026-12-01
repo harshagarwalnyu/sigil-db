@@ -36,7 +36,7 @@ def main() -> None:
     args = parser.parse_args()
     if not args.container and not args.mysql:
         parser.error("give --container or --mysql")
-    root_pw = os.environ["MYSQL_PWD"]
+    root_pw = os.environ.get("MYSQL_PWD", "")
     failures = []
 
     def root(sql):
@@ -156,34 +156,75 @@ def main() -> None:
             "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
             label="sigil_app: update login counters")
-    allowed("sigil_app", "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) "
-            "SELECT student_id, university_id, first_name, last_name, email, date_of_birth FROM STUDENT WHERE FALSE;",
-            label="sigil_app: create a student profile")
-    allowed("sigil_app", "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
-            "SELECT university_id, first_name, last_name, email FROM INSTRUCTOR WHERE FALSE;",
-            label="sigil_app: create an instructor profile")
+    # Use valid writes against real profiles and accounts. A rollback also keeps a
+    # failed privilege check from leaving behind a change.
+    registrar_id = root("SELECT user_id FROM APP_USER WHERE username = 'registrar1';")
+    local_student = root("SELECT user_id FROM APP_USER WHERE username = 'student1';")
+    foreign_student = root("SELECT user_id FROM APP_USER WHERE username = 'student2';")
+    foreign_profile = root(
+        "SELECT s.student_id FROM STUDENT s LEFT JOIN APP_USER a USING (student_id) "
+        "WHERE s.university_id <> 1 AND a.user_id IS NULL ORDER BY s.student_id LIMIT 1;"
+    )
+    hash_sql = "'$2b$10$" + "A" * 53 + "'"
     account_columns = "username, password_hash, role, student_id, instructor_id"
-    allowed("sigil_app", f"INSERT INTO APP_USER ({account_columns}) SELECT {account_columns} FROM APP_USER WHERE FALSE;",
-            label="sigil_app: create an account")
-    allowed("sigil_app", "START TRANSACTION; "
-            "SELECT a.user_id FROM APP_USER a LEFT JOIN STUDENT s ON s.student_id = a.student_id "
-            "LEFT JOIN INSTRUCTOR i ON i.instructor_id = a.instructor_id "
-            "WHERE a.user_id = 1 AND ((a.role = 'student' AND s.university_id = 1) OR "
-            "(a.role = 'instructor' AND i.university_id = 1)) FOR UPDATE; ROLLBACK;", 1,
-            "sigil_app: lock a scoped account")
-    allowed("sigil_app", "UPDATE APP_USER SET password_hash = '', failed_logins = 0, locked_until = NULL WHERE user_id = -1;",
-            label="sigil_app: reset a password")
-    allowed("sigil_app", "UPDATE APP_USER SET failed_logins = 0, locked_until = NULL WHERE user_id = -1;",
-            label="sigil_app: unlock an account")
-    denied("sigil_app", f"INSERT INTO APP_USER ({account_columns}, university_id) "
-           f"SELECT {account_columns}, university_id FROM APP_USER WHERE FALSE;")
-    invalid_registrar = run(args, "sigil_app", pw["sigil_app"],
-                            f"START TRANSACTION; INSERT INTO APP_USER ({account_columns}) "
-                            "VALUES (CONCAT('check_', UUID()), REPEAT('x', 60), 'registrar', NULL, NULL); ROLLBACK;")
-    if invalid_registrar.returncode and invalid_registrar.stderr.startswith("ERROR 3819"):
-        print("ok   constraint  sigil_app: account shape prevents registrar creation")
+    denied("sigil_app", f"START TRANSACTION; UPDATE APP_USER SET password_hash = {hash_sql} "
+           f"WHERE user_id = {registrar_id}; ROLLBACK;")
+    denied("sigil_app", f"START TRANSACTION; INSERT INTO APP_USER ({account_columns}) "
+           f"VALUES ('check_direct', {hash_sql}, 'student', {foreign_profile}, NULL); ROLLBACK;")
+    denied("sigil_app", "START TRANSACTION; "
+           "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) "
+           "SELECT MAX(student_id) + 1, 1, 'Check', 'Direct', 'check.direct@example.test', '2000-01-01' FROM STUDENT; "
+           "ROLLBACK;")
+    denied("sigil_app", "START TRANSACTION; INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
+           "VALUES (1, 'Check', 'Direct', 'check.direct@example.test'); ROLLBACK;")
+
+    suffix = secrets.token_hex(5)
+    student_name, instructor_name = f"check_s_{suffix}", f"check_i_{suffix}"
+    result = run(args, "sigil_app", pw["sigil_app"], f"""
+        START TRANSACTION;
+        CALL create_student_profile({registrar_id}, 'Check', 'Student', '{student_name}@example.test',
+                                    '2000-01-01', NULL, @student_id);
+        CALL create_instructor_profile({registrar_id}, 'Check', 'Instructor', '{instructor_name}@example.test',
+                                       @instructor_id);
+        CALL create_student_account({registrar_id}, '{student_name}', {hash_sql}, @student_id);
+        CALL create_instructor_account({registrar_id}, '{instructor_name}', {hash_sql}, @instructor_id);
+        SET @student_user_id = (SELECT user_id FROM APP_USER WHERE username = '{student_name}');
+        UPDATE APP_USER SET failed_logins = 1 WHERE user_id = @student_user_id;
+        CALL unlock_account({registrar_id}, @student_user_id);
+        CALL reset_account_password({registrar_id}, @student_user_id, {hash_sql});
+        SELECT COUNT(*) FROM AUDIT_LOG
+        WHERE actor_user_id = {registrar_id} AND JSON_EXTRACT(detail, '$.universityId') = 1
+          AND ((entity = 'STUDENT' AND entity_id = @student_id AND action = 'student_created')
+            OR (entity = 'INSTRUCTOR' AND entity_id = @instructor_id AND action = 'instructor_created')
+            OR (entity = 'APP_USER' AND entity_id = @student_user_id
+                AND action IN ('account_created', 'account_password_reset', 'account_unlocked'))
+            OR (entity = 'APP_USER' AND action = 'account_created'
+                AND entity_id = (SELECT user_id FROM APP_USER WHERE username = '{instructor_name}')));
+        ROLLBACK;
+    """)
+    if result.returncode or result.stdout.splitlines()[-1:] != ["6"]:
+        failures.append(f"sigil_app: all six account routines should work and audit their writes: {result.stderr.strip()!r}")
     else:
-        failures.append("sigil_app: registrar INSERT should fail the account shape constraint")
+        print("ok   allowed  sigil_app: all six registrar account routines and their audit entries")
+    if root(f"SELECT COUNT(*) FROM APP_USER WHERE username IN ('{student_name}', '{instructor_name}');") != "0":
+        failures.append("Account writes escaped their caller transaction")
+
+    def rejected_call(sql, errno):
+        r = run(args, "sigil_app", pw["sigil_app"], f"START TRANSACTION; {sql}; ROLLBACK;")
+        if r.returncode and r.stderr.strip().startswith(f"ERROR {errno} (45000)") and \
+                r.stderr.strip().endswith("Account operation failed"):
+            print(f"ok   rejected {sql.split('(')[0]} ({errno})")
+        else:
+            failures.append(f"Expected a generic account error {errno} for {sql}, got {r.stderr.strip()!r}")
+
+    for target in (registrar_id, foreign_student):
+        rejected_call(f"CALL reset_account_password({registrar_id}, {target}, {hash_sql})", 51004)
+        rejected_call(f"CALL unlock_account({registrar_id}, {target})", 51004)
+    rejected_call(f"CALL create_student_account({registrar_id}, 'check_foreign', {hash_sql}, {foreign_profile})", 51004)
+    rejected_call(f"CALL unlock_account({local_student}, {local_student})", 51003)
+    rejected_call(f"CALL reset_account_password({registrar_id}, {local_student}, 'invalid')", 51000)
+    denied("sigil_app", "CALL account_registrar_scope(1, @university_id);")
+    denied("registrar1", f"CALL unlock_account({registrar_id}, {local_student});")
     for column in ("user_id", "username", "role", "student_id", "instructor_id", "university_id"):
         denied("sigil_app", f"UPDATE APP_USER SET {column} = {column} WHERE user_id = -1;")
     for table, key in (("APP_USER", "user_id"), ("STUDENT", "student_id"), ("INSTRUCTOR", "instructor_id")):

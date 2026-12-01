@@ -111,6 +111,11 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
   return { grades, errors };
 }
 
+export function gradeCsvTemplate(roster: RosterRow[]): string {
+  const rows = roster.filter((s) => s.netid && s.entry_state !== "Submitted").map((s) => `${s.netid},`);
+  return ["netid,letter_grade", ...rows].join("\r\n") + "\r\n";
+}
+
 export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsavedEdits, onStart, onAbort, onImported }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rowErrors, setRowErrors] = useState<string[]>([]);
@@ -118,8 +123,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
 
   // A CSV template with every student who can still get a grade.
   function downloadTemplate() {
-    const rows = roster.filter((s) => s.netid && s.entry_state !== "Submitted").map((s) => `${s.netid},`);
-    const blob = new Blob([["netid,letter_grade", ...rows].join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([gradeCsvTemplate(roster)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${courseCode.replace(/[^\w-]+/g, "_")}-grades-template.csv`;
