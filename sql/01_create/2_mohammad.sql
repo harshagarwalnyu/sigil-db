@@ -37,6 +37,8 @@ create TABLE DISCLOSURE_PROOF (
 create TABLE STUDENT_PHONE(
     student_id      INT         NOT NULL,
     phone_number    VARCHAR(15) NOT NULL,
+    -- One stored form per number (+ and digits), so formatted copies cannot be duplicate rows.
+    CHECK (phone_number REGEXP '^[+]?[0-9]{7,15}$'),
     PRIMARY KEY(student_id, phone_number),
     FOREIGN KEY(student_id) REFERENCES STUDENT(student_id)
 );
