@@ -61,9 +61,10 @@ export function sameOriginWrites(req: Request, _res: Response, next: NextFunctio
   } catch {
     return next(crossSite());
   }
-  const expectedHost = config.appOrigin ? new URL(config.appOrigin).host : req.get("host");
+  const expected = config.appOrigin ? new URL(config.appOrigin) : null;
   // In development the Vite server on another localhost port proxies to the API.
   const devLocal = !config.isProduction && LOCAL_HOSTS.has(from.hostname);
-  if (from.host !== expectedHost && !devLocal) return next(crossSite());
+  const sameSiteOrigin = expected ? from.origin === expected.origin : from.host === req.get("host");
+  if (!sameSiteOrigin && !devLocal) return next(crossSite());
   next();
 }

@@ -38,8 +38,10 @@ export function InstructorGrades() {
   const [entries, setEntries] = useState<Record<number, string>>({});
   const [search, setSearch] = useState("");
   const [stateFilter, setStateFilter] = useState<"" | "Missing" | "Draft" | "Submitted">("");
-  // Last loaded roster: keeps the CSV import (and its result message) on screen while the roster reloads.
-  const [lastData, setLastData] = useState<Roster | null>(null);
+  // Last loaded roster for this path: keeps the CSV import on screen while the same course reloads,
+  // without leaking another course's roster across navigation.
+  const [lastLoaded, setLastLoaded] = useState<{ path: string; data: Roster } | null>(null);
+  const [synced, setSynced] = useState<{ path: string; data: Roster | null }>({ path, data: null });
   const action = useAction();
   // True from CSV file selection, save or submit until the refreshed roster is applied, so no edit
   // or write uses stale entries while the roster reloads.
@@ -49,17 +51,29 @@ export function InstructorGrades() {
   // The server rejects late saves too; this makes an open page read-only once the deadline passes.
   // seconds_left comes from the database clock, so the browser's time zone doesn't matter.
   const [closesAt, setClosesAt] = useState<number | null>(null);
-  const isOpen = Boolean(data?.course.open) && (closesAt === null || now < closesAt);
 
-  // Start from the saved drafts each time the roster loads.
+  if (synced.path !== path || synced.data !== data) {
+    setSynced({ path, data });
+    setEntries(
+      data ? Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])) : {},
+    );
+    if (synced.path !== path) {
+      setClosesAt(null);
+      setRefreshing(false);
+    }
+  }
+
+  const isOpen = Boolean(data?.course.open) && (closesAt === null || now < closesAt);
+  const csvData = data ?? (lastLoaded?.path === path ? lastLoaded.data : null);
+
+  // Sync deadline and fallback CSV roster when a roster loads.
   useEffect(() => {
     if (!data) return;
     setRefreshing(false);
-    setLastData(data);
+    setLastLoaded({ path, data });
     const left = data.course.seconds_left;
     setClosesAt(left === null || left === undefined ? null : Date.now() + Number(left) * 1000);
-    setEntries(Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])));
-  }, [data]);
+  }, [data, path]);
   useEffect(() => {
     if (apiError) setRefreshing(false);
   }, [apiError]);
@@ -323,12 +337,14 @@ export function InstructorGrades() {
           </>
         )}
       </PageState>
-      {lastData && (
+      {csvData && (
         <GradeCsvImport
-          courseId={courseId ?? ""}
-          courseCode={lastData.course.course_code}
-          roster={lastData.roster}
+          key={csvData.course.course_id}
+          courseId={String(csvData.course.course_id)}
+          courseCode={csvData.course.course_code}
+          roster={csvData.roster}
           disabled={!isOpen || busy}
+          templateDisabled={busy || loading}
           unsavedEdits={changed}
           onStart={() => setRefreshing(true)}
           onAbort={() => setRefreshing(false)}

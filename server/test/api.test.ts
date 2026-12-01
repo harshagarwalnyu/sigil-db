@@ -422,6 +422,10 @@ describe("role screens", () => {
       .post("/api/student/proofs")
       .send({ grade_ids: [gradeId], organization_name: "Acme", contact_email: "hr@acme.test", expires_in_days: 7 });
     expect(made.status).toBe(201);
+    const probe = await agent
+      .post("/api/student/proofs")
+      .send({ grade_ids: [other!.grade_id], organization_name: "Other Org", contact_email: "hr@acme.test", expires_in_days: 7 });
+    expect(probe.status).toBe(400);
     const [stored] = await query<{ share_token: string }>("SELECT share_token FROM DISCLOSURE_PROOF WHERE proof_id = ?", [made.body.proof_id]);
     expect(stored!.share_token).not.toBe(made.body.token); // only the hash is kept
     const seen = await request(app).get(`/api/public/proofs/${made.body.token}`);
@@ -526,10 +530,13 @@ describe("role screens", () => {
     expect(byTerm.status).toBe(200);
     const ids = (rows: { grade_id: number }[]) => rows.map((r) => r.grade_id).sort((a, b) => a - b);
     expect(ids(byTerm.body.rows)).toEqual(ids(everything.filter((r) => r.term === term)));
-    const all = (await registrar.get("/api/registrar/ledger?q=CS205")).body.rows as { term: string; entry_type: string }[];
+    const springQ = encodeURIComponent("Spring 2026");
+    const all = (await registrar.get(`/api/registrar/ledger?term=${springQ}`)).body.rows as { term: string; entry_type: string }[];
+    expect(all.length).toBeGreaterThan(0);
     for (const type of ["Original", "Correction", "Superseded"]) {
-      const res = await registrar.get(`/api/registrar/ledger?q=CS205&type=${type}`);
+      const res = await registrar.get(`/api/registrar/ledger?term=${springQ}&type=${type}`);
       expect(res.status).toBe(200);
+      expect(res.body.rows.length).toBeGreaterThan(0);
       expect(res.body.rows.length).toBe(all.filter((r) => r.entry_type === type).length);
       expect(res.body.rows.every((r: { entry_type: string }) => r.entry_type === type)).toBe(true);
     }

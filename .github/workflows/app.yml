@@ -63,6 +63,8 @@ jobs:
           # Seed expiry dates are fixed; move demo proof 1 into the future so this check never goes stale.
           docker compose exec -T db mysql -uroot sigil -e "UPDATE DISCLOSURE_PROOF SET expires_at = NOW() + INTERVAL 30 DAY, status = 'active' WHERE proof_id = 1"
           curl -fs localhost:3000/api/public/proofs/demo-token-1 | grep -q '"status":"Valid"'
+          curl -fs -H 'Content-Type: application/json' -d '{"token":"demo-token-1"}' \
+            localhost:3000/api/public/proofs/lookup | grep -q '"status":"Valid"'
           echo "PASS"
       - name: Logs on failure
         if: failure()

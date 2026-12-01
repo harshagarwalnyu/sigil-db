@@ -66,3 +66,9 @@ must be restricted before deployment: examples and tests run as an administrator
 and triggers are not a replacement for application authorization or least-privilege
 GRANTs. Course/instructor university reassignment and concurrent checkpoint
 publication also require controlled administrative/application workflows.
+
+## Live deployment and post-Milestone-4 security boundaries
+
+- **Hosted vs self-managed privileges:** Heroku JawsDB provisions a single schema-owner database account without `CREATE USER` or `CREATE ROLE`, so live deployment relies on SQL triggers and Express middleware (`sql/05_security/grants.sql` + `scripts/check_security.py` demonstrate DB-role isolation on self-managed MySQL 8.4). Re-running `npm run db:setup -- --reset` drops and recreates the stored routines, so `sql/05_security/grants.sql` must be re-applied afterward on self-managed MySQL so `role_app` retains `EXECUTE` on the five API routines.
+- **Production environment configuration:** `NODE_ENV=production` refuses to start with a missing, `< 32`-character, or demo `SIGNING_SECRET`. Set `APP_ORIGIN` in production so `sameOriginWrites` checks full `scheme + host[:port]` instead of relying on the request `Host` header, and set `DEMO_MODE=false` with rotated account passwords before any non-demo deployment.
+- **Documented snapshot vs `main`:** `Milestone4.pdf` and `report-evidence/test-results.txt` reflect earlier pre-hardening checkpoints; `main` since added scoped 5-routine `EXECUTE` grants, fragment proof links (`#t=…`) paired with `POST /api/public/proofs/lookup`, per-request `APP_USER` session revalidation, stricter CSRF (`Sec-Fetch-Site` + `sigil.sid` origin check), and 1-minute `PROOF_VIEW` deduplication (65+ automated tests).

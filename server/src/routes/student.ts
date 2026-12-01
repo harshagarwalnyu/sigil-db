@@ -262,6 +262,16 @@ studentRouter.post(
       withLock(db, "sigil-ids:proof", async () => {
         await db.query("START TRANSACTION");
         try {
+          // Check grade ownership, sealing and currentness before looking up VERIFIER so invalid
+          // grade IDs cannot be used to probe existing verifier emails or organizations.
+          const [[owned]] = (await db.query(
+            `SELECT COUNT(*) AS n FROM GRADE g
+             WHERE g.grade_id IN (?) AND g.student_id = ? AND g.checkpoint_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)`,
+            [gradeIds, studentId],
+          )) as unknown as [{ n: number }[]];
+          if (Number(owned?.n ?? 0) !== gradeIds.length)
+            throw new HttpError(400, "A proof can have only your current sealed grades. Reload and select again.");
           let verifierId = body.verifier_id;
           if (verifierId !== undefined) {
             const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ?", [verifierId])) as unknown as [

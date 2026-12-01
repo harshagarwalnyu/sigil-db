@@ -20,6 +20,7 @@ interface Props {
   courseCode: string;
   roster: RosterRow[];
   disabled: boolean;
+  templateDisabled?: boolean;
   unsavedEdits: boolean;
   onStart: () => void;
   onAbort: () => void;
@@ -111,7 +112,7 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
   return { grades, errors };
 }
 
-export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsavedEdits, onStart, onAbort, onImported }: Props) {
+export function GradeCsvImport({ courseId, courseCode, roster, disabled, templateDisabled = false, unsavedEdits, onStart, onAbort, onImported }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rowErrors, setRowErrors] = useState<string[]>([]);
   const action = useAction();
@@ -167,7 +168,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
         Use the columns netid and letter_grade. Leave letter_grade empty to skip a student. The grades are saved as drafts. Do a check of the drafts, then submit them.
       </p>
       <div className="row">
-        <button type="button" className="btn-secondary" onClick={downloadTemplate}>
+        <button type="button" className="btn-secondary" onClick={downloadTemplate} disabled={templateDisabled || action.busy}>
           Download CSV template
         </button>
         <button type="button" onClick={() => fileRef.current?.click()} disabled={disabled || unsavedEdits || action.busy}>

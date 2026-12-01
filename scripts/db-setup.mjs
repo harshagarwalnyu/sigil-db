@@ -137,7 +137,7 @@ async function connect(cfg) {
     if (err.code !== "ER_BAD_DB_ERROR") throw err;
     // Local MySQL without the database yet: create it, then connect to it.
     const admin = await mysql.createConnection({ ...cfg, database: undefined, ssl });
-    await admin.query(`CREATE DATABASE \`${cfg.database.replace(/`/g, "")}\``);
+    await admin.query(`CREATE DATABASE \`${cfg.database.replace(/`/g, "")}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`);
     await admin.end();
     return mysql.createConnection({ ...cfg, ssl });
   }

@@ -153,7 +153,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => navigate("/verify/demo-token-1", { state: { at: Date.now() } })}
+            onClick={() => navigate(proofLink("demo-token-1"), { state: { at: Date.now() } })}
           >
             Try demo proof
           </button>
