@@ -12,6 +12,9 @@ COURSE has no university_id: COURSE.instructor_id → INSTRUCTOR.instructor_id �
 
 **DISCLOSURE_PROOF**(proof_id [PK], student_id [FK] → STUDENT.student_id, verifier_id [FK] → VERIFIER.verifier_id, status, created_at, expires_at, share_token? [UK], revoked_at?)
 
+`share_token` stores the 64-character SHA-256 hex hash of the link token. The
+app puts the token itself in the `/verify#t=` fragment.
+
 **ENROLLMENT**(student_id [PK, FK] → STUDENT.student_id, course_id [PK, FK] → COURSE.course_id, enrolled_at)
 
 **GRADE**(grade_id [PK], student_id [FK] → STUDENT.student_id, course_id [FK] → COURSE.course_id, checkpoint_id? [FK] → MERKLE_CHECKPOINT.checkpoint_id, supersedes_grade_id? [FK, UK] → GRADE.grade_id, letter_grade, salt, leaf_hash [UK], leaf_index?, change_reason?, recorded_at)
@@ -47,3 +50,9 @@ These support the web app rather than the grade model above, so they are not in 
 **NOTIFICATION**(notification_id [PK], student_id [FK] → STUDENT.student_id, grade_id [FK] → GRADE.grade_id, kind, created_at, read_at?, sent_at?, channel?). CHECK: sent_at and channel are both NULL or both set.
 
 Added indexes (chosen from EXPLAIN on the app's queries): MERKLE_CHECKPOINT(term, university_id, version_no), CORRECTION_REQUEST(status, grade_id), DISCLOSURE_PROOF(status, expires_at), GRADE(student_id, course_id).
+
+The runtime `sessions` table is outside the 17 relations in the submitted
+schema. [Database setup](../scripts/db-setup.mjs) creates it after loading the
+seed data and recreates it after a reset.
+
+**sessions**(session_id [PK], expires, data?)

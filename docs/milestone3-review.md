@@ -1,8 +1,8 @@
 # Milestone 3 review
 
 Reviewed against `Milestone 3_DB setup and SQL.docx-4.pdf`, pages 1-5.
-This is an estimate of technical readiness, not a grade from course staff or a
-verification of the student's final report/Gradescope submission.
+This review records the technical assessment before the Milestone 3 submission.
+See the [implementation notes](implementation-notes.md) for the current app.
 
 | Rubric item | Points | Evidence / remaining condition |
 |---|---:|---|
@@ -59,7 +59,7 @@ repository alone does not establish a complete Milestone 3 submission.
 | 11-12: publication/audit | mohammad.sql: next version, exact leaf batch, full historical ledger, text/term filtering; publish_checkpoint. |
 | 13-16: verifier/mobile | harsh.sql: token lookup, failure status, current disclosed grades, ordered leaves, registry root-prefix filtering, sharing/revocation. |
 
-## Still required before submission
+## Milestone 3 submission checklist at the time of review
 
 1. Finish REPORT.pdf with all team names/NetIDs and database-host details.
 2. Include actual schema screenshots, row-count screenshots, and readable sample
@@ -75,15 +75,10 @@ The rubric explicitly deducts five points for not submitting a .sql file and
 two points for a Word/handwritten report. Those penalties should not be added
 to speculative deductions for a report that has not yet been reviewed.
 
-## Practical limits, separate from SQL milestone completion
+## Limits of the Milestone 3 SQL
 
-The web application, university SSO, signature generation/verification, trusted-key
-distribution, Merkle-path export, QR/file/CSV interfaces and email delivery are
-not implemented here. Seed signatures and keys are labeled fixtures. SQL proof
-validity checks current database state, not cryptography. Offline inclusion
-proofs cannot establish live revocation or currentness without fresh trusted
-state. Production additionally needs restricted accounts, authenticated actor
-IDs, collision-safe ID allocation, and controlled concurrent publication and
-course/instructor reassignment. Do not present these as already implemented in
-REPORT.pdf. MySQL is temporary local hosting; no Windows service/cloud instance
-has been configured by this work.
+The Milestone 3 SQL used fixture keys and signatures. Its proof validity
+function checks current database state. The web app now supplies authentication,
+checkpoint signing, online proof verification, QR links, CSV import and export,
+and optional email notifications. See the [Milestone 4 report](../Milestone4.pdf)
+and the [current security controls](../README.md#security).
