@@ -160,6 +160,7 @@ export function StudentProofs() {
                     type="search"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
+                    className="proof-search"
                     placeholder="Organization or course code"
                   />
                 </label>
@@ -229,6 +230,7 @@ export function StudentProofs() {
                               busyLabel="Revoking…"
                               question="Stop this proof link? You cannot undo this action."
                               danger
+                              modal
                               disabled={action.busy || refreshing}
                               onConfirm={() => revoke(p.proof_id)}
                             />

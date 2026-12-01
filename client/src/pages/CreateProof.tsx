@@ -149,7 +149,7 @@ export function CreateProof() {
               {copied ?? ""}
             </span>
           </div>
-          <QrCode value={link} alt={`QR code for your proof link: ${link}`} />
+          <QrCode value={link} />
         </div>
         <p>
           <Link to="/student/proofs">See all my proof links</Link>

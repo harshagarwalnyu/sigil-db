@@ -122,6 +122,7 @@ a:hover { text-decoration-thickness: 2px; }
 }
 
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+main h1:focus:not(:focus-visible) { outline: none; }
 main:focus-visible { outline-offset: -3px; }
 
 .skip-link {
@@ -175,13 +176,15 @@ main:focus-visible { outline-offset: -3px; }
   letter-spacing: -.04em;
   text-decoration: none;
 }
-.topbar nav, .topbar-user {
+.topbar-menu, .topbar nav, .topbar-user {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s-1);
   min-inline-size: 0;
 }
+.topbar-menu { inline-size: 100%; gap: var(--s-2) var(--s-6); }
+.topbar button.menu-toggle { display: none; }
 .topbar nav a, .topbar-user > a, .topbar-user button.btn-link {
   display: inline-flex;
   align-items: center;
@@ -351,6 +354,8 @@ button.btn-link, button.link { min-block-size: var(--target-small); padding: var
   background: var(--panel);
   box-shadow: var(--shadow);
 }
+.table-wrap-grow { max-block-size: none; }
+.table-scroll-hint { margin-block: 0 var(--s-2); }
 .table-wrap:focus-visible { outline-offset: -3px; }
 table { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); }
 th, td {
@@ -375,6 +380,16 @@ tbody tr:last-child td { border-block-end: 0; }
 .number, .stats strong, .grade-letter, .progress-wrap { font-variant-numeric: tabular-nums; }
 caption { padding: var(--s-3) var(--s-4); text-align: start; color: var(--muted); }
 .table-actions { white-space: nowrap; }
+.confirm-dialog {
+  margin: auto;
+  inline-size: min(30rem, calc(100% - 2 * var(--gutter)));
+  color: var(--text);
+  white-space: normal;
+}
+.confirm-dialog .confirm-question { flex-basis: 100%; }
+.roster-grade { min-inline-size: calc(5ch + var(--s-3) + var(--s-6) + 2px); }
+.roster-action-status { min-block-size: 2lh; margin-block-start: var(--s-2); }
+.toolbar .proof-search { inline-size: min(18rem, 100%); }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .muted { color: var(--muted); }
 .error { color: var(--bad); }
@@ -561,6 +576,7 @@ button.banner-close { min-inline-size: var(--target-small); }
   background: var(--info-bg);
   color: var(--muted-on-tint);
 }
+.verify .demo-note { margin-block-end: var(--s-4); }
 .demo-helper {
   display: grid;
   gap: var(--s-2);
@@ -648,6 +664,11 @@ details summary:hover { color: var(--text); text-decoration: underline; }
 .filters, .toolbar { margin-block: var(--s-4); }
 .toolbar { justify-content: space-between; }
 :is(.filters, .toolbar) label { min-inline-size: min(11rem, 100%); max-inline-size: 100%; }
+.registrar-ledger table { min-inline-size: 68rem; }
+.registrar-ledger :is(th, td):nth-child(3) { min-inline-size: 11rem; }
+.registrar-ledger :is(th, td):nth-child(4) { min-inline-size: 8rem; white-space: nowrap; }
+.registrar-ledger :is(th, td):nth-child(5) { min-inline-size: 5rem; white-space: nowrap; }
+.registrar-ledger :is(th, td):nth-child(6) { inline-size: 22%; white-space: normal; }
 .hash-cell { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--s-2); }
 .hash-cell details { min-inline-size: 0; max-inline-size: 24ch; }
 .stats {
@@ -758,6 +779,8 @@ legend { padding-inline: var(--s-1); font-weight: 700; }
 }
 @media (max-width: 40rem) {
   .topbar-inner { gap: var(--s-2); }
+  .topbar button.menu-toggle { display: inline-flex; min-block-size: var(--target); color: var(--on-violet); }
+  .topbar-menu[data-open="false"] { display: none; }
   .topbar nav {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

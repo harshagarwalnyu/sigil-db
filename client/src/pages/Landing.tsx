@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { Role } from "../api";
 import { StatusBanner } from "../components/StatusBanner";
 import { useDocumentTitle } from "../components/useDocumentTitle";
-import { roleLabel, useDemoAccounts, useDemoLogin } from "../demo";
+import { useDemoAccounts, useDemoLogin } from "../demo";
 import { proofLink } from "../proofLink";
 
 const roles: Role[] = ["student", "instructor", "registrar"];
@@ -30,7 +30,7 @@ export function Landing() {
           <div className="demo-buttons">
             {accounts.map((account) => (
               <button key={account.role} type="button" className="btn-secondary" onClick={() => signInAs(account)} disabled={busy !== null}>
-                {busy === account.username ? "Signing in…" : `${roleLabel[account.role]} sign-in`}
+                {busy === account.username ? "Signing in…" : `Sign in as demo ${account.role}`}
               </button>
             ))}
             {demo.loading && <button type="button" disabled>Loading demo accounts…</button>}

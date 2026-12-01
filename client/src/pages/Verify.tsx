@@ -6,13 +6,14 @@
 // well on a phone (screen 16).
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner } from "../components/PageState";
 import { QrCode } from "../components/QrCode";
 import { Skeleton } from "../components/Skeleton";
 import { useDocumentTitle } from "../components/useDocumentTitle";
-import { copyText, formatUtc } from "../format";
+import { DemoDataNote } from "../demo";
+import { copyText, formatUtc, parseUtcMs } from "../format";
 import { checkGrade, type DisclosedGrade, type GradeCheck } from "../merkle";
 import { parseProofInput, proofLink, readProofToken } from "../proofLink";
 import { useApi } from "../useApi";
@@ -38,7 +39,7 @@ interface Result {
 interface CheckState {
   forData: Result;
   checks: GradeCheck[] | null;
-  error: string | null;
+  error: { retryable: boolean } | null;
 }
 
 type Registry = { checkpoints: { checkpoint_id: number; root_hash: string }[] };
@@ -48,6 +49,12 @@ interface Verdict {
   headline: string;
   text: string;
   note?: string;
+}
+
+const localDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function canRetry(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
 }
 
 const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…", revoked: "−" };
@@ -199,7 +206,7 @@ export function Verify() {
       const roots = await loadRoots(data.grades.map((g) => g.checkpoint_id));
       const results = await Promise.all(data.grades.map((g) => checkGrade(g, roots)));
       if (!cancelled) setCheckState({ forData: data, checks: results, error: null });
-    })().catch((e: Error) => !cancelled && setCheckState({ forData: data, checks: null, error: e.message }));
+    })().catch((error: unknown) => !cancelled && setCheckState({ forData: data, checks: null, error: { retryable: canRetry(error) } }));
     return () => {
       cancelled = true;
     };
@@ -251,13 +258,13 @@ export function Verify() {
         return {
           kind: "revoked",
           headline: "Proof link revoked",
-          text: "The student revoked this proof link, so the grades are hidden. Ask the student for a new proof link.",
+          text: "The student stopped this proof link. Ask the student for a new proof link.",
         };
       case "Expired":
         return {
           kind: "warn",
           headline: "Proof link expired",
-          text: "A proof link stops working after its expiry date. Ask the student for a new proof link.",
+          text: "This proof link has expired. Ask the student for a new proof link.",
         };
       case "Invalid or outdated grades":
         return {
@@ -270,7 +277,7 @@ export function Verify() {
     }
     if (n === 0) return { kind: "info", headline: "No grades disclosed", text: "This proof link has no grades." };
     if (checkError)
-      return { kind: "bad", headline: "The check did not finish", text: `An error occurred in your browser: ${checkError}` };
+      return { kind: "bad", headline: "The check did not finish", text: "Sigil could not check this proof." };
     if (checks === null)
       return { kind: "info", headline: "Checking…", text: "Your browser calculates each hash and signature again." };
     if (!merkleOk)
@@ -306,10 +313,12 @@ export function Verify() {
   }
 
   const v = data ? verdict(data) : null;
+  const expiresAt = parseUtcMs(data?.proof.expiresAt);
 
   return (
     <section className="verify">
       <PageHeader title="Verify a proof" subtitle="Your browser runs the checks. You do not have to trust our server." />
+      <DemoDataNote />
       {!token && (
         <>
           <ProofForm initial="" autoFocus />
@@ -319,7 +328,15 @@ export function Verify() {
         </>
       )}
       {loading && <Skeleton variant="card" />}
-      {apiError && <ErrorBanner error={apiError} onRetry={checkAgain} />}
+      {apiError?.status === 404 && (
+        <div className="verdict verdict-bad" role="status">
+          <h2>Proof link not found</h2>
+          <p>Check the proof link or ask the student for a new one.</p>
+        </div>
+      )}
+      {apiError && apiError.status !== 404 && (
+        <ErrorBanner error={apiError} onRetry={canRetry(apiError) ? checkAgain : undefined} />
+      )}
       {data && v && (
         <>
           <div className={`verdict verdict-${v.kind}`}>
@@ -331,10 +348,8 @@ export function Verify() {
             </h2>
             <p>{v.text}</p>
             {v.note && <p className="verdict-note">{v.note}</p>}
-            {checkError && (
-              <button type="button" className="btn-secondary" onClick={checkAgain}>
-                Try again
-              </button>
+            {checkError?.retryable && (
+              <button type="button" className="btn-secondary" onClick={checkAgain}>Try again</button>
             )}
             <p className="verdict-meta">
               {data.proof.student && (
@@ -342,7 +357,8 @@ export function Verify() {
                   Name on record: <strong>{data.proof.student}</strong> ·{" "}
                 </>
               )}
-              Shared with {data.proof.organization} · proof link expires {formatUtc(data.proof.expiresAt)}
+              The student chose to share this proof with <strong>{data.proof.organization}</strong>.
+              {expiresAt !== null && <> The link expiry date in your time zone is <time dateTime={new Date(expiresAt).toISOString()}>{localDate.format(expiresAt)}</time>.</>}
             </p>
           </div>
           <p className="sr-only" role="status" aria-atomic="true">
@@ -420,7 +436,7 @@ export function Verify() {
             </>
           )}
 
-          {token && (
+          {data.proof.status === "Valid" && (
             <div className="share-panel">
               <h2 className="section-title">Share this proof</h2>
               <div className="share-buttons">
@@ -436,7 +452,7 @@ export function Verify() {
               </div>
               <details>
                 <summary>Show QR code</summary>
-                <QrCode value={shareUrl} alt={`QR code for this proof link: ${shareUrl}`} />
+                <QrCode value={shareUrl} />
               </details>
             </div>
           )}

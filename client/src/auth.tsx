@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, newAuthGeneration, setUnauthorizedHandler, toApiError, type ApiError, type Role, type User } from "./api";
 import { ErrorBanner } from "./components/PageState";
 import { Skeleton } from "./components/Skeleton";
+import { signInPath } from "./returnTo";
 
 interface AuthState {
   user: User | null;
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [sessionExpired, setSessionExpired] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Bumped on every login/logout so a slower, older /auth/me answer can't
   // overwrite a newer sign-in or sign-out.
@@ -60,14 +62,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   userRef.current = user;
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      if (!userRef.current) return;
+      const currentUser = userRef.current;
+      if (!currentUser) return;
       generation.current += 1;
       setUser(null);
       setSessionExpired(true);
-      navigate("/login", { replace: true });
+      const home = homeFor[currentUser.role];
+      // Only carry a protected route forward. Public proof tokens stay in the fragment.
+      const onRolePage = location.pathname === home || location.pathname.startsWith(`${home}/`);
+      navigate(onRolePage ? signInPath(location) : "/login", { replace: true });
     });
     return () => setUnauthorizedHandler(null);
-  }, [navigate]);
+  }, [navigate, location]);
 
   async function login(username: string, password: string) {
     const d = await api<{ user: User }>("/auth/login", { method: "POST", body: { username, password } });
@@ -119,9 +125,10 @@ export function RestoreError() {
 // This is only for a smooth UI; the server enforces the same rules on every API call.
 export function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
   const { user, loading, restoreError } = useAuth();
+  const location = useLocation();
   if (loading) return <Skeleton />;
   if (restoreError) return <RestoreError />;
-  if (!user) return <Navigate to="/login" replace />;
-  if (user.role !== role) return <Navigate to={homeFor[user.role]} replace />;
+  if (!user) return <Navigate to={signInPath(location)} replace />;
+  if (user.role !== role) return <Navigate to={homeFor[user.role]} replace state={{ requiredRole: role }} />;
   return <>{children}</>;
 }

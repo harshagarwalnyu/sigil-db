@@ -122,7 +122,7 @@ publicRouter.get(
        WHERE username IN ('student1', 'instructor1', 'registrar1')
        ORDER BY FIELD(role, 'student', 'instructor', 'registrar')`,
     );
-    res.json({ enabled: accounts.length > 0, accounts });
+    res.json({ enabled: true, accounts });
   }),
 );
 

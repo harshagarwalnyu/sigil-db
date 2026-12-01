@@ -2,6 +2,7 @@
 // The browser reads the file; the rows go to the same drafts API as the grade form,
 // so the server checks enrollment, the deadline and each letter grade again.
 import { useRef, useState, type ChangeEvent } from "react";
+import { csvCell, downloadCsv } from "../csv";
 import { api } from "../api";
 import { ErrorBanner } from "../components/PageState";
 import { StatusBanner } from "../components/StatusBanner";
@@ -114,17 +115,21 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
 export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsavedEdits, onStart, onAbort, onImported }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rowErrors, setRowErrors] = useState<string[]>([]);
+  const [downloadNote, setDownloadNote] = useState("");
   const action = useAction();
 
   // A CSV template with every student who can still get a grade.
   function downloadTemplate() {
-    const rows = roster.filter((s) => s.netid && s.entry_state !== "Submitted").map((s) => `${s.netid},`);
-    const blob = new Blob([["netid,letter_grade", ...rows].join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${courseCode.replace(/[^\w-]+/g, "_")}-grades-template.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    const rows = roster.filter((s) => s.netid && s.entry_state !== "Submitted")
+      .map((s) => [s.netid, ""].map(csvCell).join(","));
+    const header = ["netid", "letter_grade"].map(csvCell).join(",");
+    const filename = `${courseCode.replace(/[^\w-]+/g, "_")}-grades-template.csv`;
+    try {
+      downloadCsv([header, ...rows].join("\r\n") + "\r\n", filename);
+      setDownloadNote(`Template download started (${filename}).`);
+    } catch {
+      setDownloadNote("The template download did not start. Try again.");
+    }
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -164,7 +169,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
     <section className="section" aria-labelledby="csv-import-heading">
       <h2 id="csv-import-heading">Import grades from a CSV file</h2>
       <p className="muted small">
-        Use the columns netid and letter_grade. Leave letter_grade empty to skip a student. The grades are saved as drafts. Do a check of the drafts, then submit them.
+        Use the columns netid and letter_grade. Leave letter_grade empty to skip a student. The grades are saved as drafts. Review the drafts, then submit them.
       </p>
       <div className="row">
         <button type="button" className="btn-secondary" onClick={downloadTemplate}>
@@ -175,6 +180,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
         </button>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="CSV file with grades" />
       </div>
+      <div className="muted small" role="status">{downloadNote}</div>
       {roster.filter((s) => s.netid && s.entry_state !== "Submitted").length > MAX_ROWS && (
         <p className="muted small">The template has more than {MAX_ROWS} rows. Split it into files of {MAX_ROWS} rows or fewer before you import.</p>
       )}

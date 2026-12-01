@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Route, Routes, useLocation, useMatch, useNavig
 import type { Role } from "./api";
 import { homeFor, RequireRole, RestoreError, useAuth } from "./auth";
 import { PageHeader } from "./components/PageHeader";
+import { StatusBanner } from "./components/StatusBanner";
 import { Skeleton } from "./components/Skeleton";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { roleLabel } from "./demo";
@@ -39,6 +40,10 @@ const roleLinks: Record<Role, { to: string; label: string }[]> = {
 function Shell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { key: locationKey } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => setMenuOpen(false), [locationKey]);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
   async function onSignOut() {
@@ -52,46 +57,56 @@ function Shell() {
   }
 
   return (
-    <header className="topbar">
+    <header className="topbar" onKeyDown={(event) => {
+      if (event.key === "Escape" && menuOpen) {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    }}>
       <div className="topbar-inner">
         <div className="topbar-branding">
           <Link to="/" className="brand">Sigil</Link>
           <p className="topbar-tagline">NYU Tandon School of Engineering · Grade Ledger</p>
+          <button ref={menuButton} className="menu-toggle btn-link" type="button" aria-expanded={menuOpen} aria-controls="main-menu" onClick={() => setMenuOpen(!menuOpen)}>
+            Menu
+          </button>
         </div>
-        <nav aria-label="Main">
-          {user && (
-            <NavLink to={homeFor[user.role]} end>
-              Home
-            </NavLink>
-          )}
-          {user &&
-            roleLinks[user.role].map((l) => (
-              <NavLink key={l.to} to={l.to}>
-                {l.label}
+        <div id="main-menu" className="topbar-menu" data-open={menuOpen}>
+          <nav aria-label="Main">
+            {user && (
+              <NavLink to={homeFor[user.role]} end>
+                Home
               </NavLink>
-            ))}
-          <NavLink to="/verify">Verify a proof</NavLink>
-          <NavLink to="/registry">Checkpoint registry</NavLink>
-        </nav>
-        <div className="topbar-user">
-          <ThemeToggle />
-          {user ? (
-            <>
-              <span className="topbar-who">
-                {user.displayName ?? user.username} · {roleLabel[user.role]}
-              </span>
-              {signOutError && (
-                <span className="error" role="alert">
-                  {signOutError}
+            )}
+            {user &&
+              roleLinks[user.role].map((l) => (
+                <NavLink key={l.to} to={l.to}>
+                  {l.label}
+                </NavLink>
+              ))}
+            <NavLink to="/verify">Verify a proof</NavLink>
+            <NavLink to="/registry">Checkpoint registry</NavLink>
+          </nav>
+          <div className="topbar-user">
+            <ThemeToggle />
+            {user ? (
+              <>
+                <span className="topbar-who">
+                  {user.displayName ?? user.username} · {roleLabel[user.role]}
                 </span>
-              )}
-              <button type="button" className="btn-link" onClick={onSignOut}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <NavLink to="/login">Sign in</NavLink>
-          )}
+                {signOutError && (
+                  <span className="error" role="alert">
+                    {signOutError}
+                  </span>
+                )}
+                <button type="button" className="btn-link" onClick={onSignOut}>
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <NavLink to="/login">Sign in</NavLink>
+            )}
+          </div>
         </div>
       </div>
     </header>
@@ -111,11 +126,13 @@ function Home() {
 }
 
 function NotFound() {
+  const { user } = useAuth();
+  const label = user?.role === "student" ? "Back to my transcript" : user ? "Back to my home page" : "Go to the start page";
   return (
     <>
       <PageHeader title="Page not found" />
       <p>
-        <Link to="/">Go to the start page</Link>
+        <Link to={user ? homeFor[user.role] : "/"}>{label}</Link>
       </p>
     </>
   );
@@ -152,7 +169,10 @@ function useFocusOnRouteChange() {
 
 export function App() {
   useFocusOnRouteChange();
-  const { hash } = useLocation();
+  const { user } = useAuth();
+  const { hash, state } = useLocation();
+  const requiredRole = state?.requiredRole;
+  const showAccessNotice = user && (requiredRole === "student" || requiredRole === "instructor" || requiredRole === "registrar");
   const onProofPage = useMatch("/verify");
   return (
     <>
@@ -170,6 +190,11 @@ export function App() {
       </a>
       <Shell />
       <main id="main" tabIndex={-1}>
+        {showAccessNotice && (
+          <StatusBanner kind="warning">
+            That page is for {requiredRole}s. You are signed in as {user.role === "instructor" ? "an" : "a"} {user.role}.
+          </StatusBanner>
+        )}
         <Suspense fallback={<Skeleton variant="card" />}>
           <Routes>
             <Route path="/" element={<Home />} />

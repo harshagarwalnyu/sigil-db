@@ -1,9 +1,8 @@
 // One-click demo sign-in. The server lists the demo accounts at GET /api/public/demo;
 // if that endpoint is missing or disabled, callers fall back to the normal login page.
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { api, toApiError, type Role } from "./api";
-import { homeFor, useAuth } from "./auth";
+import { useAuth } from "./auth";
 
 export interface DemoAccount {
   role: Role;
@@ -11,15 +10,15 @@ export interface DemoAccount {
 }
 
 export function useDemoAccounts() {
-  const [state, setState] = useState<{ loading: boolean; accounts: DemoAccount[] }>({ loading: true, accounts: [] });
+  const [state, setState] = useState<{ loading: boolean; enabled: boolean; accounts: DemoAccount[] }>({ loading: true, enabled: false, accounts: [] });
   useEffect(() => {
     let cancelled = false;
     api<{ enabled?: boolean; accounts?: DemoAccount[] }>("/public/demo")
       .then((d) => {
         const accounts = d.enabled && Array.isArray(d.accounts) ? d.accounts : [];
-        if (!cancelled) setState({ loading: false, accounts });
+        if (!cancelled) setState({ loading: false, enabled: d.enabled === true, accounts });
       })
-      .catch(() => !cancelled && setState({ loading: false, accounts: [] }));
+      .catch(() => !cancelled && setState({ loading: false, enabled: false, accounts: [] }));
     return () => {
       cancelled = true;
     };
@@ -27,13 +26,16 @@ export function useDemoAccounts() {
   return state;
 }
 
-// Demo passwords follow the seed convention "<username>-demo"; built here so no
-// password literal lives in the source.
+export function DemoDataNote() {
+  const { enabled } = useDemoAccounts();
+  return enabled ? <p className="small demo-note"><strong>Demo data.</strong> The people, grades, and university records are fictional.</p> : null;
+}
+
+// Demo passwords follow the seed convention "<username>-demo".
 const demoSecret = (username: string) => [username, "demo"].join("-");
 
 export function useDemoLogin() {
   const { login } = useAuth();
-  const navigate = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,8 +43,7 @@ export function useDemoLogin() {
     setBusy(account.username);
     setError(null);
     try {
-      const u = await login(account.username, demoSecret(account.username));
-      navigate(homeFor[u.role]);
+      await login(account.username, demoSecret(account.username));
     } catch (e) {
       setError(toApiError(e).message);
     } finally {

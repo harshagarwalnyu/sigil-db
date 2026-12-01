@@ -28,7 +28,7 @@ INSERT INTO CORRECTION_REQUEST
     (request_id,grade_id,instructor_id,proposed_letter_grade,change_reason,evidence_uri,
      status,requested_at,reviewed_at,reviewer_comment,approved_grade_id)
 VALUES
-    (1,1,1,'A','Final exam question 4 regraded.',NULL,'approved','2025-12-27 10:00:00','2025-12-28 14:00:00','Approved after review',11),
+    (1,1,1,'A','Final exam question 4 regraded.',NULL,'approved','2026-01-08 10:00:00','2026-01-09 14:00:00','Approved after review',11),
     (2,3,3,'A-','Midterm rubric adjustment.',NULL,'approved','2026-01-09 10:00:00','2026-01-10 09:30:00','Approved rubric correction',12),
     (3,2,2,'A-','Recheck final exam arithmetic.',NULL,'pending','2026-11-01 10:00:00',NULL,NULL,NULL),
     (4,4,4,'A','Lab points omitted from final total.','evidence/lab-rubric.pdf','pending','2026-11-02 10:00:00',NULL,NULL,NULL),
@@ -54,3 +54,12 @@ INSERT INTO GRADE
 VALUES (13,1,21,11,'A-','salt13',SHA2('13|1|21|A-|salt13',256),0,'2026-05-19 10:00:00'),
        (14,1,22,11,'B+','salt14',SHA2('14|1|22|B+|salt14',256),1,'2026-05-19 11:00:00');
 INSERT INTO DISCLOSED_GRADE VALUES (1,13);
+
+-- Triggers use the current time. Use the original event times for the demo history.
+UPDATE NOTIFICATION
+SET created_at = (
+    SELECT CASE WHEN NOTIFICATION.kind = 'grade_corrected' THEN g.recorded_at ELSE mc.published_at END
+    FROM GRADE g LEFT JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id = g.checkpoint_id
+    WHERE g.grade_id = NOTIFICATION.grade_id
+)
+WHERE kind IN ('grade_corrected', 'grade_published');

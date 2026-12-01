@@ -155,7 +155,7 @@ export function ProofViews() {
         empty={{ title: "No person opened your proof links" }}
       >
         {(d) => (
-          <DataTable caption="Views of your shared proofs" columns={["Proof link for", "Opened", "Result shown"]}>
+          <DataTable grow caption="Views of your shared proofs" columns={["Proof link for", "Opened", "Result shown"]}>
             {d.views.map((v, i) => {
               const rel = formatRelative(v.viewed_at, now);
               return (
