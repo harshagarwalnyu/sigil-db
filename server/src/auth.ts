@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -21,8 +22,12 @@ export interface SessionUser {
 declare module "express-session" {
   interface SessionData {
     user?: SessionUser;
+    // Fingerprint of the password hash at sign-in: a password reset ends older sessions.
+    pwTag?: string;
   }
 }
+
+const pwTag = (hash: string) => createHash("sha256").update(hash).digest("hex").slice(0, 32);
 
 interface AppUserRow {
   user_id: number;
@@ -41,18 +46,59 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-account", 10);
 
 // Route guards. The role always comes from the server-side session, never from
 // the browser, so a student can't call instructor or registrar endpoints.
+// Each request also re-reads the account: if it was removed, its role or scope
+// changed, or its password was reset since sign-in, the session ends (401).
+async function currentUser(req: Request): Promise<SessionUser> {
+  const user = req.session.user;
+  if (!user) throw new HttpError(401, "Sign in to continue");
+  const [row] = await query<Pick<AppUserRow, "role" | "student_id" | "instructor_id" | "university_id" | "password_hash">>(
+    "SELECT role, student_id, instructor_id, university_id, password_hash FROM APP_USER WHERE user_id = ?",
+    [user.userId],
+  );
+  const same =
+    row &&
+    row.role === user.role &&
+    row.student_id === user.studentId &&
+    row.instructor_id === user.instructorId &&
+    row.university_id === user.universityId &&
+    req.session.pwTag === pwTag(row.password_hash);
+  if (!same) {
+    await new Promise<void>((resolve) => req.session.destroy(() => resolve()));
+    throw new HttpError(401, "Your account changed. Sign in again.");
+  }
+  return user;
+}
+
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
-  if (!req.session.user) return next(new HttpError(401, "Sign in to continue"));
-  next();
+  currentUser(req).then(() => next(), next);
 }
 
 export function requireRole(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    const user = req.session.user;
-    if (!user) return next(new HttpError(401, "Sign in to continue"));
-    if (!roles.includes(user.role)) return next(new HttpError(403, "You do not have access to this page"));
-    next();
+    currentUser(req).then((user) => {
+      if (!roles.includes(user.role)) return next(new HttpError(403, "You do not have access to this page"));
+      next();
+    }, next);
   };
+}
+
+// Unknown usernames get the same lockout as real accounts (same count, same 423), so
+// the response never tells an attacker which usernames exist. Kept in memory, bounded.
+const ghostFails = new Map<string, { fails: number; lockedUntil: number }>();
+function ghostLockSeconds(username: string): number | null {
+  const g = ghostFails.get(username.toLowerCase());
+  if (!g || g.lockedUntil <= Date.now()) return null;
+  return Math.ceil((g.lockedUntil - Date.now()) / 1000);
+}
+function ghostMiss(username: string): boolean {
+  const key = username.toLowerCase();
+  const g = ghostFails.get(key);
+  const fails = (g && g.lockedUntil <= Date.now() && g.lockedUntil !== 0 ? 0 : g?.fails ?? 0) + 1;
+  ghostFails.delete(key); // re-insert so the Map stays in least-recently-used order
+  if (ghostFails.size >= 10_000) ghostFails.delete(ghostFails.keys().next().value!);
+  const locked = fails >= config.lockoutThreshold;
+  ghostFails.set(key, { fails: locked ? 0 : fails, lockedUntil: locked ? Date.now() + config.lockoutMinutes * 60_000 : 0 });
+  return locked;
 }
 
 const LoginBody = z.object({
@@ -103,6 +149,8 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
         await audit(null, "login_blocked", "APP_USER", row.user_id);
         throw lockedError(row.lock_seconds);
       }
+      const ghostLock = row ? null : ghostLockSeconds(username);
+      if (ghostLock) throw lockedError(ghostLock);
       const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
       if (!row || !ok) {
         if (row) {
@@ -121,7 +169,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
           );
           await audit(null, now?.locked ? "login_locked" : "login_failed", "APP_USER", row.user_id);
           if (now?.locked) throw lockedError(config.lockoutMinutes * 60);
-        }
+        } else if (ghostMiss(username)) throw lockedError(config.lockoutMinutes * 60);
         throw new HttpError(401, "Wrong username or password");
       }
 
@@ -148,6 +196,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       // New session id on login (prevents session fixation).
       await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
       req.session.user = user;
+      req.session.pwTag = pwTag(row.password_hash);
       // Make sure the session is really stored before telling the browser it's signed in.
       await new Promise<void>((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
       res.json({ user });

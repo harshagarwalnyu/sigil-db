@@ -1,6 +1,7 @@
 // Verifier + public registry (screens 13-15). No login: anyone with a share link can check it.
 import { createHash } from "node:crypto";
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { config, DEMO_SIGNING_SECRET } from "../config.js";
 import { query, termOrder } from "../db.js";
@@ -139,8 +140,19 @@ const TokenParams = z.object({ token: z.string().min(1).max(200, "Proof link tok
 // The database only stores the SHA-256 of the token, so a leaked database can't be
 // turned back into share links. is_proof_valid() (our stored function) decides
 // whether grades may be shown. Every lookup is recorded in PROOF_VIEW for the student.
+// Proof lookups are public, so each network gets at most 120 per minute (stops
+// token guessing at scale and keeps the shared database pool free).
+const proofLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, _res, next) => next(new HttpError(429, "Too many proof lookups. Try again in a minute.", { retryAfterSeconds: 60 })),
+});
+
 publicRouter.get(
   "/proofs/:token",
+  proofLimit,
   asyncHandler(async (req, res) => {
     res.set("Cache-Control", "no-store"); // proof results must never be cached
     const { token } = parse(TokenParams, req.params);
@@ -219,7 +231,15 @@ publicRouter.get(
     }
 
     // Recording the view must not block or break the verifier's answer.
-    query("INSERT INTO PROOF_VIEW (proof_id, outcome) VALUES (?, ?)", [proof.proof_id, status]).catch((err: Error) =>
+    // The same outcome for the same proof is recorded at most once a minute, so
+    // reloading a link cannot flood the student's activity list or the table.
+    query(
+      `INSERT INTO PROOF_VIEW (proof_id, outcome)
+       SELECT ?, ? FROM DUAL
+       WHERE NOT EXISTS (SELECT 1 FROM PROOF_VIEW
+                         WHERE proof_id = ? AND outcome = ? AND viewed_at > NOW() - INTERVAL 1 MINUTE)`,
+      [proof.proof_id, status, proof.proof_id, status],
+    ).catch((err: Error) =>
       console.error(JSON.stringify({ level: "error", requestId: res.locals.requestId, msg: "proof view", message: err.message })),
     );
 
