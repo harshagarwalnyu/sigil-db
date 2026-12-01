@@ -1,0 +1,40 @@
+// Unit tests for the browser CSV parser used by the instructor grade import.
+import { describe, expect, it } from "vitest";
+import { MAX_ROWS, parseGradeCsv } from "../../client/src/pages/GradeCsvImport";
+
+const roster = [
+  { student_id: 1, netid: "oh0001", first_name: "Omar", last_name: "Haddad", entry_state: "Missing" as const },
+  { student_id: 2, netid: "lk0002", first_name: "Lina", last_name: "Khan", entry_state: "Submitted" as const },
+];
+
+describe("parseGradeCsv", () => {
+  it("reads quoted cells and a byte order mark", () => {
+    expect(parseGradeCsv('﻿netid,letter_grade\r\n"oh0001","A-"\r\n', roster)).toEqual({
+      grades: [{ student_id: 1, letter_grade: "A-" }],
+      errors: [],
+    });
+  });
+
+  it("refuses malformed quotes instead of changing the grade", () => {
+    for (const bad of ['oh0001,A"-', 'oh0001,"A-', 'oh0001,"A"-', 'oh0001,A""']) {
+      const r = parseGradeCsv(`netid,letter_grade\n${bad}`, roster);
+      expect(r.grades).toEqual([]);
+      expect(r.errors[0]).toMatch(/Row 2: the quotes/);
+    }
+  });
+
+  it("gives the row number from the file, blank lines included", () => {
+    expect(parseGradeCsv("netid,letter_grade\n\noh0001,Z", roster).errors).toEqual(['Row 3: "Z" is not a letter grade (A to F).']);
+  });
+
+  it("refuses submitted students, unknown NetIDs and duplicates", () => {
+    const r = parseGradeCsv("netid,letter_grade\nlk0002,B\nzz9999,B\noh0001,B\noh0001,C", roster);
+    expect(r.errors).toHaveLength(3);
+    expect(r.grades).toEqual([{ student_id: 1, letter_grade: "B" }]);
+  });
+
+  it("refuses more rows than the drafts API accepts", () => {
+    const rows = Array.from({ length: MAX_ROWS + 1 }, () => "oh0001,A").join("\n");
+    expect(parseGradeCsv(`netid,letter_grade\n${rows}`, roster).errors[0]).toMatch(/limit is 500/);
+  });
+});

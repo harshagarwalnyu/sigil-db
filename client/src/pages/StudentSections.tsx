@@ -128,12 +128,21 @@ export function ProofViews() {
 export function Phones() {
   const { data, apiError, loading, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
   const [phone, setPhone] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
   const action = useAction();
   if (apiError?.status === 404) return null;
 
   async function add(e: FormEvent) {
     e.preventDefault();
     const value = phone.trim();
+    // Same rules as the server, so the message names no API field.
+    const digits = value.replace(/\D/g, "").length;
+    if (value.length > 15 || !/^\+?[0-9(][0-9 ()-]*[0-9]$/.test(value) || digits < 7 || digits > 15) {
+      action.clear();
+      setInputError("Enter 7 to 15 digits (15 characters or fewer). You can use +, spaces, dashes and brackets.");
+      return;
+    }
+    setInputError(null);
     const ok = await action.run(() => api("/student/phones", { method: "POST", body: { phone_number: value } }), `Added ${value}.`);
     if (ok) {
       setPhone("");
@@ -165,13 +174,14 @@ export function Phones() {
           placeholder="Example: 917-555-0123"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          disabled={action.busy}
+          disabled={action.busy || !data}
           required
         />
-        <button type="submit" disabled={action.busy || phone.trim() === ""}>
+        <button type="submit" disabled={action.busy || !data || phone.trim() === ""}>
           {action.busy ? "Saving…" : "Add number"}
         </button>
       </form>
+      {inputError && <StatusBanner kind="error">{inputError}</StatusBanner>}
       {action.error && <ErrorBanner error={action.error} />}
       {action.done && <StatusBanner kind="success">{action.done}</StatusBanner>}
       <PageState
@@ -190,6 +200,7 @@ export function Phones() {
                 <ConfirmButton
                   label="Delete"
                   confirmLabel="Yes, delete"
+                  busyLabel="Deleting…"
                   question={`Delete ${p.phone_number}?`}
                   danger
                   disabled={action.busy}

@@ -20,48 +20,75 @@ interface Props {
   courseCode: string;
   roster: RosterRow[];
   disabled: boolean;
+  unsavedEdits: boolean;
+  onStart: () => void;
+  onAbort: () => void;
   onImported: () => void;
 }
 
 const MAX_BYTES = 100_000;
+// Same limit as the drafts API (RosterBody in server/src/routes/instructor.ts).
+export const MAX_ROWS = 500;
 
-// Splits one CSV line. Supports quoted cells with "" for a quote inside.
-function splitCsvLine(line: string): string[] {
+// Splits one CSV line (RFC 4180). A quote may only open a cell, "" is a quote inside a
+// quoted cell, and only a comma may follow a closing quote. Returns null for a malformed line.
+function splitCsvLine(line: string): string[] | null {
   const cells: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      cells.push(cell);
-      cell = "";
-    } else cell += ch;
+  let i = 0;
+  for (;;) {
+    while (line[i] === " " || line[i] === "\t") i++;
+    let cell = "";
+    if (line[i] === '"') {
+      i++;
+      for (;;) {
+        if (i >= line.length) return null; // no closing quote
+        if (line[i] === '"') {
+          if (line[i + 1] === '"') {
+            cell += '"';
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        cell += line[i++];
+      }
+      while (line[i] === " " || line[i] === "\t") i++;
+      if (i < line.length && line[i] !== ",") return null; // text after the closing quote
+    } else {
+      while (i < line.length && line[i] !== ",") {
+        if (line[i] === '"') return null; // quote inside an unquoted cell
+        cell += line[i++];
+      }
+    }
+    cells.push(cell.trim());
+    if (i >= line.length) return cells;
+    i++; // skip the comma
   }
-  cells.push(cell);
-  return cells.map((c) => c.trim());
 }
 
 export function parseGradeCsv(text: string, roster: RosterRow[]) {
-  const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+  // Keep each line's number in the file, so error messages point to the correct row.
+  const lines = text
+    .replace(/^﻿/, "")
+    .split(/\r?\n/)
+    .map((line, i) => ({ line, row: i + 1 }))
+    .filter((l) => l.line.trim() !== "");
   const errors: string[] = [];
   const grades: { student_id: number; letter_grade: string }[] = [];
   if (lines.length === 0) return { grades, errors: ["The file is empty."] };
-  const header = splitCsvLine(lines[0]!).map((h) => h.toLowerCase());
+  const headerCells = splitCsvLine(lines[0]!.line);
+  if (!headerCells) return { grades, errors: [`Row ${lines[0]!.row}: the quotes in this row are not correct.`] };
+  const header = headerCells.map((h) => h.toLowerCase());
   const netidCol = header.indexOf("netid");
   const gradeCol = header.indexOf("letter_grade");
   if (netidCol < 0 || gradeCol < 0) return { grades, errors: ['The first row must have the columns "netid" and "letter_grade".'] };
+  if (lines.length - 1 > MAX_ROWS) return { grades, errors: [`The file has ${lines.length - 1} grade rows. The limit is ${MAX_ROWS}.`] };
   const byNetid = new Map(roster.filter((s) => s.netid).map((s) => [s.netid!.toLowerCase(), s]));
   const seen = new Set<number>();
-  lines.slice(1).forEach((line, i) => {
-    const row = i + 2;
+  lines.slice(1).forEach(({ line, row }) => {
     const cells = splitCsvLine(line);
+    if (!cells) return errors.push(`Row ${row}: the quotes in this row are not correct.`);
     const netid = (cells[netidCol] ?? "").toLowerCase();
     const letter = (cells[gradeCol] ?? "").toUpperCase();
     const student = byNetid.get(netid);
@@ -75,7 +102,7 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
   return { grades, errors };
 }
 
-export function GradeCsvImport({ courseId, courseCode, roster, disabled, onImported }: Props) {
+export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsavedEdits, onStart, onAbort, onImported }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [rowErrors, setRowErrors] = useState<string[]>([]);
   const action = useAction();
@@ -101,22 +128,27 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, onImpor
       setRowErrors(["The file is too large. The limit is 100 KB."]);
       return;
     }
-    const { grades, errors } = parseGradeCsv(await file.text(), roster);
-    if (errors.length > 0) {
-      setRowErrors(errors);
+    onStart(); // locks the grade form until the roster reloads
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      onAbort();
+      setRowErrors(["The browser could not read the file. Select the file again."]);
       return;
     }
-    if (grades.length === 0) {
-      setRowErrors(["The file has no grade rows."]);
+    const { grades, errors } = parseGradeCsv(text, roster);
+    if (errors.length > 0 || grades.length === 0) {
+      onAbort();
+      setRowErrors(errors.length > 0 ? errors : ["The file has no grade rows."]);
       return;
     }
-    if (
-      await action.run(
-        () => api(`/instructor/courses/${encodeURIComponent(courseId)}/drafts`, { method: "PUT", body: { grades } }),
-        `Imported ${grades.length} draft ${grades.length === 1 ? "grade" : "grades"}. Students cannot see drafts.`,
-      )
-    )
-      onImported();
+    const ok = await action.run(
+      () => api(`/instructor/courses/${encodeURIComponent(courseId)}/drafts`, { method: "PUT", body: { grades } }),
+      `Imported ${grades.length} draft ${grades.length === 1 ? "grade" : "grades"}. Students cannot see drafts.`,
+    );
+    if (ok) onImported();
+    else onAbort();
   }
 
   return (
@@ -129,11 +161,12 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, onImpor
         <button type="button" className="btn-secondary" onClick={downloadTemplate}>
           Download CSV template
         </button>
-        <button type="button" onClick={() => fileRef.current?.click()} disabled={disabled || action.busy}>
+        <button type="button" onClick={() => fileRef.current?.click()} disabled={disabled || unsavedEdits || action.busy}>
           {action.busy ? "Importing…" : "Import CSV file"}
         </button>
         <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="CSV file with grades" />
       </div>
+      {unsavedEdits && <p className="muted small">Save or undo the grade changes above before you import a file.</p>}
       {rowErrors.length > 0 && (
         <StatusBanner kind="error">
           No grades were imported. Correct these rows and try again:

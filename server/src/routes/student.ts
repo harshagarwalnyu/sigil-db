@@ -106,7 +106,7 @@ const NewPhone = z
       .string()
       .trim()
       .max(15, "Must be 15 characters or fewer")
-      .regex(/^\+?[0-9][0-9 ()-]*[0-9]$/, "Use digits. You can add +, spaces, dashes, or brackets")
+      .regex(/^\+?[0-9(][0-9 ()-]*[0-9]$/, "Use digits. You can add +, spaces, dashes, or brackets")
       .refine((v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")), "Must have 7 to 15 digits"),
   })
   .strict();
@@ -125,11 +125,13 @@ studentRouter.post(
           studentId,
         ])) as unknown as [{ n: number }[]];
         if (Number(count?.n) >= MAX_PHONES) throw new HttpError(409, `You can keep a maximum of ${MAX_PHONES} phone numbers. Delete one first.`);
-        const [added] = await db.query("INSERT IGNORE INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [
-          studentId,
-          phone_number,
-        ]);
-        if ((added as { affectedRows: number }).affectedRows !== 1) throw new HttpError(409, "That number is on your list already");
+        try {
+          await db.query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [studentId, phone_number]);
+        } catch (err) {
+          // Only a duplicate key is a 409; any other database error stays a 500.
+          if ((err as { code?: string }).code === "ER_DUP_ENTRY") throw new HttpError(409, "That number is on your list already");
+          throw err;
+        }
         await db.query("COMMIT");
       } catch (err) {
         await db.query("ROLLBACK");

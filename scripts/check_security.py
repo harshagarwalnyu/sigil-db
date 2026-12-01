@@ -139,6 +139,8 @@ def main() -> None:
             "DELETE FROM GRADE_DRAFT WHERE student_id = -1;", label="sigil_app: save and clear drafts")
     allowed("sigil_app", "INSERT INTO STUDENT_PHONE (student_id, phone_number) SELECT student_id, phone_number FROM STUDENT_PHONE WHERE FALSE; "
             "DELETE FROM STUDENT_PHONE WHERE student_id = -1;", label="sigil_app: add and delete phone numbers")
+    denied("sigil_app", "UPDATE STUDENT_PHONE SET phone_number = '0000000' WHERE student_id = -1;")
+    denied("instructor1", "SELECT phone_number FROM my_phones;")
     allowed("sigil_app", "INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail) "
             "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
