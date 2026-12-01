@@ -1,5 +1,5 @@
 // Screen 5 (Khalid's area): the student's proof links, with status tabs, search, views and revoke.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ConfirmButton } from "../components/ConfirmButton";
@@ -32,14 +32,6 @@ const statusClass: Record<Proof["link_status"], string> = {
   Outdated: "status-waiting",
 };
 
-// The server's status, with links that expired while this page is open shown as Expired
-// (same order as the API: revoked first, then expired).
-function effectiveStatus(p: Proof, now: number): Proof["link_status"] {
-  if (p.link_status === "Revoked" || p.link_status === "Expired") return p.link_status;
-  const expires = parseUtcMs(p.expires_at);
-  return expires !== null && expires <= now ? "Expired" : p.link_status;
-}
-
 const TABS: ("All" | Proof["link_status"])[] = ["All", "Active", "Outdated", "Expired", "Revoked"];
 
 export function StudentProofs() {
@@ -48,6 +40,21 @@ export function StudentProofs() {
   const [search, setSearch] = useState("");
   const action = useAction();
   const now = useNow();
+  // The server owns the link status. When a link's expiry time passes on this page, ask the
+  // server again (one time per link), so it moves to Expired without trusting the browser clock.
+  const recheckedIds = useRef(new Set<number>());
+  useEffect(() => {
+    if (!data || refreshing) return;
+    const due = data.proofs.filter(
+      (p) =>
+        (p.link_status === "Active" || p.link_status === "Outdated") &&
+        !recheckedIds.current.has(p.proof_id) &&
+        (parseUtcMs(p.expires_at) ?? Infinity) <= now,
+    );
+    if (due.length === 0) return;
+    for (const p of due) recheckedIds.current.add(p.proof_id);
+    reload();
+  }, [data, now, refreshing, reload]);
 
   async function revoke(id: number) {
     const ok = await action.run(
@@ -61,20 +68,19 @@ export function StudentProofs() {
     const map: Record<string, number> = { All: 0, Active: 0, Outdated: 0, Expired: 0, Revoked: 0 };
     for (const p of data?.proofs ?? []) {
       map.All++;
-      const st = effectiveStatus(p, now);
-      map[st] = (map[st] ?? 0) + 1;
+      map[p.link_status] = (map[p.link_status] ?? 0) + 1;
     }
     return map;
-  }, [data, now]);
+  }, [data]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data?.proofs ?? []).filter(
       (p) =>
-        (tab === "All" || effectiveStatus(p, now) === tab) &&
+        (tab === "All" || p.link_status === tab) &&
         (!q || p.organization_name.toLowerCase().includes(q) || (p.courses ?? "").toLowerCase().includes(q)),
     );
-  }, [data, tab, search, now]);
+  }, [data, tab, search]);
 
   return (
     <section>
@@ -170,7 +176,7 @@ export function StudentProofs() {
             ) : (
               <DataTable caption="Your proof links" columns={["Shared with", "Grades", "Status", "Expires", "Opened", ""]}>
                 {filtered.map((p) => {
-                  const status = effectiveStatus(p, now);
+                  const status = p.link_status;
                   const expiryRel = status === "Revoked" ? formatRelative(p.revoked_at, now) : formatRelative(p.expires_at, now);
                   return (
                     <tr key={p.proof_id}>

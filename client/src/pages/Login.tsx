@@ -104,6 +104,10 @@ export function Login() {
           <input
             id="login-password"
             type={showPassword ? "text" : "password"}
+            // A shown password is plain text: keep it away from spellcheck and autocorrect.
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);

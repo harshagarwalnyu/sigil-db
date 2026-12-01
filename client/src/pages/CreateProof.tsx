@@ -164,6 +164,10 @@ export function CreateProof() {
                         type="search"
                         value={gradeSearch}
                         onChange={(e) => setGradeSearch(e.target.value)}
+                        // Enter in the filter must not submit the proof form.
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.preventDefault();
+                        }}
                         placeholder="Course code or title"
                       />
                     </label>

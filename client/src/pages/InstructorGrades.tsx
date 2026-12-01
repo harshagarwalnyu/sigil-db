@@ -97,6 +97,7 @@ export function InstructorGrades() {
     const shown = new Set(filteredRoster.map((s) => s.student_id));
     return filled.filter((s) => !shown.has(s.student_id)).length;
   }, [filteredRoster, filled]);
+  const submitKey = filled.map((s) => `${s.student_id}:${entries[s.student_id]}`).join(",");
   const gradeWord = (n: number) => `${n} ${n === 1 ? "grade" : "grades"}`;
   const submitQuestion =
     `Submit ${gradeWord(filled.length)} for the whole roster as final?` +
@@ -310,6 +311,8 @@ export function InstructorGrades() {
                   </button>
                 )}
                 <ConfirmButton
+                  // A new key closes an open confirmation when the grades to submit change.
+                  key={submitKey}
                   label={`Submit ${filled.length} final ${filled.length === 1 ? "grade" : "grades"}`}
                   confirmLabel="Yes, submit"
                   busyLabel="Submitting…"
