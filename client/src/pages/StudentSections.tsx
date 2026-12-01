@@ -166,6 +166,12 @@ export function ProofViews() {
   );
 }
 
+// Stored numbers are "+" and digits; show North American ones as +1 917-555-0123.
+export function formatPhone(stored: string): string {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(stored);
+  return m ? `+1 ${m[1]}-${m[2]}-${m[3]}` : stored;
+}
+
 // Contact phone numbers (STUDENT_PHONE): list, add and delete the student's own numbers.
 export function Phones() {
   const { data, apiError, loading, refreshing, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
@@ -179,11 +185,13 @@ export function Phones() {
   async function add(e: FormEvent) {
     e.preventDefault();
     const value = phone.trim();
-    // Same rules as the server, so the message names no API field.
+    // Same input rules as the server (server/src/phone.ts), so the message names no API field.
+    // The server stores one form of each number, for example +19175550123.
     const digits = value.replace(/\D/g, "").length;
-    if (value.length > 15 || !/^\+?[0-9(][0-9 ()-]*[0-9]$/.test(value) || digits < 7 || digits > 15) {
+    const maxDigits = value.startsWith("+") ? 14 : 15;
+    if (value.length > 20 || !/^\+?[0-9(][0-9 ().-]*[0-9]$/.test(value) || digits < 7 || digits > maxDigits) {
       action.clear();
-      setInputError("Enter 7 to 15 digits (15 characters or fewer). You can use +, spaces, dashes and brackets.");
+      setInputError("Enter 7 to 15 digits (7 to 14 after a +). You can use +, spaces, dashes, dots and brackets.");
       return;
     }
     setInputError(null);
@@ -195,9 +203,10 @@ export function Phones() {
   }
 
   async function remove(number: string) {
+    setInputError(null);
     const ok = await action.run(
       () => api("/student/phones/delete", { method: "POST", body: { phone_number: number } }),
-      `Deleted ${number}.`,
+      `Deleted ${formatPhone(number)}.`,
     );
     if (ok) reload();
   }
@@ -240,12 +249,12 @@ export function Phones() {
           <ul className="list">
             {d.phones.map((p) => (
               <li key={p.phone_number} className="section-head">
-                <span>{p.phone_number}</span>
+                <span>{formatPhone(p.phone_number)}</span>
                 <ConfirmButton
                   label="Delete"
                   confirmLabel="Yes, delete"
                   busyLabel="Deleting…"
-                  question={`Delete ${p.phone_number}?`}
+                  question={`Delete ${formatPhone(p.phone_number)}?`}
                   danger
                   disabled={locked}
                   onConfirm={() => remove(p.phone_number)}

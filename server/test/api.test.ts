@@ -453,7 +453,12 @@ describe("student phone numbers", () => {
 
     const added = await student.post("/api/student/phones").send({ phone_number: "917-555-0199" });
     expect(added.status).toBe(201);
-    expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0199" })).status).toBe(409);
+    // Stored in one form, so every way of writing the same number is a duplicate.
+    expect(added.body.phone_number).toBe("+19175550199");
+    for (const same of ["917-555-0199", "9175550199", "(917) 555 0199", "917.555.0199", "+1 917 555 0199", "1-917-555-0199"]) {
+      const dup = await student.post("/api/student/phones").send({ phone_number: same });
+      expect(dup.status, same).toBe(409);
+    }
     expect((await student.post("/api/student/phones").send({ phone_number: "call me" })).status).toBe(400);
     expect((await student.post("/api/student/phones").send({ phone_number: "1-----2" })).status).toBe(400);
     // 16 characters would be truncated by VARCHAR(15), so it is refused instead.
@@ -465,7 +470,19 @@ describe("student phone numbers", () => {
     expect((await student.post("/api/student/phones/delete").send({ phone_number: "(917) 555-0123" })).status).toBe(200);
     expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0198", student_id: 1 })).status).toBe(400);
     const listed = await student.get("/api/student/phones");
-    expect(listed.body.phones.map((p: { phone_number: string }) => p.phone_number)).toContain("917-555-0199");
+    expect(listed.body.phones.map((p: { phone_number: string }) => p.phone_number)).toContain("+19175550199");
+    // The database refuses a formatted number even if a query skips the API.
+    await expect(
+      query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, '917-555-0100')", [me!.student_id]),
+    ).rejects.toThrow(/check constraint/i);
+    // A North American number without +1 would duplicate the stored form, so it is refused too.
+    await expect(
+      query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, '9175550199')", [me!.student_id]),
+    ).rejects.toThrow(/check constraint/i);
+    // MySQL's $ matches before a final line break; the CHECK must still refuse it.
+    await expect(
+      query("INSERT INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [me!.student_id, "+19175550199\n"]),
+    ).rejects.toThrow(/check constraint/i);
 
     // Another student's number can't be deleted (404), and stays in the table.
     const [other] = await query<{ phone_number: string }>(
@@ -476,7 +493,8 @@ describe("student phone numbers", () => {
     const [still] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE phone_number = ?", [other!.phone_number]);
     expect(Number(still!.n)).toBeGreaterThan(0);
 
-    const deleted = await student.post("/api/student/phones/delete").send({ phone_number: "917-555-0199" });
+    // Any written form of the number deletes the stored row.
+    const deleted = await student.post("/api/student/phones/delete").send({ phone_number: "(917) 555-0199" });
     expect(deleted.status).toBe(200);
     const after = await student.get("/api/student/phones");
     expect(after.body.phones).toEqual(own);
