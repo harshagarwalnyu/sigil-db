@@ -239,8 +239,8 @@ const NewProof = z
   .object({
     grade_ids: z.array(z.number().int().positive()).min(1, "Select at least one grade").max(100, "A proof can have a maximum of 100 grades"),
     verifier_id: z.number().int().positive().optional(),
-    organization_name: z.string().trim().min(1, "Is required").max(100).optional(),
-    contact_email: z.string().trim().toLowerCase().email("Is not an email address").max(50).optional(),
+    organization_name: z.string().trim().min(1, "is required").max(100).optional(),
+    contact_email: z.string().trim().toLowerCase().email("is not an email address").max(50).optional(),
     expires_in_days: z.number().int().min(1).max(365),
   })
   .strict()
