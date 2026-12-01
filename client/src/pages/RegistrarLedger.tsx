@@ -166,6 +166,14 @@ export function RegistrarLedger() {
             ))}
           </select>
         </label>
+        {overview.apiError && (
+          <p className="error small" role="alert">
+            The term list did not load.{" "}
+            <button type="button" className="btn-link" onClick={overview.reload}>
+              Try again
+            </button>
+          </p>
+        )}
         <label>
           Entry type
           <select value={entryType} onChange={(e) => setFilter("type", e.target.value)}>

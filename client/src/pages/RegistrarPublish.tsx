@@ -10,6 +10,7 @@ import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
 import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { useNow } from "../useNow";
 
 interface Term {
   term: string;
@@ -28,6 +29,7 @@ interface Published {
 }
 
 export function RegistrarPublish() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { data, apiError, loading, refreshing, reload } = useApi<{ terms: Term[] }>("/registrar/publish");
   const [result, setResult] = useState<Published | null>(null);
   const action = useAction();
@@ -69,7 +71,7 @@ export function RegistrarPublish() {
         {(d) => (
           <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]}>
             {d.terms.map((t) => {
-              const rel = formatRelative(t.last_published);
+              const rel = formatRelative(t.last_published, now);
               return (
                 <tr key={t.term}>
                   <td>{t.term}</td>

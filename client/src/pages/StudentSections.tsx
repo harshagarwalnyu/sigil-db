@@ -10,6 +10,7 @@ import { formatRelative, formatUtc } from "../format";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
 import { useApi } from "../useApi";
+import { useNow } from "../useNow";
 
 interface Notification {
   notification_id: number;
@@ -33,6 +34,7 @@ const kindLabel: Record<Notification["kind"], string> = {
 };
 
 export function Notifications() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { data, apiError, loading, refreshing, reload } = useApi<{ notifications: Notification[] }>("/student/notifications");
   const [busy, setBusy] = useState(false);
   const [markError, setMarkError] = useState<ApiError | null>(null);
@@ -107,7 +109,7 @@ export function Notifications() {
           return (
             <ul className="list">
               {shown.map((n) => {
-                const rel = formatRelative(n.created_at);
+                const rel = formatRelative(n.created_at, now);
                 return (
                   <li key={n.notification_id} className={n.read_at ? undefined : "unread"}>
                     <strong>{kindLabel[n.kind] ?? n.kind}</strong>
@@ -128,6 +130,7 @@ export function Notifications() {
 }
 
 export function ProofViews() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { data, apiError, loading, reload } = useApi<{ views: ProofView[] }>("/student/proof-views");
   if (apiError?.status === 404) return null;
   return (
@@ -147,7 +150,7 @@ export function ProofViews() {
         {(d) => (
           <DataTable caption="Views of your shared proofs" columns={["Proof link for", "Opened", "Result shown"]}>
             {d.views.map((v, i) => {
-              const rel = formatRelative(v.viewed_at);
+              const rel = formatRelative(v.viewed_at, now);
               return (
                 <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
                   <td>{v.organization}</td>

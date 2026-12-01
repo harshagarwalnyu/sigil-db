@@ -337,7 +337,9 @@ describe("role screens", () => {
     expect(seen.body.grades.map((g: { grade_id: number }) => g.grade_id)).toEqual([gradeId]);
 
     const list = await agent.get("/api/student/proofs");
-    expect(list.body.proofs.find((p: { proof_id: number }) => p.proof_id === made.body.proof_id).link_status).toBe("Active");
+    const listed = list.body.proofs.find((p: { proof_id: number }) => p.proof_id === made.body.proof_id);
+    expect(listed.link_status).toBe("Active");
+    expect(Number(listed.seconds_left)).toBeGreaterThan(0);
     expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(200);
     expect((await request(app).get(`/api/public/proofs/${made.body.token}`)).body.proof.status).toBe("Revoked");
     expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(404);

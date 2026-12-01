@@ -10,6 +10,7 @@ import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
 import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { useNow } from "../useNow";
 
 interface Req {
   request_id: number;
@@ -107,6 +108,7 @@ function Review({
 }
 
 export function RegistrarCorrections() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { data, apiError, loading, refreshing, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
   const [message, setMessage] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, string>>({});
@@ -207,7 +209,7 @@ export function RegistrarCorrections() {
                 ) : (
                   <DataTable caption="Recent decisions" columns={["Course", "Student", "Change", "Decision", "Comment"]}>
                     {filteredDecided.map((r) => {
-                      const rel = formatRelative(r.reviewed_at);
+                      const rel = formatRelative(r.reviewed_at, now);
                       return (
                         <tr key={r.request_id}>
                           <td>

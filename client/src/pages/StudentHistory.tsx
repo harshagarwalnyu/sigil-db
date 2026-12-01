@@ -5,6 +5,7 @@ import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
+import { useNow } from "../useNow";
 
 interface Version {
   grade_id: number;
@@ -26,6 +27,7 @@ interface History {
 }
 
 export function StudentHistory() {
+  const now = useNow(); // keeps the relative times current on an open page
   const { courseId } = useParams();
   const { data, apiError, loading, reload } = useApi<History>(`/student/courses/${encodeURIComponent(courseId ?? "")}/history`);
   const title = data ? `${data.course.course_code} grade history` : "Grade history";
@@ -63,7 +65,7 @@ export function StudentHistory() {
             </p>
             <ol className="timeline">
               {d.versions.map((v) => {
-                const recordedRel = formatRelative(v.recorded_at);
+                const recordedRel = formatRelative(v.recorded_at, now);
                 return (
                   <li key={v.grade_id} className={v.is_current ? "current" : undefined}>
                     <div className="timeline-head">

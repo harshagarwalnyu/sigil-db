@@ -9,7 +9,7 @@ import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
-import { formatRelative, formatUtc, parseUtcMs } from "../format";
+import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
 import { useNow } from "../useNow";
 
@@ -18,6 +18,7 @@ interface Proof {
   organization_name: string;
   created_at: string;
   expires_at: string;
+  seconds_left: number | null; // until expiry, by the database clock
   revoked_at: string | null;
   link_status: "Active" | "Expired" | "Revoked" | "Outdated";
   courses: string | null;
@@ -32,7 +33,7 @@ const statusClass: Record<Proof["link_status"], string> = {
   Outdated: "status-waiting",
 };
 
-const MAX_RECHECKS = 10; // about 5 minutes of 30-second clock ticks
+const MAX_RECHECKS = 10; // about 5 minutes of 30-second clock ticks after the expiry time
 
 const TABS: ("All" | Proof["link_status"])[] = ["All", "Active", "Outdated", "Expired", "Revoked"];
 
@@ -42,16 +43,22 @@ export function StudentProofs() {
   const [search, setSearch] = useState("");
   const action = useAction();
   const now = useNow();
-  // The server owns the link status. When a link's expiry time passes on this page, ask the
-  // server again, so the link moves to Expired without trusting the browser clock. If the
-  // server still says it is live (the clocks differ a little), ask again at the next clock
-  // tick (30 s), at most MAX_RECHECKS times per link.
+  // The server owns the link status. seconds_left comes from the database clock; counted from
+  // when this list arrived, it gives the real expiry time without trusting the browser clock or
+  // time zone. When that time passes, ask the server again. If it still says the link is live
+  // (a few seconds of network delay), ask again at the next clock tick (30 s), at most
+  // MAX_RECHECKS times per link.
+  // Stamped during render when a new list arrives, so the check below never pairs a new
+  // list with an old arrival time.
+  const [arrival, setArrival] = useState<{ data: typeof data; at: number }>({ data: null, at: 0 });
+  if (arrival.data !== data) setArrival({ data, at: Date.now() });
+  const receivedAt = arrival.at;
   const rechecks = useRef(new Map<number, { count: number; at: number }>());
   useEffect(() => {
     if (!data || refreshing) return;
     const due = data.proofs.filter((p) => {
       if (p.link_status !== "Active" && p.link_status !== "Outdated") return false;
-      if ((parseUtcMs(p.expires_at) ?? Infinity) > now) return false;
+      if (p.seconds_left === null || receivedAt + Number(p.seconds_left) * 1000 > now) return false;
       const seen = rechecks.current.get(p.proof_id);
       return !seen || (seen.count < MAX_RECHECKS && seen.at < now);
     });
@@ -61,7 +68,7 @@ export function StudentProofs() {
       rechecks.current.set(p.proof_id, { count: (seen?.count ?? 0) + 1, at: now });
     }
     refreshInBackground(); // a failure keeps the list; the next tick tries again
-  }, [data, now, refreshing, refreshInBackground]);
+  }, [data, now, receivedAt, refreshing, refreshInBackground]);
 
   async function revoke(id: number) {
     const ok = await action.run(
@@ -107,7 +114,7 @@ export function StudentProofs() {
       )}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
       {refreshError && (
-        <StatusBanner kind="warning" action={<button type="button" className="btn-secondary" onClick={reload}>Try again</button>}>
+        <StatusBanner kind="warning" action={<button type="button" className="btn-secondary" onClick={refreshInBackground}>Try again</button>}>
           Sigil could not update the link status. The list can be out of date.
         </StatusBanner>
       )}
