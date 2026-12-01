@@ -47,3 +47,65 @@ This review is based on the original React markup and stylesheet. The baseline `
 
 - Rendered browser checks at 375px and desktop widths, including keyboard navigation, proof states and sticky table headers.
 - A review with representative university data and assistive technology.
+
+## NYU theme
+
+The client uses `"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif` with a `1.55` body line height. The header pairs the Sigil name with a text-only course affiliation. The landing hero contains the demo sign-in actions, and the footer identifies Sigil as a course project.
+
+### Color tokens
+
+| Tokens | Light | Dark |
+| --- | --- | --- |
+| `--violet`, `--violet-deep`, `--violet-tint`, `--violet-accent` | `#57068c`, `#330662`, `#eee6f3`, `#8900e1` | Same base values |
+| `--bg`, `--panel`, `--subtle` | `#ffffff`, `#ffffff`, `#faf7fc` | `#171020`, `#21162c`, `#291c36` |
+| `--hover`, `--pressed` | `#f6f0f8`, `#eee6f3` | `#362343`, `#442c54` |
+| `--text`, `--muted`, `--muted-on-tint` | `#1f1f1f`, `#6d6d6d`, `#5d565f` | `#f5eef9`, `#c7b8d3`, `#c7b8d3` |
+| `--line`, `--control`, `--skeleton` | `#ddd3e3`, `#806c8a`, `#e7dceb` | `#493653`, `#a28ab0`, `#423050` |
+| `--accent`, `--accent-hover` and `--accent-active`, `--on-accent` | `#57068c`, `#330662`, `#ffffff` | `#d5a3f4`, `#e3bcfa`, `#260d37` |
+| `--link`, `--focus` on page surfaces | `#8900e1` for both | `#dcb0fa` for both |
+| `--header-bg`, `--hero-bg`, `--hero-inset` | `#57068c`, `#57068c`, `#330662` | `#330662`, `#411268`, `#290e3e` |
+| `--on-violet`, `--on-violet-error`, `--hero-muted`, `--violet-line` | `#ffffff`, `#ffccd5`, `#eee6f3`, `#ad86c6` | Same values |
+| `--hero-action`, `--hero-action-hover`, `--hero-action-active`, `--hero-action-text` | `#ffffff`, `#eee6f3`, `#e0cce9`, `#330662` | Same values |
+| `--disabled-text` / `--disabled-bg` | `#5d565f` / `#ece7ef` | `#c7b8d3` / `#392b46` |
+| `--info` / `--info-bg` | `#57068c` / `#eee6f3` | `#d5a3f4` / `#362345` |
+| `--ok` / `--ok-bg` for Valid and Sealed | `#176140` / `#e9f5ee` | `#91dfb3` / `#19372d` |
+| `--warn` / `--warn-bg` for Expired and Missing | `#784900` / `#fff2d9` | `#ffcf82` / `#3b2b1b` |
+| `--bad` / `--bad-bg` for Revoked and Invalid | `#a32640` / `#fbecef` | `#ffabb9` / `#432735` |
+| `--danger`, `--danger-hover`, `--danger-active`, `--on-danger` | `#aa253b`, `#8d1e31`, `#721828`, `#ffffff` | `#ffacb7`, `#ffc0c8`, `#f18d9d`, `#38141e` |
+
+### WCAG AA contrast
+
+Relative-luminance calculations checked 142 color pairings across light and dark modes. Text met 4.5:1 and sampled focus rings and control boundaries met 3:1. The table shows the measured ratio or range for each group. The header and hero use white focus rings against violet. Secondary text on `#eee6f3` uses `#5d565f` because `#6d6d6d` measures 4.25:1 on that tint.
+
+| Pairing | Light | Dark |
+| --- | --- | --- |
+| Body on the page, panels and table rows | 14.71–16.48:1 | 12.50–16.33:1 |
+| Secondary text on the page, panels and table rows | 4.62–5.17:1 | 7.59–9.92:1 |
+| Body on violet and status tints | 13.54–14.88:1 | 11.37–12.46:1 |
+| Secondary text on the footer and demo tint | 5.82:1 | 7.57:1 |
+| Secondary text on green, amber and red verdict tints | 6.19–6.40:1 | 6.90–7.25:1 |
+| Links on the page, panels, table rows and tints | 5.47–6.66:1 | 7.16–10.28:1 |
+| White text and focus rings on the header, hero and demo panel | 11.60–15.63:1 | 13.90–17.12:1 |
+| Header error text | 8.20:1 | 11.06:1 |
+| Hero supporting text | 9.53:1 | 11.41:1 |
+| Primary button text across default, hover and pressed states | 11.60–15.63:1 | 8.68–10.74:1 |
+| Secondary button text and borders across states | 9.53–11.60:1 | 5.98–8.53:1 |
+| Hero button text and borders across states | 10.41–15.63:1 | 10.41–15.63:1 |
+| Filled danger button text across states | 6.91–11.19:1 | 7.02–10.59:1 |
+| Outlined danger button text and borders across states | 6.31–7.22:1 | 7.45–9.69:1 |
+| Disabled control text | 5.82:1 | 6.98:1 |
+| Green, amber and red status text on their tints | 6.65, 6.89, 6.31:1 | 8.25, 9.37, 7.45:1 |
+| Green and red text on page and panel surfaces | 7.22–7.45:1 | 9.69–11.85:1 |
+| Violet info text on its tint | 9.53:1 | 6.99:1 |
+| Focus rings on page surfaces and tints | 5.47–6.66:1 | 6.71–10.28:1 |
+| Form and demo panel borders against adjacent surfaces | 3.87–5.21:1 | 4.58–6.01:1 |
+
+`npm run typecheck` and `npm run build` passed. Rendered layout and keyboard checks remain unverified because the local sandbox denied startup for Chromium and Edge.
+
+### Files changed
+
+- `client/src/styles.css`
+- `client/src/App.tsx`
+- `client/src/pages/Landing.tsx`
+- `client/src/pages/InstructorGrades.tsx`
+- `design-review.md`

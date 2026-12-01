@@ -51,12 +51,12 @@ function Shell() {
   }
 
   return (
-    <header className={`topbar role-${user?.role ?? "public"}`}>
+    <header className="topbar">
       <div className="topbar-inner">
-        <Link to="/" className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Sigil
-        </Link>
+        <div className="topbar-branding">
+          <Link to="/" className="brand">Sigil</Link>
+          <p className="topbar-tagline">NYU Tandon School of Engineering · Grade Ledger</p>
+        </div>
         <nav aria-label="Main">
           {user && (
             <NavLink to={homeFor[user.role]} end>
@@ -76,7 +76,7 @@ function Shell() {
           <ThemeToggle />
           {user ? (
             <>
-              <span className="muted topbar-who">
+              <span className="topbar-who">
                 {user.displayName ?? user.username} · {roleLabel[user.role]}
               </span>
               {signOutError && (
@@ -174,6 +174,9 @@ export function App() {
           </Routes>
         </Suspense>
       </main>
+      <footer className="site-footer">
+        <p>Sigil is a CS-UY 3083 course project. It is not an official NYU service.</p>
+      </footer>
     </>
   );
 }

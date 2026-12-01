@@ -255,12 +255,7 @@ export function InstructorGrades() {
                 {filteredRoster.map((s) => {
                   const rowChanged = s.entry_state !== "Submitted" && (entries[s.student_id] ?? null) !== s.draft_grade;
                   const stateLabel = rowChanged ? "Unsaved" : s.entry_state;
-                  const stateCls =
-                    s.entry_state === "Submitted"
-                      ? "status-sealed"
-                      : rowChanged || s.entry_state === "Draft"
-                        ? "status-waiting"
-                        : "status-error";
+                  const stateCls = s.entry_state === "Submitted" ? "status-sealed" : "status-waiting";
                   return (
                     <tr key={s.student_id}>
                       <td>
