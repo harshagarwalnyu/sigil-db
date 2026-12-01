@@ -74,7 +74,9 @@ export const config = {
   loginRateLimit: positiveInt("LOGIN_RATE_LIMIT", 20),
   // Proxy hops in front of the app (Heroku's router = 1). 0 when the app is reached
   // directly, so clients can't fake their IP with X-Forwarded-For.
-  trustProxy: Number(process.env.TRUST_PROXY ?? (isProduction ? 1 : 0)),
+  // Trust one proxy hop only where one is known to exist (Heroku sets DYNO). Elsewhere a
+  // client could forge X-Forwarded-For and dodge the per-IP rate limits; set TRUST_PROXY.
+  trustProxy: Number(process.env.TRUST_PROXY ?? (process.env.DYNO ? 1 : 0)),
   // Wrong passwords in a row before an account is locked, and for how long.
   lockoutThreshold: positiveInt("LOCKOUT_THRESHOLD", 5),
   lockoutMinutes: positiveInt("LOCKOUT_MINUTES", 15),

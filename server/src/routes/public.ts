@@ -67,8 +67,19 @@ export function clearRegistryCache(): void {
   registryCache.clear();
 }
 
+// The registry is public and uncached filters reach the database, so it gets its own
+// per-network limit (generous: the verify page loads it once per proof).
+const registryLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, _res, next) => next(new HttpError(429, "Too many registry requests. Try again in a minute.", { retryAfterSeconds: 60 })),
+});
+
 publicRouter.get(
   "/checkpoints",
+  registryLimit,
   asyncHandler(async (req, res) => {
     const q = parse(CheckpointQuery, req.query);
     const universityId = q.university_id ? Number(q.university_id) : null;
