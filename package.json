@@ -15,7 +15,8 @@
     "db:setup": "node --env-file-if-exists=.env scripts/db-setup.mjs",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
     "hash-password": "tsx server/src/scripts/hashPassword.ts",
-    "test": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run"
+    "test": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -29,6 +30,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/express": "^5.0.6",
     "@types/express-mysql-session": "^3.0.6",
     "@types/express-session": "^1.18.1",
