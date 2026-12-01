@@ -1,4 +1,4 @@
-// Runs in the verifier's browser, so the result doesn't depend on trusting our server:
+// Runs the grade and checkpoint checks in the verifier's browser:
 // 1. re-hash the disclosed grade fields -> must equal the grade's leaf hash
 // 2. walk the sibling hashes up the tree -> must equal the checkpoint's root hash
 // 3. that root must be the one listed in the public checkpoint registry
@@ -20,6 +20,7 @@ export interface DisclosedGrade {
   root_hash: string;
   checkpoint_id: number;
   signature: string;
+  published_at?: string;
   merkle_path: PathStep[];
   // Signed checkpoint fields; older servers may not send them yet.
   university_id?: number;
@@ -29,7 +30,19 @@ export interface DisclosedGrade {
   public_key?: string;
 }
 
-export type SignatureCheck = "valid" | "invalid" | "demo" | "unsupported";
+export interface PublishedCheckpoint {
+  checkpoint_id: number;
+  university_id: number;
+  term: string;
+  root_hash: string;
+  leaf_count: number;
+  version_no: number;
+  signature: string;
+  published_at: string;
+  public_key: string | null;
+}
+
+export type SignatureCheck = "valid" | "invalid" | "untrusted" | "demo" | "unsupported";
 
 export interface GradeCheck {
   leafOk: boolean;
@@ -71,7 +84,7 @@ export async function keyFingerprint(publicKey: string | undefined): Promise<str
   return hex(await sha256(bytesFromHex(publicKey))).slice(0, 16);
 }
 
-export async function checkSignature(g: DisclosedGrade): Promise<SignatureCheck> {
+export async function checkSignature(g: DisclosedGrade, registryKey?: string | null, pinnedKey?: string): Promise<SignatureCheck> {
   // Our seed data uses placeholder signatures, so we say so instead of pretending.
   if (typeof g.signature === "string" && g.signature.startsWith("DEMO-ONLY")) return "demo";
   const missing =
@@ -79,15 +92,17 @@ export async function checkSignature(g: DisclosedGrade): Promise<SignatureCheck>
     typeof g.checkpoint_term !== "string" ||
     typeof g.leaf_count !== "number" ||
     typeof g.version_no !== "number" ||
-    typeof g.public_key !== "string" ||
+    typeof registryKey !== "string" ||
     typeof g.signature !== "string";
   if (missing) return "unsupported";
   // Present but malformed: that's a bad signature, not a missing one.
-  if (!KEY.test(g.public_key!) || !SIG.test(g.signature)) return "invalid";
+  if (!KEY.test(registryKey) || !SIG.test(g.signature)) return "invalid";
 
+  if (pinnedKey !== undefined && (typeof pinnedKey !== "string" ||
+      !KEY.test(pinnedKey) || pinnedKey.toLowerCase() !== registryKey.toLowerCase())) return "invalid";
   let key: CryptoKey;
   try {
-    key = await crypto.subtle.importKey("raw", bytesFromHex(g.public_key!) as BufferSource, { name: "Ed25519" }, false, [
+    key = await crypto.subtle.importKey("raw", bytesFromHex(pinnedKey ?? registryKey) as BufferSource, { name: "Ed25519" }, false, [
       "verify",
     ]);
   } catch {
@@ -106,7 +121,11 @@ export async function checkSignature(g: DisclosedGrade): Promise<SignatureCheck>
   }
 }
 
-export async function checkGrade(g: DisclosedGrade, publishedRoots: Map<number, string>): Promise<GradeCheck> {
+export async function checkGrade(
+  g: DisclosedGrade,
+  registry: Map<number, PublishedCheckpoint>,
+  issuerKeys?: Readonly<Record<number, string>>,
+): Promise<GradeCheck> {
   // Same field order and separator as the database: CONCAT_WS('|', grade_id, student_id, course_id, letter_grade, salt)
   const payload = [g.grade_id, g.student_id, g.course_id, g.letter_grade, g.salt].join("|");
   const leaf = await sha256(new TextEncoder().encode(payload));
@@ -127,8 +146,17 @@ export async function checkGrade(g: DisclosedGrade, publishedRoots: Map<number, 
     running = await sha256(joined);
   }
   const pathOk = hex(running) === g.root_hash.toLowerCase();
-  const registryOk = publishedRoots.get(g.checkpoint_id)?.toLowerCase() === g.root_hash.toLowerCase();
+  const published = registry.get(g.checkpoint_id);
+  const registryOk = !!published && published.university_id === g.university_id &&
+    published.term === g.checkpoint_term && published.version_no === g.version_no &&
+    published.leaf_count === g.leaf_count && published.root_hash.toLowerCase() === g.root_hash.toLowerCase() &&
+    published.signature === g.signature && published.published_at === g.published_at &&
+    typeof published.public_key === "string" && typeof g.public_key === "string" &&
+    published.public_key.toLowerCase() === g.public_key.toLowerCase();
 
-  const [signature, fingerprint] = await Promise.all([checkSignature(g), keyFingerprint(g.public_key)]);
+  const pinnedKey = g.university_id === undefined ? undefined : issuerKeys?.[g.university_id];
+  const registryKey = published?.public_key;
+  const [checked, fingerprint] = await Promise.all([checkSignature(g, registryKey, pinnedKey), keyFingerprint(registryKey ?? undefined)]);
+  const signature = checked === "valid" && issuerKeys !== undefined && pinnedKey === undefined ? "untrusted" : checked;
   return { leafOk, pathOk, registryOk, signature, keyFingerprint: fingerprint };
 }

@@ -25,6 +25,9 @@ CREATE TABLE MERKLE_CHECKPOINT (
     signature TEXT NOT NULL,
     published_at DATETIME NOT NULL,
     UNIQUE (university_id, term, version_no),
+    INDEX idx_checkpoint_term_id (term, checkpoint_id),
+    INDEX idx_checkpoint_university_id (university_id, checkpoint_id),
+    INDEX idx_checkpoint_university_term_id (university_id, term, checkpoint_id),
     FOREIGN KEY (university_id) REFERENCES UNIVERSITY(university_id)
 );
 

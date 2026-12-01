@@ -154,7 +154,7 @@ BEGIN
     IF v_student IS NULL OR v_status <> 'active' THEN
         RETURN FALSE;
     END IF;
-    IF v_expires IS NOT NULL AND v_expires <= NOW() THEN
+    IF v_expires IS NOT NULL AND v_expires <= UTC_TIMESTAMP() THEN
         RETURN FALSE;
     END IF;
 

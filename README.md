@@ -19,13 +19,13 @@ Live: https://sigil-primary-keys-ea279c830654.herokuapp.com/ (Heroku app `sigil-
 git clone https://github.com/harshagarwalnyu/sigil-db && cd sigil-db
 docker compose up --build
 ```
-Open http://localhost:3000. The first start loads the schema and demo data. Stop with Ctrl+C; `docker compose down -v` also deletes the data.
+Open http://127.0.0.1:3000. Compose binds the demo to IPv4 loopback. The first start loads the schema and demo data. Stop with Ctrl+C. The command `docker compose down -v` deletes the data. To give remote users access, use a separate Compose override and a TLS reverse proxy with a production configuration.
 
 **Option 2: Deploy your own copy to Heroku.**
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/harshagarwalnyu/sigil-db)
 
-The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and `SIGNING_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
+The deploy button provisions JawsDB Kitefin, generates the session and signing secrets, and loads an empty database with `npm run db:setup -- --if-empty`. Heroku's release phase upgrades an existing Sigil v2 schema using the same JawsDB account. Keep the existing `SIGNING_SECRET` when redeploying so the app can publish with the same university keys.
 
 **Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
 1. `npm install`
@@ -74,6 +74,11 @@ Demo share link for the verifier: `/verify#t=demo-token-1`.
 | Name | Default | What it does |
 |---|---|---|
 | `SIGNING_SECRET` | public demo value (development only) | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. Required in production: 32 or more random characters, never the demo value. A database first loaded with the demo value keeps demo keys: after setting a real secret, reload it with `npm run db:setup -- --reset` (wipes data). |
+| `DATABASE_URL` | `JAWSDB_URL`, then local `DB_*` settings | Optional primary MySQL connection URL. Heroku JawsDB supplies `JAWSDB_URL`. |
+| `PUBLISHER_DATABASE_URL` | main connection | Optional separate publisher account on the same database. |
+| `SESSION_DATABASE_URL` | main connection | Optional separate session account on the same database. |
+| `SESSION_SECRET` | development value | Signs cookies and authenticates stored sessions. Set a long random value in production. Changing it ends existing sessions. |
+| `VITE_ISSUER_KEYS` | unset | Optional build-time JSON map of university IDs to 64-character Ed25519 public keys, for example `{"1":"<64 hex characters>"}`. Obtain pins directly from trusted university contacts. With pins enabled, a missing pin leaves the issuer unconfirmed. With the variable unset, the browser checks the signature using the registry key and shows that key source on a valid proof. Pass the value as a Docker build argument when building the image. |
 | `TRUST_PROXY` | 1 on Heroku, else 0 | Proxy hops to trust for the client IP used by the rate limits. Set it when the app runs behind your own proxy; without it the HTTPS-only session cookie is not sent behind a TLS-terminating proxy and sign-in fails. |
 | `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
 | `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
@@ -82,10 +87,13 @@ Demo share link for the verifier: `/verify#t=demo-token-1`.
 | `APP_ORIGIN` | unset | Public site origin for the cross-site write check; the Host header is used when unset. |
 
 ### Tests
-`npm test` runs the API and database tests (Vitest + Supertest) against the MySQL in your `.env`. They change data, so use a throwaway database: `npm run db:setup -- --reset` first. CI runs them on a fresh MySQL 8.4 for every push.
+`npm test` runs the API and database tests (Vitest + Supertest) against the MySQL in your `.env`. They change data, so use a throwaway database and run `npm run db:setup -- --reset` before each run. Use `npm test -- --pool=threads` if the environment blocks forks. CI runs the tests on a fresh MySQL 8.4 for every push.
 
 ### How it fits together
-- **Signatures:** every checkpoint root is signed with Ed25519 (`server/src/signing.ts`). The verifier page checks the signature in the browser with the university's public key. To publish (screen 11), compute the root, sign it with `signCheckpoint()`, then `CALL publish_checkpoint(...)`; the procedure recomputes the root from the sealed grades and refuses a mismatch.
+- **Signatures:** the publisher signs the full checkpoint tuple with Ed25519 and validates it against the university key before sealing. The proof API hides grades if any checkpoint signature fails. The browser compares the full checkpoint entry with the registry and requires an independently pinned university key for a valid proof verdict. It checks an open proof again at expiry, at least once a minute while the proof is active, and when the tab becomes visible.
+- **Public registry:** `GET /api/public/checkpoints` returns up to 50 rows in descending checkpoint ID order. Use `before` with the returned `next` cursor to get the next page. University, term and search filters apply to all pages. The `ids` parameter still accepts up to 50 checkpoint IDs for verification.
+- **Proof activity:** openings with the same result within one minute can count as one recorded event. A student can select a listed verifier by ID or add a private verifier. The new contact remains private to that student, and adding it does not look up the email in the public directory.
+- **Grade CSV templates:** keep the `sigil_netid_encoding` column and the NetID cells as supplied. The import reads the encoded NetIDs from the template and also accepts ordinary files with `netid` and `letter_grade`.
 - **Audit log:** `AUDIT_LOG` is append-only and filled by triggers (grades, corrections, checkpoints, proofs) plus sign-in events. Run user-triggered writes through `withActor(userId, ...)` in `server/src/db.ts` so the log records who did it.
 - **Expiry:** the `expire_proofs_hourly` MySQL event and a 10-minute app timer mark old proofs `expired`.
 - **Validation:** check request input with `parse(schema, req.body)` (zod) from `server/src/http.ts`; bad input becomes a 400 with a readable message.
@@ -96,13 +104,34 @@ Demo share link for the verifier: `/verify#t=demo-token-1`.
 - Passwords are bcrypt hashes in `APP_USER` (new `sql/01_create/6_app_user.sql`); make one with `npm run hash-password -- <password>`.
 - Heroku builds with `npm run build` and starts with the `Procfile`. Pushing to `main` redeploys once GitHub auto-deploy is turned on.
 
-### Heroku database notes
-JawsDB gives one fixed database, so `npm run db:setup` skips `build.sql`'s `DROP DATABASE`, `CREATE DATABASE` and `USE` lines. To reload the live database (wipes all data):
-```bash
-heroku run "npm run db:setup -- --reset" -a sigil-primary-keys
-heroku ps:restart -a sigil-primary-keys
+### Provision a production database
+
+On self-managed MySQL, you can isolate publication and session storage. Run `npm run db:setup` once with administrative credentials and the production signing secret. Apply `sql/05_security/grants.sql` as the database administrator. Set passwords and unlock `sigil_app`, `sigil_publisher`, and `sigil_sessions`. Set the primary, publisher and session URLs to those accounts. Each configured service URL must use a distinct user on the same database.
+
+JawsDB uses one account. When either service URL is omitted, that service uses the main connection pool and the app logs one shared-account warning on startup. The session HMAC still authenticates the payload, expiry and session ID. Sessions saved before this release require a new sign-in.
+
+### Upgrade an existing database to UTC
+
+Back up your v2 database before upgrading. Heroku runs `npm run db:setup -- --upgrade-existing` before switching web dynos. On self-managed MySQL, run that command with the database administrator's connection and reapply the grants. The command adds the round-1 tables, verifier ownership and registry indexes, and sets any installed Sigil expiry event to use a UTC session. It skips empty databases and completed v3 databases. [Heroku release phase](https://devcenter.heroku.com/articles/release-phase)
+
+The app, setup and expiry scheduler use UTC sessions. Converting legacy dates is a separate manual operation. If the database previously stored local-clock values, stop the web processes and pause the expiry event during the review and conversion. Preserve dates entered as UTC, including deadlines with that intent. Convert only confirmed local-clock deadlines, proof dates and login cooldowns, once, in a transaction. The example assumes you have reviewed the affected proof IDs and confirmed MySQL has the original time zone loaded.
+
+```sql
+SET SESSION time_zone = '+00:00';
+SET @old_zone = 'America/New_York';
+SELECT CONVERT_TZ('2026-01-15 12:00:00', @old_zone, '+00:00') AS conversion_check;
+START TRANSACTION;
+-- Replace the example ID with the reviewed IDs of proofs whose dates used this clock.
+UPDATE DISCLOSURE_PROOF
+SET created_at = CONVERT_TZ(created_at, @old_zone, '+00:00'),
+    expires_at = CONVERT_TZ(expires_at, @old_zone, '+00:00'),
+    revoked_at = CONVERT_TZ(revoked_at, @old_zone, '+00:00')
+WHERE proof_id IN (123);
+-- Review the converted dates before you commit.
+COMMIT;
 ```
-The free JawsDB account can't run `CREATE USER`, so the Part 3 GRANT script has to be demonstrated on a local MySQL.
+
+Use the original offset for each date if the source data has ambiguous daylight-saving times. Keep the legacy time-zone provenance for immutable grade, checkpoint and audit history. Review previously public verifier rows before reopening the service, and assign an owner where the row was created for a specific student.
 
 ---
 
@@ -207,7 +236,7 @@ exception to append-only grades, fixture cryptography, and verification limits.
 
 The individual peer evaluation is submitted separately.
 
-To refresh the SQL export and report evidence after a clean build:
+To refresh the SQL export and report evidence, use an account that can create and drop a disposable schema on a MySQL 8.4 development server. The exporter creates a new marked fixture from the repository seed, exports allowlisted data and drops that fixture. It does not read from the application database. The restorable SQL contains synthetic values. Evidence omits password hashes, proof tokens and private contact fields.
 
 ```powershell
 python scripts/build_submission.py --mysql "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe" --ask-password

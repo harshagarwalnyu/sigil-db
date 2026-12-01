@@ -7,7 +7,7 @@ import { config, DEMO_SIGNING_SECRET } from "../config.js";
 import { query, termOrder } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 import { buildTree, merklePath } from "../merkle.js";
-import { universityKey } from "../signing.js";
+import { universityKey, verifyCheckpoint } from "../signing.js";
 
 // Public keys derived from the public demo secret, per university (cached: HKDF + key export).
 const demoKeys = new Map<number, string>();
@@ -52,6 +52,9 @@ const CheckpointQuery = z.object({
     .refine((v) => Number(v) <= 2147483647, "must be a positive whole number") // MySQL INT max
     .optional(),
   term: z.string().trim().max(50, "is too long").optional(),
+  before: z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).refine((v) => v <= 2147483647).optional(),
+  limit: z.string().regex(/^(?:[1-9]|[1-4]\d|50)$/).transform(Number).optional(),
+  q: z.string().trim().max(255, "is too long").optional(),
   // Comma list of checkpoint ids: the verifier asks only for the roots it needs.
   ids: z
     .string()
@@ -62,9 +65,12 @@ const CheckpointQuery = z.object({
 // Published checkpoints never change (enforced by triggers), so answers can be cached
 // briefly here and in the browser. A new checkpoint shows up within CACHE_MS.
 const CACHE_MS = 30_000;
-const registryCache = new Map<string, { at: number; body: unknown }>();
+const registryCache = new Map<string, { at: number; body: string }>();
+let registryCacheBytes = 0;
+const MAX_REGISTRY_CACHE_BYTES = 1024 * 1024;
 export function clearRegistryCache(): void {
   registryCache.clear();
+  registryCacheBytes = 0;
 }
 
 // The registry is public and uncached filters reach the database, so it gets its own
@@ -85,43 +91,82 @@ publicRouter.get(
     const universityId = q.university_id ? Number(q.university_id) : null;
     const term = q.term || null;
     const ids = q.ids ? [...new Set(q.ids.split(",").map(Number))] : null;
-    const key = JSON.stringify([universityId, term, ids]);
-
-    res.set("Cache-Control", `public, max-age=${CACHE_MS / 1000}`);
+    const limit = q.limit ?? 50;
+    const key = JSON.stringify([universityId, term, ids, q.before, limit, q.q]);
     const hit = registryCache.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) {
-      res.json(hit.body);
+      res.set("Cache-Control", "public, max-age=30").type("json").send(hit.body);
       return;
     }
-    const rows = await query(
-      `SELECT u.university_id, u.name AS university_name, mc.checkpoint_id, mc.term, mc.version_no,
-              mc.root_hash, mc.leaf_count, mc.published_at
+    const filters: string[] = [];
+    const values: unknown[] = [];
+    if (universityId) { filters.push("mc.university_id = ?"); values.push(universityId); }
+    if (term) { filters.push("mc.term = ?"); values.push(term); }
+    if (ids) {
+      filters.push("mc.checkpoint_id IN (?)");
+      values.push(ids);
+    } else {
+      if (q.before) { filters.push("mc.checkpoint_id < ?"); values.push(q.before); }
+      if (q.q) {
+        filters.push("(LOCATE(LOWER(?), LOWER(mc.root_hash)) > 0 OR LOCATE(LOWER(?), LOWER(u.name)) > 0)");
+        values.push(q.q, q.q);
+      }
+    }
+    values.push(ids ? 50 : limit + 1);
+    const rows = await query<{ checkpoint_id: number }>(
+      `SELECT u.university_id, u.name AS university_name, u.public_key, mc.checkpoint_id, mc.term, mc.version_no,
+              mc.root_hash, mc.leaf_count, IF(LENGTH(mc.signature) = 128, mc.signature, NULL) AS signature, mc.published_at
        FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u ON u.university_id = mc.university_id
-       WHERE (? IS NULL OR mc.university_id = ?) AND (? IS NULL OR mc.term = ?)
-         AND (? IS NULL OR mc.checkpoint_id IN (?))
-       ORDER BY u.name, ${termOrder("mc.term", "DESC")}, mc.version_no DESC`,
-      [universityId, universityId, term, term, ids ? 1 : null, ids ?? [0]],
+       ${filters.length ? "WHERE " + filters.join(" AND ") : ""}
+       ORDER BY mc.checkpoint_id DESC LIMIT ?`,
+      values,
     );
-    const body = { checkpoints: rows };
-    if (registryCache.size > 200) registryCache.clear();
-    registryCache.set(key, { at: Date.now(), body });
-    res.json(body);
+    const next = !ids && rows.length > limit ? rows[limit - 1]!.checkpoint_id : null;
+    if (next !== null) rows.pop();
+    const body = JSON.stringify({ checkpoints: rows, next });
+    const bytes = Buffer.byteLength(body) + Buffer.byteLength(key);
+    if (registryCache.size >= 200 || registryCacheBytes + bytes > MAX_REGISTRY_CACHE_BYTES) clearRegistryCache();
+    if (bytes <= MAX_REGISTRY_CACHE_BYTES) {
+      registryCacheBytes += bytes;
+      registryCache.set(key, { at: Date.now(), body });
+    }
+    res.set("Cache-Control", "public, max-age=30").type("json").send(body);
   }),
 );
 
 // --- Landing page: which demo accounts exist (password is "<username>-demo"). ---
+const demoLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, _res, next) => next(new HttpError(429, "Too many demo account requests. Try again in a minute.", { retryAfterSeconds: 60 })),
+});
+
+let demoCache: { expires: number; accounts: Promise<{ role: string; username: string }[]> } | null = null;
 publicRouter.get(
   "/demo",
+  demoLimit,
   asyncHandler(async (_req, res) => {
     if (!config.demoMode) {
       res.json({ enabled: false, accounts: [] });
       return;
     }
-    const accounts = await query<{ role: string; username: string }>(
-      `SELECT role, username FROM APP_USER
-       WHERE username IN ('student1', 'instructor1', 'registrar1')
-       ORDER BY FIELD(role, 'student', 'instructor', 'registrar')`,
-    );
+    if (!demoCache || demoCache.expires <= Date.now()) {
+      demoCache = {
+        expires: Date.now() + CACHE_MS,
+        accounts: query<{ role: string; username: string }>(
+          `SELECT role, username FROM APP_USER
+           WHERE username IN ('student1', 'instructor1', 'registrar1')
+           ORDER BY FIELD(role, 'student', 'instructor', 'registrar')`,
+        ),
+      };
+    }
+    const cached = demoCache;
+    const accounts = await cached.accounts.catch((err) => {
+      if (demoCache === cached) demoCache = null;
+      throw err;
+    });
     res.json({ enabled: accounts.length > 0, accounts });
   }),
 );
@@ -174,11 +219,12 @@ const lookupProof = asyncHandler(async (req, res) => {
     student_name: string;
     is_valid: number;
     is_expired: number;
+    checked_at: string;
   }>(
     `SELECT dp.proof_id, v.organization_name, dp.created_at, dp.expires_at, dp.status,
             CONCAT(s.first_name, ' ', s.last_name) AS student_name,
             is_proof_valid(dp.proof_id) AS is_valid,
-            dp.expires_at <= NOW() AS is_expired
+            dp.expires_at <= NOW() AS is_expired, NOW(3) AS checked_at
      FROM DISCLOSURE_PROOF dp
      JOIN VERIFIER v ON v.verifier_id = dp.verifier_id
      JOIN STUDENT s ON s.student_id = dp.student_id
@@ -222,6 +268,12 @@ const lookupProof = asyncHandler(async (req, res) => {
   // removing one would change the published root).
   const grades: (GradeRow & { merkle_path: unknown })[] = [];
   for (const r of rows) {
+    const fields = { ...r, term: r.checkpoint_term };
+    if (!verifyCheckpoint(fields, r.public_key ?? "", r.signature)) {
+      status = "Invalid or outdated grades";
+      grades.length = 0;
+      break;
+    }
     const tree = await treeFor(r.checkpoint_id, r.leaf_count);
     grades.push({ ...r, merkle_path: merklePath(tree, r.leaf_index) });
   }
@@ -258,6 +310,7 @@ const lookupProof = asyncHandler(async (req, res) => {
       student: status === "Valid" ? proof.student_name : null,
       createdAt: proof.created_at,
       expiresAt: proof.expires_at,
+      checkedAt: proof.checked_at,
       status,
     },
     // "demo": anyone could make these signatures, because the running secret is the public

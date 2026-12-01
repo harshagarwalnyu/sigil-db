@@ -1,3 +1,4 @@
+import { csvCell, templateNetid } from "../csv";
 // Screen 7 add-on: import draft grades from a CSV file (columns: netid, letter_grade).
 // The browser reads the file; the rows go to the same drafts API as the grade form,
 // so the server checks enrollment, the deadline and each letter grade again.
@@ -67,13 +68,46 @@ function splitCsvLine(line: string): string[] | null {
   }
 }
 
+function csvRows(text: string): { line: string; row: number }[] {
+  const rows: { line: string; row: number }[] = [];
+  let start = 0, row = 1, startRow = 1;
+  let quoted = false, atCellStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"' && quoted && text[i + 1] === '"') {
+      i++;
+    } else if (char === '"' && (quoted || atCellStart)) {
+      quoted = !quoted;
+      atCellStart = false;
+    } else if (char === "\r" || char === "\n") {
+      const end = i;
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      row++;
+      if (!quoted) {
+        rows.push({ line: text.slice(start, end), row: startRow });
+        start = i + 1;
+        startRow = row;
+        atCellStart = true;
+      }
+    } else if (!quoted && char === ",") {
+      atCellStart = true;
+    } else if (char !== " " && char !== "\t") {
+      atCellStart = false;
+    }
+  }
+  rows.push({ line: text.slice(start), row: startRow });
+  return rows.filter(({ line }) => line.trim() !== "");
+}
+
+export function gradeCsvTemplate(roster: Props["roster"]): string {
+  const rows = roster.filter((s) => s.netid && s.entry_state !== "Submitted")
+    .map((s) => csvCell(templateNetid(s.netid!)) + ",,");
+  return ["netid,letter_grade,sigil_netid_encoding", ...rows].join("\r\n") + "\r\n";
+}
+
 export function parseGradeCsv(text: string, roster: RosterRow[]) {
   // Keep each line's number in the file, so error messages point to the correct row.
-  const lines = text
-    .replace(/^﻿/, "")
-    .split(/\r?\n/)
-    .map((line, i) => ({ line, row: i + 1 }))
-    .filter((l) => l.line.trim() !== "");
+  const lines = csvRows(text.replace(/^\uFEFF/, ""));
   const errors: string[] = [];
   const grades: { student_id: number; letter_grade: string }[] = [];
   if (lines.length === 0) return { grades, errors: ["The file is empty."] };
@@ -93,7 +127,16 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
     if (!cells) return errors.push(`Row ${row}: the quotes in this row are not correct.`);
     // A row with more or fewer cells than the header could put a grade in the wrong column.
     if (cells.length !== header.length) return errors.push(`Row ${row}: has ${cells.length} cells, but the first row has ${header.length}.`);
-    const netid = (cells[netidCol] ?? "").toLowerCase();
+    let value = cells[netidCol] ?? "";
+    if (header.includes("sigil_netid_encoding") && value.startsWith("~")) {
+      try {
+        value = decodeURIComponent(value.slice(1));
+      } catch {
+        errors.push("Row " + row + ": the NetID encoding is not correct.");
+        return;
+      }
+    }
+    const netid = value.toLowerCase();
     const letter = (cells[gradeCol] ?? "").toUpperCase();
     const student = byNetid.get(netid);
     if (!student) return errors.push(`Row ${row}: NetID "${cells[netidCol] ?? ""}" is not on this roster.`);
@@ -118,8 +161,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
 
   // A CSV template with every student who can still get a grade.
   function downloadTemplate() {
-    const rows = roster.filter((s) => s.netid && s.entry_state !== "Submitted").map((s) => `${s.netid},`);
-    const blob = new Blob([["netid,letter_grade", ...rows].join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([gradeCsvTemplate(roster)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${courseCode.replace(/[^\w-]+/g, "_")}-grades-template.csv`;

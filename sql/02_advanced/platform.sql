@@ -172,7 +172,7 @@ END$$
 CREATE PROCEDURE expire_proofs()
 BEGIN
     UPDATE DISCLOSURE_PROOF SET status = 'expired'
-    WHERE status = 'active' AND expires_at <= NOW();
+    WHERE status = 'active' AND expires_at <= UTC_TIMESTAMP();
     SELECT ROW_COUNT() AS expired;
 END$$
 

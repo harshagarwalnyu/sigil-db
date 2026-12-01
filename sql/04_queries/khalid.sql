@@ -72,7 +72,7 @@ ROLLBACK;
 -- affected row count against the selection count before COMMIT in the app.
 -- Demonstration uses an unused proof/verifier ID and rolls back.
 START TRANSACTION;
-INSERT INTO VERIFIER VALUES (800101,'Example Employer','verify@example.org');
+INSERT INTO VERIFIER (verifier_id, organization_name, contact_email) VALUES (800101,'Example Employer','verify@example.org');
 INSERT INTO DISCLOSURE_PROOF
     (proof_id,student_id,verifier_id,status,created_at,expires_at,share_token)
 VALUES (800101,@student_id,800101,'active',NOW(),NOW()+INTERVAL 30 DAY,HEX(RANDOM_BYTES(32)));

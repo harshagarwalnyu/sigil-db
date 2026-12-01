@@ -1,6 +1,12 @@
 -- App login accounts for Milestone 4 (Harsh). One row per person who signs in.
 -- Passwords are stored only as bcrypt hashes (never plain text).
 -- Verifiers don't sign in: they open a proof's share link.
+CREATE TABLE LOGIN_ATTEMPT (
+    username_key BINARY(32) PRIMARY KEY,
+    failed_logins INT UNSIGNED NOT NULL,
+    locked_until DATETIME NULL
+);
+
 CREATE TABLE APP_USER (
     user_id INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,

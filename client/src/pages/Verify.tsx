@@ -12,8 +12,8 @@ import { ErrorBanner } from "../components/PageState";
 import { QrCode } from "../components/QrCode";
 import { Skeleton } from "../components/Skeleton";
 import { useDocumentTitle } from "../components/useDocumentTitle";
-import { copyText, formatUtc } from "../format";
-import { checkGrade, type DisclosedGrade, type GradeCheck } from "../merkle";
+import { copyText, formatUtc, parseUtcMs } from "../format";
+import { checkGrade, type DisclosedGrade, type GradeCheck, type PublishedCheckpoint } from "../merkle";
 import { parseProofInput, proofLink, readProofToken } from "../proofLink";
 import { useApi } from "../useApi";
 
@@ -28,7 +28,7 @@ interface Grade extends DisclosedGrade {
 }
 
 interface Result {
-  proof: { organization: string; student?: string | null; createdAt: string; expiresAt: string; status: string };
+  proof: { organization: string; student?: string | null; createdAt: string; expiresAt: string; checkedAt: string; status: string };
   grades: Grade[];
   signingKey?: "demo" | "configured";
 }
@@ -41,7 +41,16 @@ interface CheckState {
   error: string | null;
 }
 
-type Registry = { checkpoints: { checkpoint_id: number; root_hash: string }[] };
+type Registry = { checkpoints: PublishedCheckpoint[] };
+const rawIssuerKeys = import.meta.env.VITE_ISSUER_KEYS;
+const issuerKeys: Record<number, string> | undefined = rawIssuerKeys ? JSON.parse(rawIssuerKeys) : undefined;
+
+export function proofCheckDelay(expiresAt: string, checkedAt: string, elapsed: number): number {
+  const expiry = parseUtcMs(expiresAt);
+  const checked = parseUtcMs(checkedAt);
+  if (expiry === null || checked === null) return 0;
+  return Math.max(0, Math.min(expiry - checked, 60_000) - elapsed);
+}
 type VerdictKind = "ok" | "warn" | "bad" | "info" | "revoked";
 interface Verdict {
   kind: VerdictKind;
@@ -52,16 +61,14 @@ interface Verdict {
 
 const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…", revoked: "−" };
 
-// Only the checkpoints this proof needs (server caps ?ids at 50); falls back to the
-// full registry if the answer doesn't include them (e.g. an older server).
-async function loadRoots(ids: number[]): Promise<Map<number, string>> {
-  const unique = Array.from(new Set(ids)).sort((a, b) => a - b);
-  const toMap = (r: Registry) => new Map(r.checkpoints.map((c) => [c.checkpoint_id, c.root_hash]));
-  if (unique.length > 0 && unique.length <= 50) {
-    const some = toMap(await api<Registry>(`/public/checkpoints?ids=${unique.join(",")}`));
-    if (unique.every((id) => some.has(id))) return some;
+async function loadCheckpoints(ids: number[]): Promise<Map<number, PublishedCheckpoint>> {
+  const unique = [...new Set(ids)];
+  const checkpoints = new Map<number, PublishedCheckpoint>();
+  for (let i = 0; i < unique.length; i += 50) {
+    const result = await api<Registry>("/public/checkpoints?ids=" + unique.slice(i, i + 50).join(","));
+    for (const c of result.checkpoints) checkpoints.set(c.checkpoint_id, c);
   }
-  return toMap(await api<Registry>("/public/checkpoints"));
+  return checkpoints;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -81,6 +88,8 @@ function SignatureLine({ check }: { check: GradeCheck }) {
       return <Check ok label="University signature is valid (Ed25519)" />;
     case "invalid":
       return <Check ok={false} label="University signature does not match this checkpoint" />;
+    case "untrusted":
+      return <li className="muted">The signature matches the supplied key. The university key is unconfirmed.</li>;
     case "demo":
       return <li className="muted">• Not checked: university signature is a demo placeholder</li>;
     default:
@@ -106,7 +115,8 @@ function GradeOutcome({ check }: { check: GradeCheck }) {
   return (
     <p className="grade-outcome ok">
       <span aria-hidden="true">✓ </span>Matches the published record
-      {check.signature !== "valid" && <span className="muted"> (signature not checked)</span>}
+      {check.signature === "untrusted" && <span className="muted"> (unconfirmed university key)</span>}
+      {(check.signature === "demo" || check.signature === "unsupported") && <span className="muted"> (signature not checked)</span>}
     </p>
   );
 }
@@ -180,12 +190,31 @@ export function Verify() {
   // "Try again" is a new check: a fresh key drops the old verdict while the new lookup runs.
   const checkAgain = () =>
     navigateTo(location.pathname + location.hash, { replace: true, state: { at: Date.now() } });
-  const lookup = useMemo(() => ({ method: "POST", body: { token } }), [token]);
+  const [refresh, setRefresh] = useState(0);
+  const lookup = useMemo(() => ({ method: "POST", body: { token } }), [token, refresh]);
+  const startedAt = useMemo(() => performance.now(), [lookup, navState?.at]);
   const { data, apiError, loading } = useApi<Result>(
     token ? "/public/proofs/lookup" : null,
     navState?.at ?? 0,
     lookup,
   );
+
+  useEffect(() => {
+    if (!token) return;
+    const recheck = () => setRefresh((n) => n + 1);
+    const onReturn = () => {
+      if (document.visibilityState === "visible") recheck();
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    const delay = data?.proof.status === "Valid"
+      ? proofCheckDelay(data.proof.expiresAt, data.proof.checkedAt, performance.now() - startedAt)
+      : null;
+    const timer = delay === null ? undefined : window.setTimeout(recheck, Math.max(250, delay));
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.clearTimeout(timer);
+    };
+  }, [token, data, startedAt]);
 
   const [checkState, setCheckState] = useState<CheckState | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -196,8 +225,8 @@ export function Verify() {
     let cancelled = false;
     setCheckState({ forData: data, checks: null, error: null });
     (async () => {
-      const roots = await loadRoots(data.grades.map((g) => g.checkpoint_id));
-      const results = await Promise.all(data.grades.map((g) => checkGrade(g, roots)));
+      const checkpoints = await loadCheckpoints(data.grades.map((g) => g.checkpoint_id));
+      const results = await Promise.all(data.grades.map((g) => checkGrade(g, checkpoints, issuerKeys)));
       if (!cancelled) setCheckState({ forData: data, checks: results, error: null });
     })().catch((e: Error) => !cancelled && setCheckState({ forData: data, checks: null, error: e.message }));
     return () => {
@@ -292,6 +321,13 @@ export function Verify() {
         text: n === 1
           ? `This grade${who} matches the grade that ${issuer} published and signed. It is not changed.`
           : `These ${n} grades${who} match the grades that ${issuer} published and signed. They are not changed.`,
+        note: issuerKeys === undefined ? "Signature checked using the university key from the Sigil registry." : undefined,
+      };
+    if (!demoKey && checks.some((check) => check.signature === "untrusted"))
+      return {
+        kind: "warn",
+        headline: "University key unconfirmed",
+        text: "The grades match the registry and the signature matches the supplied key.",
       };
     return {
       kind: "ok",
@@ -299,17 +335,19 @@ export function Verify() {
       text: n === 1
         ? `This grade${who} matches the grade in the Sigil registry. It is not changed.`
         : `These ${n} grades${who} match the grades in the Sigil registry. They are not changed.`,
-      note: sigsValid
+      note: demoKey
         ? "Demo site: the signatures use a public demo key. They cannot show which university signed."
-        : "Some university signatures were not checked. They are demo placeholders, or this browser does not support Ed25519.",
+        : "This browser could not check some university signatures.",
     };
   }
 
-  const v = data ? verdict(data) : null;
+  const due = data?.proof.status === "Valid" &&
+    proofCheckDelay(data.proof.expiresAt, data.proof.checkedAt, performance.now() - startedAt) === 0;
+  const v = data && !due ? verdict(data) : null;
 
   return (
     <section className="verify">
-      <PageHeader title="Verify a proof" subtitle="Your browser runs the checks. You do not have to trust our server." />
+      <PageHeader title="Verify a proof" subtitle="Your browser checks the grades, registry and signatures." />
       {!token && (
         <>
           <ProofForm initial="" autoFocus />
@@ -318,7 +356,7 @@ export function Verify() {
           </p>
         </>
       )}
-      {loading && <Skeleton variant="card" />}
+      {(loading || due) && <Skeleton variant="card" />}
       {apiError && <ErrorBanner error={apiError} onRetry={checkAgain} />}
       {data && v && (
         <>
@@ -342,7 +380,7 @@ export function Verify() {
                   Name on record: <strong>{data.proof.student}</strong> ·{" "}
                 </>
               )}
-              Shared with {data.proof.organization} · proof link expires {formatUtc(data.proof.expiresAt)}
+              Shared with {data.proof.organization} · proof link expires {formatUtc(data.proof.expiresAt)} · last check {formatUtc(data.proof.checkedAt)}
             </p>
           </div>
           <p className="sr-only" role="status" aria-atomic="true">

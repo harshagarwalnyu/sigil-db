@@ -1,3 +1,4 @@
+import { csvCell } from "../csv";
 // Screen 12 (Mohammad's area): the full grade ledger with search, term/type filters, sorting and CSV export.
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -33,14 +34,7 @@ const sortLabels: Record<SortKey, string> = {
 
 function toCsv(rows: Row[]): string {
   const cols: (keyof Row)[] = ["grade_id", "recorded_at", "netid", "student", "course_code", "term", "letter_grade", "entry_type", "supersedes_grade_id", "change_reason", "version_no", "leaf_hash"];
-  // Quote every cell, and prefix anything a spreadsheet could read as a formula (OWASP CSV
-  // injection: = + - @, tab, carriage return, and their full-width forms) with an apostrophe.
-  const cell = (v: unknown) => {
-    let s = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/.test(s)) s = `'${s}`;
-    return `"${s.replace(/"/g, '""')}"`;
-  };
-  return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
+  return [cols.join(","), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(","))].join("\r\n");
 }
 
 const ENTRY_TYPES: Row["entry_type"][] = ["Original", "Correction", "Superseded"];

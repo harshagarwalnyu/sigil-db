@@ -1,12 +1,17 @@
 // API + database tests. Needs a MySQL loaded with `npm run db:setup` and DB_* env vars.
 // They change data (lockouts, a publication), so run them on a throwaway database.
 import request from "supertest";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { formatProofActivity } from "../../client/src/pages/StudentProofs";
+import { proofCheckDelay } from "../../client/src/pages/Verify";
+import { checkGrade, type PublishedCheckpoint } from "../../client/src/merkle";
+import { checkSubmissionTarget } from "../../scripts/db-setup.mjs";
 import { createApp } from "../src/app.js";
 import { pool, query } from "../src/db.js";
 import { deliverNotifications, expireProofs } from "../src/jobs.js";
 import { publishCheckpoint } from "../src/publish.js";
-import { checkpointMessage, verifyCheckpoint } from "../src/signing.js";
+import { checkpointMessage, signCheckpoint, universityKey, verifyCheckpoint } from "../src/signing.js";
 
 const app = createApp({ loginRateLimit: 1000 });
 const demoPassword = (username: string) => [username, "demo"].join("-");
@@ -63,8 +68,9 @@ describe("sign-in", () => {
   it("rejects a wrong password with 401 and logs it", async () => {
     const res = await request(app).post("/api/auth/login").send({ username: "student2", password: "nope" });
     expect(res.status).toBe(401);
-    const [row] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'login_failed'");
-    expect(Number(row!.n)).toBeGreaterThan(0);
+    await expect.poll(async () => Number((await query<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'login_failed'",
+    ))[0]!.n)).toBeGreaterThan(0);
   });
 
   it("validates the body with a clear 400", async () => {
@@ -131,6 +137,65 @@ describe("sign-in", () => {
     expect(statuses).toEqual([401, 401, 401, 401, 423]);
   });
 
+  it("gives known and unknown wrong passwords the same response under latin1", async () => {
+    const [column] = await query<{ charset_name: string; collation_name: string }>(
+      "SELECT CHARACTER_SET_NAME AS charset_name, COLLATION_NAME AS collation_name FROM information_schema.COLUMNS " +
+      "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'APP_USER' AND COLUMN_NAME = 'username'",
+    );
+    await query("ALTER TABLE APP_USER MODIFY username VARCHAR(50) CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL");
+    try {
+      const login = (username: string) => request(app).post("/api/auth/login").send({ username, password: "incorrect" });
+      const [known, unknown] = await Promise.all([login("student4"), login("latin1_é_missing")]);
+      expect([known.status, unknown.status]).toEqual([401, 401]);
+      expect(unknown.body.message).toBe(known.body.message);
+    } finally {
+      const { charset_name, collation_name } = column!;
+      expect(charset_name).toMatch(/^[a-z0-9_]+$/);
+      expect(collation_name).toMatch(/^[a-z0-9_]+$/);
+      await query(`ALTER TABLE APP_USER MODIFY username VARCHAR(50) CHARACTER SET ${charset_name} COLLATE ${collation_name} NOT NULL`);
+    }
+  });
+
+  it("persists the same cooldown for known and unknown usernames", async () => {
+    const [before] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM LOGIN_ATTEMPT WHERE locked_until > NOW()");
+    for (let i = 0; i < 5; i++) {
+      const statuses = [];
+      for (const username of ["registrar3", "shared_lockout_unknown"]) {
+        statuses.push((await request(app).post("/api/auth/login").send({ username, password: "wrong" })).status);
+      }
+      expect(statuses).toEqual(i === 4 ? [423, 423] : [401, 401]);
+    }
+    const [after] = await query<{ n: number; span: number }>(
+      "SELECT COUNT(*) AS n, TIMESTAMPDIFF(SECOND, MIN(locked_until), MAX(locked_until)) AS span " +
+      "FROM (SELECT locked_until FROM LOGIN_ATTEMPT WHERE locked_until > NOW() ORDER BY locked_until DESC LIMIT 2) AS recent",
+    );
+    const [total] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM LOGIN_ATTEMPT WHERE locked_until > NOW()");
+    expect(Number(total!.n)).toBe(Number(before!.n) + 2);
+    expect(Number(after!.n)).toBe(2);
+    expect(Number(after!.span)).toBeLessThanOrEqual(2);
+  });
+
+  it("rejects modified session data and a signed session copied to a different ID", async () => {
+    const login = await request(app).post("/api/auth/login").send({ username: "student1", password: demoPassword("student1") });
+    const registrar = await request(app).post("/api/auth/login").send({ username: "registrar1", password: demoPassword("registrar1") });
+    const cookie = (res: typeof login) => String(res.headers["set-cookie"]![0]).split(";")[0]!;
+    const sessionId = (value: string) => decodeURIComponent(value.split("=")[1]!).slice(2).split(".")[0]!;
+    const studentCookie = cookie(login);
+    const id = sessionId(studentCookie);
+    const me = () => request(app).get("/api/auth/me").set("Cookie", studentCookie);
+    expect((await me()).body.user.role).toBe("student");
+    const [studentSession] = await query<{ data: string }>("SELECT data FROM sessions WHERE session_id = ?", [id]);
+    const [registrarSession] = await query<{ data: string }>("SELECT data FROM sessions WHERE session_id = ?", [sessionId(cookie(registrar))]);
+    const tampered = JSON.parse(studentSession!.data);
+    const payload = JSON.parse(tampered.payload);
+    payload.cookie.expires = "2099-01-01T00:00:00.000Z";
+    tampered.payload = JSON.stringify(payload);
+    for (const data of [JSON.stringify(tampered), registrarSession!.data]) {
+      await query("UPDATE sessions SET data = ? WHERE session_id = ?", [data, id]);
+      expect((await me()).body.user).toBeNull();
+    }
+  });
+
   it("ends a session when the account's role or password changes after sign-in", async () => {
     const agent = await signIn("student2");
     expect((await agent.get("/api/student/transcript")).status).toBe(200);
@@ -176,6 +241,21 @@ describe("public registry", () => {
     expect(res.body.enabled).toBe(true);
     expect(res.body.accounts.map((a: { role: string }) => a.role)).toEqual(["student", "instructor", "registrar"]);
   });
+
+  it("caches and rate limits demo account discovery", async () => {
+    const path = "/api/public/demo";
+    const first = await request(app).get(path);
+    expect(first.status).toBe(200);
+    await query("UPDATE APP_USER SET username = ? WHERE username = ?", ["demo_discovery_temp", "registrar1"]);
+    try {
+      expect((await request(app).get(path)).body).toEqual(first.body);
+    } finally {
+      await query("UPDATE APP_USER SET username = ? WHERE username = ?", ["registrar1", "demo_discovery_temp"]);
+    }
+    let status = 200;
+    for (let i = 0; i < 60 && status === 200; i++) status = (await request(app).get(path)).status;
+    expect(status).toBe(429);
+  });
 });
 
 describe("proof verification", () => {
@@ -189,6 +269,8 @@ describe("proof verification", () => {
     for (let i = 0; i < 3; i++) await request(app).get("/api/public/proofs/demo-token-1");
     await new Promise((r) => setTimeout(r, 300));
     expect(await count()).toBe(before + 1);
+    expect(formatProofActivity(1)).toBe("1 event");
+    expect(formatProofActivity(2)).toBe("2 events");
   });
 
   it("returns the same proof by POST as by GET", async () => {
@@ -196,7 +278,7 @@ describe("proof verification", () => {
     const lookup = await request(app).post("/api/public/proofs/lookup").send({ token: "demo-token-1" });
     expect(legacy.status).toBe(200);
     expect(lookup.status).toBe(200);
-    expect(lookup.body).toEqual(legacy.body);
+    expect(lookup.body).toMatchObject({ ...legacy.body, proof: { ...legacy.body.proof, checkedAt: expect.any(String) } });
     expect(lookup.headers["cache-control"]).toBe("no-store");
   });
 
@@ -243,6 +325,75 @@ describe("proof verification", () => {
       // A changed root must not verify with the same signature.
       expect(verifyCheckpoint({ ...fields, root_hash: "0".repeat(64) }, g.public_key, g.signature)).toBe(false);
     }
+  });
+
+  it("hides all grades when a proof checkpoint signature cannot be verified", async () => {
+    const path = "/api/public/proofs/demo-token-1";
+    const first = await request(app).get(path);
+    expect(first.body.proof.status).toBe("Valid");
+    const { university_id, public_key } = first.body.grades[0];
+    await query("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = ?", ["0".repeat(64), university_id]);
+    try {
+      const response = await request(app).get(path);
+      expect(response.body.proof).toMatchObject({ status: "Invalid or outdated grades", student: null });
+      expect(response.body.grades).toEqual([]);
+    } finally {
+      await query("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = ?", [public_key, university_id]);
+    }
+  });
+
+  it("uses UTC database sessions and sends a UTC proof expiry and check time", async () => {
+    const connections = await Promise.all(Array.from({ length: 5 }, () => pool.getConnection()));
+    try {
+      for (const db of connections) {
+        const [[row]] = (await db.query("SELECT @@session.time_zone AS tz, NOW() = UTC_TIMESTAMP() AS utc")) as unknown as [
+          { tz: string; utc: number }[],
+        ];
+        expect(row).toEqual({ tz: "+00:00", utc: 1 });
+      }
+    } finally {
+      connections.forEach((db) => db.release());
+    }
+    const response = await request(app).get("/api/public/proofs/demo-token-1");
+    expect(response.body.proof.expiresAt).toMatch(/T\d\d:\d\d:\d\dZ$/);
+    expect(response.body.proof.checkedAt).toMatch(/T\d\d:\d\d:\d\d\.\d{3}Z$/);
+  });
+
+  it("makes a proof recheck due at expiry or after a minute", async () => {
+    const { body } = await request(app).get("/api/public/proofs/demo-token-1");
+    const checkedAt = body.proof.checkedAt as string;
+    const expiresSoon = new Date(Date.parse(checkedAt) + 5000).toISOString();
+    expect(proofCheckDelay(expiresSoon, checkedAt, 1000)).toBe(4000);
+    expect(proofCheckDelay(expiresSoon, checkedAt, 5000)).toBe(0);
+    expect(proofCheckDelay(body.proof.expiresAt, checkedAt, 60_000)).toBe(0);
+  });
+
+  it("checks registry issuer keys by default and enforces configured pins", async () => {
+    const { body } = await request(app).get("/api/public/proofs/demo-token-1");
+    const grade = body.grades[0];
+    const results = await request(app).get("/api/public/checkpoints").query({ ids: grade.checkpoint_id });
+    const stored = results.body.checkpoints[0] as PublishedCheckpoint;
+    const registry = new Map([[stored.checkpoint_id, stored]]);
+    const pins = { [grade.university_id]: grade.public_key };
+    expect(await checkGrade(grade, registry)).toMatchObject({
+      leafOk: true, pathOk: true, registryOk: true, signature: "valid",
+    });
+    expect((await checkGrade(grade, registry, {})).signature).toBe("untrusted");
+    expect(await checkGrade(grade, registry, pins)).toMatchObject({
+      leafOk: true, pathOk: true, registryOk: true, signature: "valid",
+    });
+    for (const patch of [
+      { leaf_count: stored.leaf_count + 1 }, { term: "Wrong term" },
+      { signature: "0".repeat(128) }, { public_key: "0".repeat(64) },
+    ]) {
+      expect((await checkGrade(grade, new Map([[stored.checkpoint_id, { ...stored, ...patch }]]), pins)).registryOk).toBe(false);
+    }
+    const substitute = universityKey(grade.university_id, "independent alternate test key");
+    const signature = signCheckpoint(stored, substitute.privateKey);
+    const altered = { ...grade, public_key: substitute.publicKeyHex, signature };
+    const alteredRegistry = new Map([[stored.checkpoint_id, { ...stored, public_key: substitute.publicKeyHex, signature }]]);
+    expect(await checkGrade(altered, alteredRegistry, {})).toMatchObject({ registryOk: true, signature: "untrusted" });
+    expect((await checkGrade(altered, alteredRegistry, pins)).signature).toBe("invalid");
   });
 
   it("records the view and shows it to the student", async () => {
@@ -311,18 +462,26 @@ describe("database rules", () => {
     ).rejects.toThrow(/leaf_hash does not match/);
   });
 
-  it("marks past-due proofs expired and audits it", async () => {
+  it("marks UTC proof expiries and audits them in a non-UTC scheduler session", async () => {
     await query(
       `INSERT INTO DISCLOSURE_PROOF (proof_id, student_id, verifier_id, status, created_at, expires_at)
-       VALUES (99001, 1, 1, 'active', NOW() - INTERVAL 2 DAY, NOW() - INTERVAL 1 DAY)`,
+       VALUES (99001, 1, 1, 'active', UTC_TIMESTAMP() - INTERVAL 2 DAY, UTC_TIMESTAMP() - INTERVAL 1 MINUTE)`,
     );
-    expect(await expireProofs()).toBeGreaterThan(0);
+    const scheduler = await pool.getConnection();
+    try {
+      await scheduler.query("SET SESSION time_zone = '-05:00'");
+      await scheduler.query("CALL expire_proofs()");
+    } finally {
+      await scheduler.query("SET SESSION time_zone = '+00:00'");
+      scheduler.release();
+    }
     const [p] = await query<{ status: string }>("SELECT status FROM DISCLOSURE_PROOF WHERE proof_id = 99001");
     expect(p!.status).toBe("expired");
     const [a] = await query<{ n: number }>(
       "SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'proof_expired' AND entity_id = 99001",
     );
     expect(Number(a!.n)).toBe(1);
+    expect(await expireProofs()).toBe(0);
   });
 
   it("publishes only with the correct root, then signs and audits it", async () => {
@@ -396,14 +555,24 @@ describe("usability data", () => {
     expect(keys).toEqual([...keys].sort((a: number, b: number) => a - b));
   });
 
-  it("lists registry checkpoints newest term first within each university", async () => {
-    const res = await request(app).get("/api/public/checkpoints");
-    const rows = res.body.checkpoints as { university_name: string; term: string }[];
-    for (let i = 1; i < rows.length; i++) {
-      if (rows[i]!.university_name === rows[i - 1]!.university_name) {
-        expect(termKey(rows[i]!.term)).toBeLessThanOrEqual(termKey(rows[i - 1]!.term));
-      }
-    }
+  it("pages checkpoint browsing by descending ID and keeps ID lookups independent", async () => {
+    const expected = (await query<{ checkpoint_id: number }>(
+      "SELECT checkpoint_id FROM MERKLE_CHECKPOINT ORDER BY checkpoint_id DESC",
+    )).map((r) => r.checkpoint_id);
+    const actual = [];
+    let before: number | null = null;
+    do {
+      const res = await request(app).get("/api/public/checkpoints").query({ limit: 3, ...(before ? { before } : {}) });
+      expect(res.status).toBe(200);
+      expect(res.body.checkpoints.length).toBeLessThanOrEqual(3);
+      actual.push(...res.body.checkpoints.map((row: { checkpoint_id: number }) => row.checkpoint_id));
+      if (res.body.next !== null) expect(res.body.next).toBe(actual.at(-1));
+      before = res.body.next;
+    } while (before !== null);
+    expect(actual).toEqual(expected);
+    expect((await request(app).get("/api/public/checkpoints?limit=51")).status).toBe(400);
+    const ids = await request(app).get("/api/public/checkpoints?ids=1,2&limit=1&before=1");
+    expect(ids.body.checkpoints.map((row: { checkpoint_id: number }) => row.checkpoint_id)).toEqual([2, 1]);
   });
 });
 
@@ -446,6 +615,33 @@ describe("role screens", () => {
     expect((await agent.post(`/api/student/proofs/${made.body.proof_id}/revoke`)).status).toBe(404);
     const student2 = await signIn("student2");
     expect((await student2.post("/api/student/proofs/1/revoke")).status).toBe(404); // not theirs
+  });
+
+  it("creates a private verifier regardless of directory email membership", async () => {
+    const student = await signIn("student1");
+    const another = await signIn("student2");
+    const gradeId = (await student.get("/api/student/proof-options")).body.grades[0].grade_id;
+    const [directory] = await query<{ verifier_id: number; contact_email: string }>(
+      "SELECT verifier_id, contact_email FROM VERIFIER WHERE owner_student_id IS NULL ORDER BY verifier_id LIMIT 1",
+    );
+    const proof = { grade_ids: [gradeId], organization_name: "Private verifier", expires_in_days: 7 };
+    for (const email of [directory!.contact_email, "undisclosed@example.test"]) {
+      expect((await student.post("/api/student/proofs").send({ ...proof, contact_email: email })).status).toBe(201);
+    }
+    const select = (result: { body: { verifiers: { verifier_id: number; organization_name: string }[] } }) =>
+      result.body.verifiers.filter((v) => v.organization_name === proof.organization_name);
+    const own = select(await student.get("/api/student/proof-options"));
+    expect(own).toHaveLength(2);
+    expect(select(await another.get("/api/student/proof-options"))).toHaveLength(0);
+    const otherId = (await another.get("/api/student/proof-options")).body.grades[0].grade_id;
+    for (const id of own.map((v) => v.verifier_id)) {
+      expect((await another.post("/api/student/proofs").send({
+        grade_ids: [otherId], verifier_id: id, expires_in_days: 7,
+      })).status).toBe(400);
+    }
+    expect((await student.post("/api/student/proofs").send({
+      grade_ids: [gradeId], verifier_id: directory!.verifier_id, expires_in_days: 7,
+    })).status).toBe(201);
   });
 
   it("instructor: saves drafts, submits final grades once, only for own courses", async () => {
@@ -535,14 +731,42 @@ describe("role screens", () => {
     expect(byTerm.status).toBe(200);
     const ids = (rows: { grade_id: number }[]) => rows.map((r) => r.grade_id).sort((a, b) => a - b);
     expect(ids(byTerm.body.rows)).toEqual(ids(everything.filter((r) => r.term === term)));
-    const all = (await registrar.get("/api/registrar/ledger?q=CS205")).body.rows as { term: string; entry_type: string }[];
-    for (const type of ["Original", "Correction", "Superseded"]) {
-      const res = await registrar.get(`/api/registrar/ledger?q=CS205&type=${type}`);
+    // The seed supplies the original in course 11, the superseded grade 1 and its
+    // replacement 11. The correction workflow above also replaces grade 13.
+    const fixtures = await query<{ grade_id: number; supersedes_grade_id: number | null; superseded: number }>(
+      `SELECT g.grade_id, g.supersedes_grade_id,
+              EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id) AS superseded
+       FROM GRADE g JOIN COURSE_CONTEXT c USING (course_id)
+       WHERE c.university_id = ? AND c.course_code LIKE ?`, [1, "CS-UY %"],
+    );
+    expect(ids(fixtures)).toEqual(expect.arrayContaining([1, 11, 13]));
+    for (const [type, expected] of [
+      ["Original", fixtures.filter((r) => !r.superseded && r.supersedes_grade_id === null)],
+      ["Correction", fixtures.filter((r) => !r.superseded && r.supersedes_grade_id !== null)],
+      ["Superseded", fixtures.filter((r) => r.superseded)],
+    ] as const) {
+      expect(expected.length).toBeGreaterThan(0);
+      const res = await registrar.get("/api/registrar/ledger").query({ q: "CS-UY ", type });
       expect(res.status).toBe(200);
-      expect(res.body.rows.length).toBe(all.filter((r) => r.entry_type === type).length);
+      expect(ids(res.body.rows)).toEqual(ids(expected));
       expect(res.body.rows.every((r: { entry_type: string }) => r.entry_type === type)).toBe(true);
     }
     expect((await registrar.get("/api/registrar/ledger?type=Pending")).status).toBe(400);
+  });
+});
+
+describe("local and submission configuration", () => {
+  it("publishes the local demo port on IPv4 loopback only", () => {
+    expect(readFileSync("compose.yaml", "utf8")).toMatch(/ports:\s*\r?\n\s*- "127\.0\.0\.1:3000:3000"/);
+  });
+
+  it("refuses to seed a submission fixture in an existing application schema", () => {
+    const fixture = "sigil_fixture_" + "a".repeat(32);
+    const secret = "sigil-demo-signing-secret";
+    expect(() => checkSubmissionTarget("sigil", secret, new Set())).toThrow();
+    expect(() => checkSubmissionTarget(fixture, "other secret", new Set())).toThrow();
+    expect(() => checkSubmissionTarget(fixture, secret, new Set(["--reset"]))).toThrow();
+    expect(() => checkSubmissionTarget(fixture, secret, new Set())).not.toThrow();
   });
 });
 

@@ -39,7 +39,28 @@ function positiveInt(name: string, fallback: number): number {
 }
 
 const isProduction = process.env.NODE_ENV === "production";
-const dbUrl = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
+const dbUrl = process.env.DATABASE_URL || process.env.JAWSDB_URL;
+
+function serviceDb(name: string): DbConfig | null {
+  const url = process.env[name];
+  return url ? dbFromUrl(url) : null;
+}
+
+const db = dbUrl
+  ? dbFromUrl(dbUrl)
+  : {
+      host: process.env.DB_HOST ?? "localhost",
+      port: Number(process.env.DB_PORT ?? 3306),
+      user: required("DB_USER"),
+      password: process.env.DB_PASSWORD ?? "",
+      database: process.env.DB_NAME ?? "sigil",
+    };
+const publisherDb = serviceDb("PUBLISHER_DATABASE_URL");
+const sessionDb = serviceDb("SESSION_DATABASE_URL");
+const serviceAccounts = [db, publisherDb, sessionDb].filter((account) => account !== null);
+if (new Set(serviceAccounts.map((account) => account.user)).size !== serviceAccounts.length ||
+    serviceAccounts.some((account) => account.database !== db.database))
+  throw new Error("Use separate database accounts for the app, publisher, and sessions on the same database");
 
 // Public demo default, documented in the README. Set SIGNING_SECRET to your own
 // random value for real use; db:setup and the app must use the same one.
@@ -48,15 +69,9 @@ export const DEMO_SIGNING_SECRET = "sigil-demo-signing-secret";
 export const config = {
   isProduction,
   port: Number(process.env.PORT ?? 3000),
-  db: dbUrl
-    ? dbFromUrl(dbUrl)
-    : {
-        host: process.env.DB_HOST ?? "localhost",
-        port: Number(process.env.DB_PORT ?? 3306),
-        user: required("DB_USER"),
-        password: process.env.DB_PASSWORD ?? "",
-        database: process.env.DB_NAME ?? "sigil",
-      },
+  db,
+  publisherDb,
+  sessionDb,
   dbSsl: process.env.DB_SSL === "true",
   // A fixed dev secret is fine locally; production refuses to start without a real one.
   sessionSecret: isProduction ? required("SESSION_SECRET") : process.env.SESSION_SECRET ?? "dev-only-secret",

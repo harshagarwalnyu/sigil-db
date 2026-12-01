@@ -1,9 +1,13 @@
 import { createApp } from "./app.js";
-import { config, DEMO_SIGNING_SECRET } from "./config.js";
+import { config } from "./config.js";
 import { startJobs } from "./jobs.js";
 
-if (config.isProduction && config.signingSecret === DEMO_SIGNING_SECRET) {
-  console.warn("SIGNING_SECRET is not set: checkpoints are signed with the public demo key.");
+const sharedAccounts = [
+  config.publisherDb ? null : "publisher (PUBLISHER_DATABASE_URL)",
+  config.sessionDb ? null : "sessions (SESSION_DATABASE_URL)",
+].filter(Boolean);
+if (sharedAccounts.length) {
+  console.warn(`Shared database account mode: ${sharedAccounts.join(" and ")} use the main account with reduced privilege isolation.`);
 }
 
 createApp().listen(config.port, () => {

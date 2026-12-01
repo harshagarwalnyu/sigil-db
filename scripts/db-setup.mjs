@@ -4,6 +4,7 @@
 //
 //   npm run db:setup                 load into an empty database
 //   npm run db:setup -- --if-empty   do nothing if the tables already exist (safe on every start)
+//   npm run db:setup -- --upgrade-existing   apply the round-1 schema changes to a v2 database
 //   npm run db:setup -- --reset      drop our tables first, then reload (WIPES ALL DATA)
 //   npm run db:setup -- --dry-run    parse the SQL and print the statement count only
 //
@@ -19,10 +20,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
 // Written to APP_USER's table comment only after every statement has succeeded.
 // Bump the version when the schema changes, so an older database is not mistaken for current.
-const DONE_MARK = "sigil-setup-v2";
+const DONE_MARK = "sigil-setup-v3";
+const FIXTURE_MARK = "sigil-submission-fixture-v1";
+
+export function checkSubmissionTarget(database, secret, options) {
+  if (!/^sigil_fixture_[0-9a-f]{32}$/.test(database) || secret !== "sigil-demo-signing-secret" ||
+      options.has("--reset") || options.has("--if-empty"))
+    throw new Error("Submission setup requires a new fixture database and the demo signing key");
+}
 
 function dbConfig() {
-  const url = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
+  const url = process.env.DATABASE_URL || process.env.JAWSDB_URL;
   if (url) {
     const u = new URL(url);
     return {
@@ -129,18 +137,50 @@ async function run(db, statement) {
   }
 }
 
-async function connect(cfg) {
+async function connect(cfg, createDatabase) {
   const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
   try {
     return await mysql.createConnection({ ...cfg, ssl });
   } catch (err) {
-    if (err.code !== "ER_BAD_DB_ERROR") throw err;
+    if (!createDatabase || err.code !== "ER_BAD_DB_ERROR") throw err;
     // Local MySQL without the database yet: create it, then connect to it.
     const admin = await mysql.createConnection({ ...cfg, database: undefined, ssl });
     await admin.query(`CREATE DATABASE \`${cfg.database.replace(/`/g, "")}\``);
     await admin.end();
     return mysql.createConnection({ ...cfg, ssl });
   }
+}
+
+async function setupMark(db) {
+  const [rows] = await db.query(
+    "SELECT table_comment AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'APP_USER'",
+  );
+  return rows[0]?.c;
+}
+
+async function upgradeExisting(db) {
+  // This connection owns the lock until main closes it, including on failure.
+  const [[lock]] = await db.query("SELECT GET_LOCK(CONCAT('sigil:upgrade:', MD5(DATABASE())), 15) AS held");
+  if (lock.held !== 1) throw new Error("Could not acquire the Sigil schema upgrade lock");
+  const mark = await setupMark(db);
+  if (mark === undefined || mark === DONE_MARK) return;
+  if (mark !== "sigil-setup-v2") throw new Error("Expected a completed Sigil v2 database. See README.md for upgrade details.");
+
+  // The v2 routines use NOW(). App requests and jobs already call them in UTC
+  // sessions; give the existing hourly event the same clock if it is installed.
+  const [events] = await db.query(`
+    SELECT TIME_ZONE AS zone FROM information_schema.events
+    WHERE EVENT_SCHEMA = DATABASE() AND EVENT_NAME = 'expire_proofs_hourly'
+  `);
+  if (events.length && events[0].zone !== "+00:00") {
+    await db.query(`ALTER EVENT expire_proofs_hourly DO BEGIN
+      SET SESSION time_zone = '+00:00';
+      CALL expire_proofs();
+    END`);
+  }
+  for (const statement of splitStatements(expand("sql/06_migrations/round_1.sql"))) await db.query(statement);
+  await db.query("ALTER TABLE APP_USER COMMENT = ?", [DONE_MARK]);
+  console.log("Upgraded the Sigil v2 schema.");
 }
 
 async function main() {
@@ -150,24 +190,46 @@ async function main() {
     return;
   }
   signingSecret(); // refuse before changing anything
+  const upgrade = args.has("--upgrade-existing");
+  if (upgrade && args.size !== 1) throw new Error("--upgrade-existing must be used by itself");
+  if (upgrade && process.env.DYNO && !(process.env.DATABASE_URL || process.env.JAWSDB_URL || process.env.DB_USER)) {
+    console.log("No database is attached yet. Postdeploy will initialize the JawsDB database.");
+    return;
+  }
   const cfg = dbConfig();
-  const db = await connect(cfg);
+  const fixture = args.has("--submission-fixture");
+  if (fixture) {
+    checkSubmissionTarget(cfg.database, signingSecret(), args);
+    const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
+    const admin = await mysql.createConnection({ ...cfg, database: undefined, ssl });
+    try {
+      // The name was checked above. CREATE without IF NOT EXISTS refuses an existing database.
+      await admin.query("CREATE DATABASE `" + cfg.database + "`");
+      console.log("Created submission fixture database.");
+    } finally {
+      await admin.end();
+    }
+  }
+  const db = await connect(cfg, !upgrade);
   try {
+    await db.query("SET SESSION time_zone = '+00:00'");
+    if (upgrade) {
+      await upgradeExisting(db);
+      return;
+    }
     if (args.has("--if-empty") && !args.has("--reset")) {
-      const [rows] = await db.query(
-        "SELECT table_comment AS c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'APP_USER'",
-      );
-      if (rows.length && rows[0].c === DONE_MARK) {
+      const mark = await setupMark(db);
+      if (mark === DONE_MARK) {
         console.log(`Database ${cfg.database} is already set up; nothing to do.`);
         return;
       }
-      if (rows.length && String(rows[0].c).startsWith("sigil-setup")) {
+      if (mark?.startsWith("sigil-setup")) {
         throw new Error(
-          "This database was set up by an older version of Sigil. Reload it (wipes data) with: " +
-            "npm run db:setup -- --reset (Docker: docker compose down -v, then docker compose up --build).",
+          "This database was set up by an older version of Sigil. See README.md for the database upgrade. " +
+            "For disposable demo data, use npm run db:setup -- --reset.",
         );
       }
-      if (rows.length) {
+      if (mark !== undefined) {
         // An earlier run stopped part-way. Don't start the app on half a database.
         throw new Error(
           "An earlier setup did not finish. Reload with: npm run db:setup -- --reset " +
@@ -193,14 +255,8 @@ async function main() {
     await db.query(
       "UPDATE DISCLOSURE_PROOF SET expires_at = GREATEST(expires_at, NOW() + INTERVAL 90 DAY) WHERE proof_id = 1 AND status = 'active'",
     );
-    // The reset dropped the login sessions; recreate the table now so an app that is
-    // already running can sign people in without a restart (same schema as express-mysql-session).
-    await db.query(
-      "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, " +
-        "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB",
-    );
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
-    await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);
+    await db.query("ALTER TABLE APP_USER COMMENT = ?", [fixture ? FIXTURE_MARK : DONE_MARK]);
     console.log("Done. Demo logins: student1 / student1-demo (see README).");
   } finally {
     await db.end();

@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG VITE_ISSUER_KEYS
 RUN npm run build && npm prune --omit=dev
 
 FROM node:26-slim
@@ -18,5 +19,5 @@ COPY sql ./sql
 COPY scripts/db-setup.mjs ./scripts/
 USER node
 EXPOSE 3000
-# Load the schema and seed data the first time, then start the server.
-CMD ["sh", "-c", "node scripts/db-setup.mjs --if-empty && node server/dist/index.js"]
+# The local demo can initialize itself. Production uses a provisioned database.
+CMD ["sh", "-c", "if [ \"$NODE_ENV\" != production ]; then node scripts/db-setup.mjs --if-empty || exit; fi; exec node server/dist/index.js"]

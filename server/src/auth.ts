@@ -82,48 +82,55 @@ export function requireRole(...roles: Role[]) {
   };
 }
 
-// Unknown usernames get the same lockout as real accounts (same count, same 423), so
-// the response never tells an attacker which usernames exist. Kept in memory, bounded.
-// Two spellings that MySQL treats as the same username ("Ghost", "ghost", "ghóst", a
-// trailing space...) must share one counter, as they would share one APP_USER row. So the
-// key is MySQL's own sort weight for the name under the username column's collation:
-// the same engine decides equality on both sides, with no copy of the rules in JS.
-let usernameCollation: Promise<string> | null = null;
-async function ghostKey(username: string): Promise<string> {
-  usernameCollation ??= query<{ c: string }>(
-    `SELECT COLLATION_NAME AS c FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'APP_USER' AND COLUMN_NAME = 'username'`,
-  ).then(([r]) => {
-    if (!r || !/^[a-z0-9_]+$/.test(r.c)) throw new Error("Cannot read the username collation");
-    return r.c;
-  });
-  const collation = await usernameCollation.catch((err) => {
-    usernameCollation = null; // try again on the next request
-    throw err;
-  });
-  // The collation name is checked above, so it is safe in the SQL text; the username is a parameter.
-  const [row] = await query<{ k: string }>(
-    `SELECT HEX(WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE ${collation})) AS k`,
-    [username],
+
+async function usernameKey(username: string): Promise<Buffer> {
+  const [column] = await query<{ charset: string; collation: string }>(
+    "SELECT CHARACTER_SET_NAME AS charset, COLLATION_NAME AS collation FROM information_schema.COLUMNS " +
+      "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'APP_USER' AND COLUMN_NAME = 'username'",
   );
-  return row!.k;
+  if (!column || !/^[a-z0-9_]+$/.test(column.charset) || !/^[a-z0-9_]+$/.test(column.collation))
+    throw new Error("Cannot read the username collation");
+  const converted = `CONVERT(? USING ${column.charset})`;
+  const [row] = await query<{ weight: string; round_trip: string }>(
+    `SELECT HEX(WEIGHT_STRING(${converted} COLLATE ${column.collation})) AS weight,
+            CONVERT(${converted} USING utf8mb4) AS round_trip`,
+    [username, username],
+  );
+  // Keep names that the column cannot represent separate from real names.
+  const weight = row!.round_trip === username ? `weight:${row!.weight}` : `raw:${username}`;
+  return createHash("sha256").update(weight).digest();
 }
-const ghostFails = new Map<string, { fails: number; lockedUntil: number }>();
-function ghostLockSeconds(key: string): number | null {
-  const g = ghostFails.get(key);
-  if (!g || g.lockedUntil <= Date.now()) return null;
-  return Math.ceil((g.lockedUntil - Date.now()) / 1000);
+
+function logLoginFailure(userId: number | undefined, action: string): void {
+  if (userId === undefined) return;
+  setImmediate(() => {
+    audit(null, action, "APP_USER", userId).catch((err: Error) => console.error("Sign-in audit:", err.message));
+  });
 }
-function ghostMiss(key: string): boolean {
-  const g = ghostFails.get(key);
-  // A parallel request may have set the lock while this one was in bcrypt: keep it.
-  if (g && g.lockedUntil > Date.now()) return true;
-  const fails = (g && g.lockedUntil !== 0 ? 0 : g?.fails ?? 0) + 1; // an expired lock starts over
-  ghostFails.delete(key); // re-insert so the Map stays in least-recently-used order
-  if (ghostFails.size >= 10_000) ghostFails.delete(ghostFails.keys().next().value!);
-  const locked = fails >= config.lockoutThreshold;
-  ghostFails.set(key, { fails: locked ? 0 : fails, lockedUntil: locked ? Date.now() + config.lockoutMinutes * 60_000 : 0 });
-  return locked;
+
+async function lockSeconds(key: Buffer): Promise<number | null> {
+  const [row] = await query<{ seconds: number | null }>(
+    "SELECT IF(locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), locked_until) + 1, NULL) AS seconds " +
+      "FROM LOGIN_ATTEMPT WHERE username_key = ?", [key],
+  );
+  return row?.seconds ?? null;
+}
+
+async function recordMiss(key: Buffer, previousFailures: number): Promise<number | null> {
+  const { lockoutThreshold: threshold, lockoutMinutes: minutes } = config;
+  await query(
+    `INSERT INTO LOGIN_ATTEMPT (username_key, failed_logins, locked_until)
+     VALUES (?, ?, IF(? >= ?, NOW() + INTERVAL ? MINUTE, NULL))
+     ON DUPLICATE KEY UPDATE
+       failed_logins = CASE WHEN locked_until > NOW() THEN LOGIN_ATTEMPT.failed_logins
+                            WHEN locked_until IS NOT NULL THEN 1
+                            ELSE LOGIN_ATTEMPT.failed_logins + 1 END,
+       locked_until = CASE WHEN locked_until > NOW() THEN locked_until
+                           WHEN LOGIN_ATTEMPT.failed_logins >= ? THEN NOW() + INTERVAL ? MINUTE
+                           ELSE NULL END`,
+    [key, previousFailures + 1, previousFailures + 1, threshold, minutes, threshold, minutes],
+  );
+  return lockSeconds(key);
 }
 
 const LoginBody = z.object({
@@ -159,9 +166,9 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       // bcrypt only uses the first 72 bytes, so longer passwords are rejected outright.
       if (Buffer.byteLength(password, "utf8") > 72) throw new HttpError(401, "Wrong username or password");
 
-      const [row] = await query<AppUserRow & { lock_seconds: number | null }>(
+      const [row] = await query<AppUserRow & { lock_seconds: number | null; failed_logins: number }>(
         `SELECT a.user_id, a.username, a.password_hash, a.role, a.student_id, a.instructor_id, a.university_id,
-                COALESCE(CONCAT(s.first_name, ' ', s.last_name), NULLIF(CONCAT_WS(' ', i.first_name, i.last_name), '')) AS display_name,
+                COALESCE(CONCAT(s.first_name, ' ', s.last_name), NULLIF(CONCAT_WS(' ', i.first_name, i.last_name), '')) AS display_name, a.failed_logins,
                 IF(a.locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), a.locked_until) + 1, NULL) AS lock_seconds
          FROM APP_USER a
          LEFT JOIN STUDENT s ON s.student_id = a.student_id
@@ -169,33 +176,19 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
          WHERE a.username = ?`,
         [username],
       );
-      // Account lockout is checked before bcrypt, so a locked account costs no hashing.
-      if (row?.lock_seconds) {
-        await audit(null, "login_blocked", "APP_USER", row.user_id);
-        throw lockedError(row.lock_seconds);
+
+      const key = await usernameKey(row?.username ?? username);
+      const sharedLock = await lockSeconds(key);
+      const seconds = Math.max(sharedLock ?? 0, row?.lock_seconds ?? 0);
+      if (seconds) {
+        logLoginFailure(row?.user_id, "login_blocked");
+        throw lockedError(seconds);
       }
-      const ghost = row ? null : await ghostKey(username);
-      const ghostLock = ghost ? ghostLockSeconds(ghost) : null;
-      if (ghostLock) throw lockedError(ghostLock);
       const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
       if (!row || !ok) {
-        if (row) {
-          // Count the miss; on the Nth miss in a row, lock the account and reset the count.
-          // (MySQL applies SET left to right, so locked_until reads the old count.)
-          await query(
-            `UPDATE APP_USER
-             SET locked_until = IF(failed_logins + 1 >= ?, NOW() + INTERVAL ? MINUTE, locked_until),
-                 failed_logins = IF(failed_logins + 1 >= ?, 0, failed_logins + 1)
-             WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= NOW())`,
-            [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id],
-          );
-          const [now] = await query<{ locked: number }>(
-            "SELECT locked_until > NOW() AS locked FROM APP_USER WHERE user_id = ?",
-            [row.user_id],
-          );
-          await audit(null, now?.locked ? "login_locked" : "login_failed", "APP_USER", row.user_id);
-          if (now?.locked) throw lockedError(config.lockoutMinutes * 60);
-        } else if (ghostMiss(ghost!)) throw lockedError(config.lockoutMinutes * 60);
+        const locked = await recordMiss(key, row?.failed_logins ?? 0);
+        logLoginFailure(row?.user_id, locked ? "login_locked" : "login_failed");
+        if (locked) throw lockedError(locked);
         throw new HttpError(401, "Wrong username or password");
       }
 
@@ -213,11 +206,14 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       // signed-in session exists, so a failed login never leaves a valid cookie.
       // Only if no parallel request locked the account while bcrypt was running.
       const [cleared] = await pool.query(
-        `UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL
-         WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= NOW())`,
-        [user.userId],
+        `UPDATE APP_USER a LEFT JOIN LOGIN_ATTEMPT l ON l.username_key = ?
+         SET a.last_login_at = NOW(), a.failed_logins = 0, a.locked_until = NULL,
+             l.failed_logins = 0, l.locked_until = NULL
+         WHERE a.user_id = ? AND (a.locked_until IS NULL OR a.locked_until <= NOW())
+           AND (l.locked_until IS NULL OR l.locked_until <= NOW())`,
+        [key, user.userId],
       );
-      if ((cleared as { affectedRows: number }).affectedRows !== 1) throw lockedError(config.lockoutMinutes * 60);
+      if ((cleared as { affectedRows: number }).affectedRows === 0) throw lockedError(config.lockoutMinutes * 60);
       await audit(user.userId, "login_succeeded", "APP_USER", user.userId);
       // New session id on login (prevents session fixation).
       await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
