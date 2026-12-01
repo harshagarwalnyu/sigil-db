@@ -15,7 +15,7 @@ function loginMessage(err: ApiError): string {
   const m = minutes(err.retryAfterSeconds);
   switch (err.status) {
     case 401:
-      return "Wrong username or password";
+      return "The username or password is not correct. Usernames are lowercase (for example, student1). Check both and try again. Too many failed tries in a row lock the account for a short time. If you forgot your password, ask your registrar to reset it.";
     case 423:
       return m
         ? `This account is locked because of too many failed sign-ins. Try again in ${plural(m)}.`
@@ -61,6 +61,7 @@ export function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -113,6 +114,9 @@ export function Login() {
               setPassword(e.target.value);
               if (error) setError(null);
             }}
+            onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
+            onBlur={() => setCapsLock(false)}
+            aria-describedby={capsLock ? "caps-lock-note" : undefined}
             autoComplete="current-password"
             required
           />
@@ -126,6 +130,11 @@ export function Login() {
             {showPassword ? "Hide" : "Show"}
           </button>
         </div>
+        {capsLock && (
+          <p id="caps-lock-note" className="small muted" role="status">
+            Caps Lock is on.
+          </p>
+        )}
       </div>
       {error && (
         <StatusBanner
