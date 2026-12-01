@@ -5,7 +5,7 @@ import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { useApi } from "../useApi";
-import { Notifications, ProofViews } from "./StudentSections";
+import { Notifications, Phones, ProofViews } from "./StudentSections";
 
 interface Row {
   course_id: number;
@@ -104,6 +104,7 @@ export function StudentHome() {
       </PageState>
       <Notifications />
       <ProofViews />
+      <Phones />
     </section>
   );
 }

@@ -421,3 +421,58 @@ describe("role screens", () => {
     expect((await other.get("/api/registrar/ledger?q=CS205")).body.rows.length).toBe(0);
   });
 });
+
+describe("student phone numbers", () => {
+  it("lists, adds and deletes only the student's own numbers", async () => {
+    const student = await signIn("student2");
+    const before = await student.get("/api/student/phones");
+    expect(before.status).toBe(200);
+    const [me] = await query<{ student_id: number }>("SELECT student_id FROM APP_USER WHERE username = 'student2'");
+    const own = await query<{ phone_number: string }>(
+      "SELECT phone_number FROM STUDENT_PHONE WHERE student_id = ? ORDER BY phone_number",
+      [me!.student_id],
+    );
+    expect(before.body.phones).toEqual(own);
+
+    const added = await student.post("/api/student/phones").send({ phone_number: "917-555-0199" });
+    expect(added.status).toBe(201);
+    expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0199" })).status).toBe(409);
+    expect((await student.post("/api/student/phones").send({ phone_number: "call me" })).status).toBe(400);
+    expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0198", student_id: 1 })).status).toBe(400);
+    const listed = await student.get("/api/student/phones");
+    expect(listed.body.phones.map((p: { phone_number: string }) => p.phone_number)).toContain("917-555-0199");
+
+    // Another student's number can't be deleted (404), and stays in the table.
+    const [other] = await query<{ phone_number: string }>(
+      "SELECT phone_number FROM STUDENT_PHONE WHERE student_id <> ? LIMIT 1",
+      [me!.student_id],
+    );
+    expect((await student.delete(`/api/student/phones/${encodeURIComponent(other!.phone_number)}`)).status).toBe(404);
+    const [still] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE phone_number = ?", [other!.phone_number]);
+    expect(Number(still!.n)).toBeGreaterThan(0);
+
+    const deleted = await student.delete(`/api/student/phones/${encodeURIComponent("917-555-0199")}`);
+    expect(deleted.status).toBe(200);
+    const after = await student.get("/api/student/phones");
+    expect(after.body.phones).toEqual(own);
+  });
+
+  it("caps each student at five numbers", async () => {
+    const student = await signIn("student3");
+    const start = (await student.get("/api/student/phones")).body.phones.length as number;
+    const extra: string[] = [];
+    for (let i = start; i < 5; i++) {
+      const n = `646-555-01${String(i).padStart(2, "0")}`;
+      expect((await student.post("/api/student/phones").send({ phone_number: n })).status).toBe(201);
+      extra.push(n);
+    }
+    expect((await student.post("/api/student/phones").send({ phone_number: "646-555-0199" })).status).toBe(409);
+    for (const n of extra) expect((await student.delete(`/api/student/phones/${encodeURIComponent(n)}`)).status).toBe(200);
+  });
+
+  it("keeps instructors and anonymous users out", async () => {
+    expect((await request(app).get("/api/student/phones")).status).toBe(401);
+    const instructor = await signIn("instructor1");
+    expect((await instructor.get("/api/student/phones")).status).toBe(403);
+  });
+});

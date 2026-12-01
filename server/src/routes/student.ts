@@ -87,6 +87,71 @@ studentRouter.get(
   }),
 );
 
+// Contact phone numbers (STUDENT_PHONE). A student can list, add and delete their own.
+studentRouter.get(
+  "/phones",
+  asyncHandler(async (req, res) => {
+    const rows = await query(
+      "SELECT phone_number FROM STUDENT_PHONE WHERE student_id = ? ORDER BY phone_number",
+      [req.session.user!.studentId],
+    );
+    res.json({ phones: rows });
+  }),
+);
+
+const MAX_PHONES = 5;
+const NewPhone = z
+  .object({
+    phone_number: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9][0-9 ()-]{5,13}[0-9]$/, "should be digits, with optional +, spaces, dashes or brackets (7-15 characters)"),
+  })
+  .strict();
+
+studentRouter.post(
+  "/phones",
+  asyncHandler(async (req, res) => {
+    const { phone_number } = parse(NewPhone, req.body ?? {});
+    const studentId = req.session.user!.studentId;
+    await withActor(req.session.user!.userId, async (db) => {
+      await db.query("START TRANSACTION");
+      try {
+        // Lock the student's row so two tabs can't both slip past the limit.
+        await db.query("SELECT student_id FROM STUDENT WHERE student_id = ? FOR UPDATE", [studentId]);
+        const [[count]] = (await db.query("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE student_id = ?", [
+          studentId,
+        ])) as unknown as [{ n: number }[]];
+        if (Number(count?.n) >= MAX_PHONES) throw new HttpError(409, `You can keep up to ${MAX_PHONES} phone numbers. Delete one first.`);
+        const [added] = await db.query("INSERT IGNORE INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [
+          studentId,
+          phone_number,
+        ]);
+        if ((added as { affectedRows: number }).affectedRows !== 1) throw new HttpError(409, "That number is already on your list");
+        await db.query("COMMIT");
+      } catch (err) {
+        await db.query("ROLLBACK");
+        throw err;
+      }
+    });
+    res.status(201).json({ phone_number });
+  }),
+);
+
+const PhoneParams = z.object({ phone: z.string().min(1).max(15) });
+
+studentRouter.delete(
+  "/phones/:phone",
+  asyncHandler(async (req, res) => {
+    const { phone } = parse(PhoneParams, req.params);
+    const [result] = await withActor(req.session.user!.userId, (db) =>
+      db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [req.session.user!.studentId, phone]),
+    );
+    if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "That number isn't on your list");
+    res.json({ ok: true });
+  }),
+);
+
 // Screen 3: every version of one course's grade, newest first. Never sends the salt.
 const CourseParams = z.object({ courseId: z.coerce.number().int().positive() });
 

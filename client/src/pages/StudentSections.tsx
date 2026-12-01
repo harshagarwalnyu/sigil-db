@@ -1,9 +1,12 @@
 // Extra student sections below the transcript: grade notifications and who viewed my proofs.
-// Both stay hidden if the server doesn't offer the endpoint yet (404).
-import { useState } from "react";
+// Plus contact phone numbers. All stay hidden if the server doesn't offer the endpoint yet (404).
+import { useState, type FormEvent } from "react";
 import { api, toApiError, type ApiError } from "../api";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { DataTable } from "../components/DataTable";
 import { ErrorBanner, PageState } from "../components/PageState";
+import { StatusBanner } from "../components/StatusBanner";
+import { useAction } from "../components/useAction";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
 
@@ -115,6 +118,86 @@ export function ProofViews() {
               </tr>
             ))}
           </DataTable>
+        )}
+      </PageState>
+    </section>
+  );
+}
+
+// Contact phone numbers (STUDENT_PHONE): list, add and delete the student's own numbers.
+export function Phones() {
+  const { data, apiError, loading, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
+  const [phone, setPhone] = useState("");
+  const action = useAction();
+  if (apiError?.status === 404) return null;
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const value = phone.trim();
+    const ok = await action.run(() => api("/student/phones", { method: "POST", body: { phone_number: value } }), `Added ${value}.`);
+    if (ok) {
+      setPhone("");
+      reload();
+    }
+  }
+
+  async function remove(number: string) {
+    const ok = await action.run(
+      () => api(`/student/phones/${encodeURIComponent(number)}`, { method: "DELETE" }),
+      `Deleted ${number}.`,
+    );
+    if (ok) reload();
+  }
+
+  return (
+    <section className="section" aria-labelledby="phones-heading">
+      <h2 id="phones-heading">Contact phone numbers</h2>
+      <p className="muted small">Your university uses these to reach you about grade corrections. Up to 5.</p>
+      <form className="row" onSubmit={add}>
+        <label htmlFor="new-phone" className="sr-only">
+          New phone number
+        </label>
+        <input
+          id="new-phone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          maxLength={15}
+          placeholder="e.g. 917-555-0123"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          required
+        />
+        <button type="submit" disabled={action.busy || phone.trim() === ""}>
+          {action.busy ? "Saving…" : "Add number"}
+        </button>
+      </form>
+      {action.error && <ErrorBanner error={action.error} />}
+      {action.done && <StatusBanner kind="success">{action.done}</StatusBanner>}
+      <PageState
+        loading={loading}
+        error={apiError}
+        data={data}
+        onRetry={reload}
+        isEmpty={(d) => d.phones.length === 0}
+        empty={{ title: "No phone numbers on file" }}
+      >
+        {(d) => (
+          <ul className="list">
+            {d.phones.map((p) => (
+              <li key={p.phone_number} className="section-head">
+                <span>{p.phone_number}</span>
+                <ConfirmButton
+                  label="Delete"
+                  confirmLabel="Yes, delete"
+                  question={`Delete ${p.phone_number}?`}
+                  danger
+                  disabled={action.busy}
+                  onConfirm={() => remove(p.phone_number)}
+                />
+              </li>
+            ))}
+          </ul>
         )}
       </PageState>
     </section>
