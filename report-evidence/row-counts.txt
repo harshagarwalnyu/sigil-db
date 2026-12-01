@@ -13,7 +13,7 @@
 | INSTRUCTOR         |        10 |
 | MERKLE_CHECKPOINT  |        11 |
 | NOTIFICATION       |        14 |
-| PROOF_VIEW         |         0 |
+| PROOF_VIEW         |        11 |
 | STUDENT            |        10 |
 | STUDENT_PHONE      |        12 |
 | UNIVERSITY         |        10 |

@@ -114,7 +114,8 @@ def main():
     for path in sorted((ROOT / 'sql/04_queries').glob('*.sql')):
         bundle += [f'\n-- Application queries: {path.name}\n',path.read_text(encoding='utf-8')]
     (ROOT / 'COMMANDS.sql').write_text('\n'.join(line.rstrip() for line in '\n'.join(bundle).splitlines())+'\n',encoding='utf-8')
-    print(f'Exported COMMANDS.sql, {len(tables)} schema/data captures, final-schema.md and final-erd.mmd')
+    print(f'Exported COMMANDS.sql and {len(tables)} schema/data captures'
+          + (', final-schema.md and final-erd.mmd' if args.write_docs else ' (docs/ left unchanged; pass --write-docs to regenerate)'))
 
 
 if __name__=='__main__':

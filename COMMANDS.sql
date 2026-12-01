@@ -67,7 +67,7 @@ CREATE TABLE `APP_USER` (
 
 LOCK TABLES `APP_USER` WRITE;
 /*!40000 ALTER TABLE `APP_USER` DISABLE KEYS */;
-INSERT INTO `APP_USER` VALUES (1,'student1','$2a$10$W.AGgiHQTy/wrlc.Pkkr6.V8K.Y8A/k9GiBkJv3RVAxH95dID3VSy','student',1,NULL,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(2,'student2','$2a$10$bHI5HdAvQ/O3GxKDZWKEge//4yUqKZaWyHc717wtjVZCFvdveNthm','student',2,NULL,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(3,'student3','$2a$10$v07o1zBJA84p.HJf5zFD2.nLDFkvED4lKG8lKyhA55QIs1gOt.Drq','student',3,NULL,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(4,'student4','$2a$10$v7vQOl8QAmQhR7Uk6KTb2.0qe1UiYVLmZehWAW8cpyOe1g50NERcS','student',4,NULL,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(5,'instructor1','$2a$10$baEL1BeNmAwr2iYglovZHO6d8F4C91sGc4TC4sgC70/ZPb66phU46','instructor',NULL,1,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(6,'instructor2','$2a$10$h/oBJD04GC09UTg7OklHI.LT5AUsqMII1MSM0obbF6ozQ6zGgrclS','instructor',NULL,2,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(7,'instructor3','$2a$10$ssjsRxJOxGtwnQnwu8Uw1OVxionnkSdCRrtwiIArE3jR7fF3tM7oG','instructor',NULL,3,NULL,'2026-11-30 22:28:10',NULL,0,NULL),(8,'registrar1','$2a$10$dmt/OrAssfEjRmK6ZiyNhOyOyuwUOH.9aCDpHSDKeV7x62P7jqj7W','registrar',NULL,NULL,1,'2026-11-30 22:28:10',NULL,0,NULL),(9,'registrar2','$2a$10$SUJqmXA0/PsTqPbouayGm.TjOiNlLrO0.lnvV34rcELi1MvZTaLhW','registrar',NULL,NULL,2,'2026-11-30 22:28:10',NULL,0,NULL),(10,'registrar3','$2a$10$nr8SvGo/qjgj5as9nS0QcedvT.DgG4kmUx80Mu.9qNaxAvZ4BzvH.','registrar',NULL,NULL,3,'2026-11-30 22:28:10',NULL,0,NULL);
+INSERT INTO `APP_USER` VALUES (1,'student1','$2a$10$W.AGgiHQTy/wrlc.Pkkr6.V8K.Y8A/k9GiBkJv3RVAxH95dID3VSy','student',1,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(2,'student2','$2a$10$bHI5HdAvQ/O3GxKDZWKEge//4yUqKZaWyHc717wtjVZCFvdveNthm','student',2,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(3,'student3','$2a$10$v07o1zBJA84p.HJf5zFD2.nLDFkvED4lKG8lKyhA55QIs1gOt.Drq','student',3,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(4,'student4','$2a$10$v7vQOl8QAmQhR7Uk6KTb2.0qe1UiYVLmZehWAW8cpyOe1g50NERcS','student',4,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(5,'instructor1','$2a$10$baEL1BeNmAwr2iYglovZHO6d8F4C91sGc4TC4sgC70/ZPb66phU46','instructor',NULL,1,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(6,'instructor2','$2a$10$h/oBJD04GC09UTg7OklHI.LT5AUsqMII1MSM0obbF6ozQ6zGgrclS','instructor',NULL,2,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(7,'instructor3','$2a$10$ssjsRxJOxGtwnQnwu8Uw1OVxionnkSdCRrtwiIArE3jR7fF3tM7oG','instructor',NULL,3,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(8,'registrar1','$2a$10$dmt/OrAssfEjRmK6ZiyNhOyOyuwUOH.9aCDpHSDKeV7x62P7jqj7W','registrar',NULL,NULL,1,'2026-11-30 22:51:09',NULL,0,NULL),(9,'registrar2','$2a$10$SUJqmXA0/PsTqPbouayGm.TjOiNlLrO0.lnvV34rcELi1MvZTaLhW','registrar',NULL,NULL,2,'2026-11-30 22:51:09',NULL,0,NULL),(10,'registrar3','$2a$10$nr8SvGo/qjgj5as9nS0QcedvT.DgG4kmUx80Mu.9qNaxAvZ4BzvH.','registrar',NULL,NULL,3,'2026-11-30 22:51:09',NULL,0,NULL);
 /*!40000 ALTER TABLE `APP_USER` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -99,7 +99,7 @@ CREATE TABLE `AUDIT_LOG` (
 
 LOCK TABLES `AUDIT_LOG` WRITE;
 /*!40000 ALTER TABLE `AUDIT_LOG` DISABLE KEYS */;
-INSERT INTO `AUDIT_LOG` VALUES (1,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',1,'{\"term\": \"Fall 2025\", \"root_hash\": \"fa5e9bdbef8a1e9d10733fc464934d8f8070169c4d1b739d561c1f44a2db44b1\", \"version_no\": 1, \"university_id\": 1}'),(2,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',2,'{\"term\": \"Fall 2025\", \"root_hash\": \"ee85e7e2deeec05c1b189683254a5814bb3a9def6912c84f0c0545dec04efc06\", \"version_no\": 1, \"university_id\": 2}'),(3,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',3,'{\"term\": \"Fall 2025\", \"root_hash\": \"5e52cc306ab1e2878bcd4e5b0811938d860eaa0ce43f1637d63966299b972185\", \"version_no\": 1, \"university_id\": 3}'),(4,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',4,'{\"term\": \"Fall 2025\", \"root_hash\": \"86238d0132d9345c8283738e184bc0a84b04c508141f1d167de20fcb4c78dc60\", \"version_no\": 1, \"university_id\": 4}'),(5,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',5,'{\"term\": \"Fall 2025\", \"root_hash\": \"b1915578f0366e8fdaf0f6de469f25736e3756e60dce329f077fd294e47446e1\", \"version_no\": 1, \"university_id\": 5}'),(6,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',6,'{\"term\": \"Fall 2025\", \"root_hash\": \"e948519501b4318c396da96584698561afda5b5d873e3c30538c075794d9ccd1\", \"version_no\": 1, \"university_id\": 6}'),(7,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',7,'{\"term\": \"Fall 2025\", \"root_hash\": \"7af740f4ed0d470e2c3c176d6428f0c6ccd2d4e6e6550c8a15453bd287004a94\", \"version_no\": 1, \"university_id\": 7}'),(8,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',8,'{\"term\": \"Fall 2025\", \"root_hash\": \"33d2ffd0b891e78c44110ae4d15c187d575af4f90804b5b6ba5ea1f9ffc7efc5\", \"version_no\": 1, \"university_id\": 8}'),(9,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',9,'{\"term\": \"Fall 2025\", \"root_hash\": \"5b5e7a2c9e8d5c18e9faefaacfd7d55405697f5ebfa066c887f4f73d5f6021c6\", \"version_no\": 1, \"university_id\": 9}'),(10,'2026-11-30 22:28:10.180',NULL,'checkpoint_published','MERKLE_CHECKPOINT',10,'{\"term\": \"Fall 2025\", \"root_hash\": \"41bffe5dfdf2e2a552cc6b18e758b35790f6b3ebf033f84a56246352fe2dd5ca\", \"version_no\": 1, \"university_id\": 10}'),(11,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',1,'{\"expires_at\": \"2026-12-31 23:59:59.000000\", \"student_id\": 1, \"verifier_id\": 1}'),(12,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',2,'{\"expires_at\": \"2026-12-05 14:30:00.000000\", \"student_id\": 2, \"verifier_id\": 3}'),(13,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',3,'{\"expires_at\": \"2026-12-10 09:15:00.000000\", \"student_id\": 3, \"verifier_id\": 2}'),(14,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',4,'{\"expires_at\": \"2026-12-12 16:45:00.000000\", \"student_id\": 4, \"verifier_id\": 4}'),(15,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',5,'{\"expires_at\": \"2026-12-20 11:00:00.000000\", \"student_id\": 5, \"verifier_id\": 5}'),(16,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',6,'{\"expires_at\": \"2027-01-01 08:00:00.000000\", \"student_id\": 6, \"verifier_id\": 10}'),(17,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',7,'{\"expires_at\": \"2027-01-03 13:20:00.000000\", \"student_id\": 7, \"verifier_id\": 6}'),(18,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',8,'{\"expires_at\": \"2027-01-07 15:10:00.000000\", \"student_id\": 8, \"verifier_id\": 8}'),(19,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',9,'{\"expires_at\": \"2027-01-15 10:30:00.000000\", \"student_id\": 9, \"verifier_id\": 9}'),(20,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',10,'{\"expires_at\": \"2027-01-20 12:00:00.000000\", \"student_id\": 10, \"verifier_id\": 7}'),(21,'2026-11-30 22:28:10.188',NULL,'proof_created','DISCLOSURE_PROOF',11,'{\"expires_at\": \"2027-01-25 09:00:00.000000\", \"student_id\": 1, \"verifier_id\": 6}'),(22,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',1,'{\"course_id\": 1, \"student_id\": 1, \"supersedes_grade_id\": null}'),(23,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',2,'{\"course_id\": 2, \"student_id\": 2, \"supersedes_grade_id\": null}'),(24,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',3,'{\"course_id\": 3, \"student_id\": 3, \"supersedes_grade_id\": null}'),(25,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',4,'{\"course_id\": 4, \"student_id\": 4, \"supersedes_grade_id\": null}'),(26,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',5,'{\"course_id\": 5, \"student_id\": 5, \"supersedes_grade_id\": null}'),(27,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',6,'{\"course_id\": 6, \"student_id\": 6, \"supersedes_grade_id\": null}'),(28,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',7,'{\"course_id\": 7, \"student_id\": 7, \"supersedes_grade_id\": null}'),(29,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',8,'{\"course_id\": 8, \"student_id\": 8, \"supersedes_grade_id\": null}'),(30,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',9,'{\"course_id\": 9, \"student_id\": 9, \"supersedes_grade_id\": null}'),(31,'2026-11-30 22:28:10.195',NULL,'grade_recorded','GRADE',10,'{\"course_id\": 10, \"student_id\": 10, \"supersedes_grade_id\": null}'),(32,'2026-11-30 22:28:10.195',NULL,'grade_corrected','GRADE',11,'{\"course_id\": 1, \"student_id\": 1, \"supersedes_grade_id\": 1}'),(33,'2026-11-30 22:28:10.195',NULL,'grade_corrected','GRADE',12,'{\"course_id\": 3, \"student_id\": 3, \"supersedes_grade_id\": 3}'),(34,'2026-11-30 22:28:10.229',NULL,'correction_approved','CORRECTION_REQUEST',1,'{\"grade_id\": 1}'),(35,'2026-11-30 22:28:10.229',NULL,'correction_approved','CORRECTION_REQUEST',2,'{\"grade_id\": 3}'),(36,'2026-11-30 22:28:10.229',NULL,'correction_pending','CORRECTION_REQUEST',3,'{\"grade_id\": 2}'),(37,'2026-11-30 22:28:10.229',NULL,'correction_pending','CORRECTION_REQUEST',4,'{\"grade_id\": 4}'),(38,'2026-11-30 22:28:10.229',NULL,'correction_pending','CORRECTION_REQUEST',5,'{\"grade_id\": 5}'),(39,'2026-11-30 22:28:10.229',NULL,'correction_rejected','CORRECTION_REQUEST',6,'{\"grade_id\": 6}'),(40,'2026-11-30 22:28:10.229',NULL,'correction_pending','CORRECTION_REQUEST',7,'{\"grade_id\": 7}'),(41,'2026-11-30 22:28:10.229',NULL,'correction_draft','CORRECTION_REQUEST',8,'{\"grade_id\": 8}'),(42,'2026-11-30 22:28:10.229',NULL,'correction_pending','CORRECTION_REQUEST',9,'{\"grade_id\": 9}'),(43,'2026-11-30 22:28:10.229',NULL,'correction_rejected','CORRECTION_REQUEST',10,'{\"grade_id\": 10}'),(44,'2026-11-30 22:28:10.243',NULL,'checkpoint_published','MERKLE_CHECKPOINT',11,'{\"term\": \"Spring 2026\", \"root_hash\": \"5730a61f7c8b37308ae89b8d4bad94468382a8ec4dc2195c8ae8a88be6ca7b06\", \"version_no\": 1, \"university_id\": 1}'),(45,'2026-11-30 22:28:10.245',NULL,'grade_recorded','GRADE',13,'{\"course_id\": 21, \"student_id\": 1, \"supersedes_grade_id\": null}'),(46,'2026-11-30 22:28:10.245',NULL,'grade_recorded','GRADE',14,'{\"course_id\": 22, \"student_id\": 1, \"supersedes_grade_id\": null}');
+INSERT INTO `AUDIT_LOG` VALUES (1,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',1,'{\"term\": \"Fall 2025\", \"root_hash\": \"fa5e9bdbef8a1e9d10733fc464934d8f8070169c4d1b739d561c1f44a2db44b1\", \"version_no\": 1, \"university_id\": 1}'),(2,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',2,'{\"term\": \"Fall 2025\", \"root_hash\": \"ee85e7e2deeec05c1b189683254a5814bb3a9def6912c84f0c0545dec04efc06\", \"version_no\": 1, \"university_id\": 2}'),(3,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',3,'{\"term\": \"Fall 2025\", \"root_hash\": \"5e52cc306ab1e2878bcd4e5b0811938d860eaa0ce43f1637d63966299b972185\", \"version_no\": 1, \"university_id\": 3}'),(4,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',4,'{\"term\": \"Fall 2025\", \"root_hash\": \"86238d0132d9345c8283738e184bc0a84b04c508141f1d167de20fcb4c78dc60\", \"version_no\": 1, \"university_id\": 4}'),(5,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',5,'{\"term\": \"Fall 2025\", \"root_hash\": \"b1915578f0366e8fdaf0f6de469f25736e3756e60dce329f077fd294e47446e1\", \"version_no\": 1, \"university_id\": 5}'),(6,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',6,'{\"term\": \"Fall 2025\", \"root_hash\": \"e948519501b4318c396da96584698561afda5b5d873e3c30538c075794d9ccd1\", \"version_no\": 1, \"university_id\": 6}'),(7,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',7,'{\"term\": \"Fall 2025\", \"root_hash\": \"7af740f4ed0d470e2c3c176d6428f0c6ccd2d4e6e6550c8a15453bd287004a94\", \"version_no\": 1, \"university_id\": 7}'),(8,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',8,'{\"term\": \"Fall 2025\", \"root_hash\": \"33d2ffd0b891e78c44110ae4d15c187d575af4f90804b5b6ba5ea1f9ffc7efc5\", \"version_no\": 1, \"university_id\": 8}'),(9,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',9,'{\"term\": \"Fall 2025\", \"root_hash\": \"5b5e7a2c9e8d5c18e9faefaacfd7d55405697f5ebfa066c887f4f73d5f6021c6\", \"version_no\": 1, \"university_id\": 9}'),(10,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',10,'{\"term\": \"Fall 2025\", \"root_hash\": \"41bffe5dfdf2e2a552cc6b18e758b35790f6b3ebf033f84a56246352fe2dd5ca\", \"version_no\": 1, \"university_id\": 10}'),(11,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',1,'{\"expires_at\": \"2026-12-31 23:59:59.000000\", \"student_id\": 1, \"verifier_id\": 1}'),(12,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',2,'{\"expires_at\": \"2026-12-05 14:30:00.000000\", \"student_id\": 2, \"verifier_id\": 3}'),(13,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',3,'{\"expires_at\": \"2026-12-10 09:15:00.000000\", \"student_id\": 3, \"verifier_id\": 2}'),(14,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',4,'{\"expires_at\": \"2026-12-12 16:45:00.000000\", \"student_id\": 4, \"verifier_id\": 4}'),(15,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',5,'{\"expires_at\": \"2026-12-20 11:00:00.000000\", \"student_id\": 5, \"verifier_id\": 5}'),(16,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',6,'{\"expires_at\": \"2027-01-01 08:00:00.000000\", \"student_id\": 6, \"verifier_id\": 10}'),(17,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',7,'{\"expires_at\": \"2027-01-03 13:20:00.000000\", \"student_id\": 7, \"verifier_id\": 6}'),(18,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',8,'{\"expires_at\": \"2027-01-07 15:10:00.000000\", \"student_id\": 8, \"verifier_id\": 8}'),(19,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',9,'{\"expires_at\": \"2027-01-15 10:30:00.000000\", \"student_id\": 9, \"verifier_id\": 9}'),(20,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',10,'{\"expires_at\": \"2027-01-20 12:00:00.000000\", \"student_id\": 10, \"verifier_id\": 7}'),(21,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',11,'{\"expires_at\": \"2027-01-25 09:00:00.000000\", \"student_id\": 1, \"verifier_id\": 6}'),(22,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',1,'{\"course_id\": 1, \"student_id\": 1, \"supersedes_grade_id\": null}'),(23,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',2,'{\"course_id\": 2, \"student_id\": 2, \"supersedes_grade_id\": null}'),(24,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',3,'{\"course_id\": 3, \"student_id\": 3, \"supersedes_grade_id\": null}'),(25,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',4,'{\"course_id\": 4, \"student_id\": 4, \"supersedes_grade_id\": null}'),(26,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',5,'{\"course_id\": 5, \"student_id\": 5, \"supersedes_grade_id\": null}'),(27,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',6,'{\"course_id\": 6, \"student_id\": 6, \"supersedes_grade_id\": null}'),(28,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',7,'{\"course_id\": 7, \"student_id\": 7, \"supersedes_grade_id\": null}'),(29,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',8,'{\"course_id\": 8, \"student_id\": 8, \"supersedes_grade_id\": null}'),(30,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',9,'{\"course_id\": 9, \"student_id\": 9, \"supersedes_grade_id\": null}'),(31,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',10,'{\"course_id\": 10, \"student_id\": 10, \"supersedes_grade_id\": null}'),(32,'2026-11-30 22:51:09.539',NULL,'grade_corrected','GRADE',11,'{\"course_id\": 1, \"student_id\": 1, \"supersedes_grade_id\": 1}'),(33,'2026-11-30 22:51:09.539',NULL,'grade_corrected','GRADE',12,'{\"course_id\": 3, \"student_id\": 3, \"supersedes_grade_id\": 3}'),(34,'2026-11-30 22:51:09.611',NULL,'correction_approved','CORRECTION_REQUEST',1,'{\"grade_id\": 1}'),(35,'2026-11-30 22:51:09.611',NULL,'correction_approved','CORRECTION_REQUEST',2,'{\"grade_id\": 3}'),(36,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',3,'{\"grade_id\": 2}'),(37,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',4,'{\"grade_id\": 4}'),(38,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',5,'{\"grade_id\": 5}'),(39,'2026-11-30 22:51:09.611',NULL,'correction_rejected','CORRECTION_REQUEST',6,'{\"grade_id\": 6}'),(40,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',7,'{\"grade_id\": 7}'),(41,'2026-11-30 22:51:09.611',NULL,'correction_draft','CORRECTION_REQUEST',8,'{\"grade_id\": 8}'),(42,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',9,'{\"grade_id\": 9}'),(43,'2026-11-30 22:51:09.611',NULL,'correction_rejected','CORRECTION_REQUEST',10,'{\"grade_id\": 10}'),(44,'2026-11-30 22:51:09.636',NULL,'checkpoint_published','MERKLE_CHECKPOINT',11,'{\"term\": \"Spring 2026\", \"root_hash\": \"5730a61f7c8b37308ae89b8d4bad94468382a8ec4dc2195c8ae8a88be6ca7b06\", \"version_no\": 1, \"university_id\": 1}'),(45,'2026-11-30 22:51:09.642',NULL,'grade_recorded','GRADE',13,'{\"course_id\": 21, \"student_id\": 1, \"supersedes_grade_id\": null}'),(46,'2026-11-30 22:51:09.642',NULL,'grade_recorded','GRADE',14,'{\"course_id\": 22, \"student_id\": 1, \"supersedes_grade_id\": null}');
 /*!40000 ALTER TABLE `AUDIT_LOG` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
@@ -364,7 +364,7 @@ CREATE TABLE `DISCLOSURE_PROOF` (
 
 LOCK TABLES `DISCLOSURE_PROOF` WRITE;
 /*!40000 ALTER TABLE `DISCLOSURE_PROOF` DISABLE KEYS */;
-INSERT INTO `DISCLOSURE_PROOF` VALUES (1,1,1,'active','2026-09-01 10:00:00','2027-02-28 22:28:10','65d01b54c870182ca3365564dbc7677a196f72a52f1ec15fdbf2da5efd013345',NULL),(2,2,3,'active','2026-09-05 14:30:00','2026-12-05 14:30:00','75e2c402bd94ae6120970a34fbb6c85702daf622ba2a9b2a1bcc33ecb06c2ffa',NULL),(3,3,2,'revoked','2026-09-10 09:15:00','2026-12-10 09:15:00','5afd495756689d04e1216b5df82338997fb40d3e1429298d1086a3246fb4b4c9','2026-09-10 09:15:00'),(4,4,4,'active','2026-09-12 16:45:00','2026-12-12 16:45:00','4d1f5d280e73386cae594fcc248d17af83f4183fd0f093855820bb03190107ba',NULL),(5,5,5,'active','2026-09-20 11:00:00','2026-12-20 11:00:00','4c9c1a199dbe52c46c8bcea9a04a10315a10c5d63abd6705f66ca5e2053c93f0',NULL),(6,6,10,'active','2026-10-01 08:00:00','2027-01-01 08:00:00','61b0cde39fbed9d66534ded31a4ed332ee7320693174e8029acde5d085b835c8',NULL),(7,7,6,'revoked','2026-10-03 13:20:00','2027-01-03 13:20:00','d1201d02510457be4a0f319b34f6b96809e67d85523bc37ebce87aedfa5239e4','2026-10-03 13:20:00'),(8,8,8,'active','2026-10-07 15:10:00','2027-01-07 15:10:00','9fe4d4c0f12a98eebbcf19e3fc8e22ba5b50d7df2fc3944c427dcccd13e82cdd',NULL),(9,9,9,'active','2026-10-15 10:30:00','2027-01-15 10:30:00','6dd500f69de94e0d7fa9b4816f6505082bee4bb7b4a4d818494d0204e3b450ad',NULL),(10,10,7,'active','2026-10-20 12:00:00','2027-01-20 12:00:00','cd65b17c43e7ce2b8d6cb1cb482e3d0ff5836bfdfccd4b1b4b61ae1694094e48',NULL),(11,1,6,'active','2026-10-25 09:00:00','2027-01-25 09:00:00','77c0e610d04036e9946b1b5e6f099f1c43fbd0e2f7e9be3725f295cb47ab994d',NULL);
+INSERT INTO `DISCLOSURE_PROOF` VALUES (1,1,1,'active','2026-09-01 10:00:00','2027-02-28 22:51:09','65d01b54c870182ca3365564dbc7677a196f72a52f1ec15fdbf2da5efd013345',NULL),(2,2,3,'active','2026-09-05 14:30:00','2026-12-05 14:30:00','75e2c402bd94ae6120970a34fbb6c85702daf622ba2a9b2a1bcc33ecb06c2ffa',NULL),(3,3,2,'revoked','2026-09-10 09:15:00','2026-12-10 09:15:00','5afd495756689d04e1216b5df82338997fb40d3e1429298d1086a3246fb4b4c9','2026-09-10 09:15:00'),(4,4,4,'active','2026-09-12 16:45:00','2026-12-12 16:45:00','4d1f5d280e73386cae594fcc248d17af83f4183fd0f093855820bb03190107ba',NULL),(5,5,5,'active','2026-09-20 11:00:00','2026-12-20 11:00:00','4c9c1a199dbe52c46c8bcea9a04a10315a10c5d63abd6705f66ca5e2053c93f0',NULL),(6,6,10,'active','2026-10-01 08:00:00','2027-01-01 08:00:00','61b0cde39fbed9d66534ded31a4ed332ee7320693174e8029acde5d085b835c8',NULL),(7,7,6,'revoked','2026-10-03 13:20:00','2027-01-03 13:20:00','d1201d02510457be4a0f319b34f6b96809e67d85523bc37ebce87aedfa5239e4','2026-10-03 13:20:00'),(8,8,8,'active','2026-10-07 15:10:00','2027-01-07 15:10:00','9fe4d4c0f12a98eebbcf19e3fc8e22ba5b50d7df2fc3944c427dcccd13e82cdd',NULL),(9,9,9,'active','2026-10-15 10:30:00','2027-01-15 10:30:00','6dd500f69de94e0d7fa9b4816f6505082bee4bb7b4a4d818494d0204e3b450ad',NULL),(10,10,7,'active','2026-10-20 12:00:00','2027-01-20 12:00:00','cd65b17c43e7ce2b8d6cb1cb482e3d0ff5836bfdfccd4b1b4b61ae1694094e48',NULL),(11,1,6,'active','2026-10-25 09:00:00','2027-01-25 09:00:00','77c0e610d04036e9946b1b5e6f099f1c43fbd0e2f7e9be3725f295cb47ab994d',NULL);
 /*!40000 ALTER TABLE `DISCLOSURE_PROOF` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
@@ -917,6 +917,93 @@ DELIMITER ;
 /*!50003 SET collation_connection  = @saved_col_connection */ ;
 
 --
+-- Temporary view structure for view `my_correction_requests`
+--
+
+DROP TABLE IF EXISTS `my_correction_requests`;
+/*!50001 DROP VIEW IF EXISTS `my_correction_requests`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_correction_requests` AS SELECT
+ 1 AS `request_id`,
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `netid`,
+ 1 AS `current_letter`,
+ 1 AS `proposed_letter_grade`,
+ 1 AS `change_reason`,
+ 1 AS `status`,
+ 1 AS `requested_at`,
+ 1 AS `reviewed_at`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_grades`
+--
+
+DROP TABLE IF EXISTS `my_grades`;
+/*!50001 DROP VIEW IF EXISTS `my_grades`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_grades` AS SELECT
+ 1 AS `course_code`,
+ 1 AS `title`,
+ 1 AS `term`,
+ 1 AS `credit_hours`,
+ 1 AS `letter_grade`,
+ 1 AS `change_reason`,
+ 1 AS `recorded_at`,
+ 1 AS `sealed`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_phones`
+--
+
+DROP TABLE IF EXISTS `my_phones`;
+/*!50001 DROP VIEW IF EXISTS `my_phones`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_phones` AS SELECT
+ 1 AS `phone_number`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_proofs`
+--
+
+DROP TABLE IF EXISTS `my_proofs`;
+/*!50001 DROP VIEW IF EXISTS `my_proofs`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_proofs` AS SELECT
+ 1 AS `proof_id`,
+ 1 AS `organization_name`,
+ 1 AS `status`,
+ 1 AS `created_at`,
+ 1 AS `expires_at`,
+ 1 AS `revoked_at`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_roster`
+--
+
+DROP TABLE IF EXISTS `my_roster`;
+/*!50001 DROP VIEW IF EXISTS `my_roster`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_roster` AS SELECT
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `section`,
+ 1 AS `netid`,
+ 1 AS `first_name`,
+ 1 AS `last_name`,
+ 1 AS `letter_grade`*/;
+SET character_set_client = @saved_cs_client;
+
+--
 -- Table structure for table `NOTIFICATION`
 --
 
@@ -950,7 +1037,7 @@ CREATE TABLE `NOTIFICATION` (
 
 LOCK TABLES `NOTIFICATION` WRITE;
 /*!40000 ALTER TABLE `NOTIFICATION` DISABLE KEYS */;
-INSERT INTO `NOTIFICATION` VALUES (1,1,1,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(2,2,2,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(3,3,3,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(4,4,4,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(5,5,5,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(6,6,6,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(7,7,7,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(8,8,8,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(9,9,9,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(10,10,10,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(11,1,11,'grade_corrected','2026-11-30 22:28:10',NULL,NULL,NULL),(12,3,12,'grade_corrected','2026-11-30 22:28:10',NULL,NULL,NULL),(13,1,13,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL),(14,1,14,'grade_published','2026-11-30 22:28:10',NULL,NULL,NULL);
+INSERT INTO `NOTIFICATION` VALUES (1,1,1,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(2,2,2,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(3,3,3,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(4,4,4,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(5,5,5,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(6,6,6,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(7,7,7,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(8,8,8,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(9,9,9,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(10,10,10,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(11,1,11,'grade_corrected','2026-11-30 22:51:09',NULL,NULL,NULL),(12,3,12,'grade_corrected','2026-11-30 22:51:09',NULL,NULL,NULL),(13,1,13,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(14,1,14,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL);
 /*!40000 ALTER TABLE `NOTIFICATION` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -969,7 +1056,7 @@ CREATE TABLE `PROOF_VIEW` (
   PRIMARY KEY (`view_id`),
   KEY `idx_view_proof_time` (`proof_id`,`viewed_at`),
   CONSTRAINT `proof_view_ibfk_1` FOREIGN KEY (`proof_id`) REFERENCES `DISCLOSURE_PROOF` (`proof_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -978,8 +1065,27 @@ CREATE TABLE `PROOF_VIEW` (
 
 LOCK TABLES `PROOF_VIEW` WRITE;
 /*!40000 ALTER TABLE `PROOF_VIEW` DISABLE KEYS */;
+INSERT INTO `PROOF_VIEW` VALUES (1,1,'2026-11-30 22:51:37','Valid'),(2,2,'2026-11-30 22:51:37','Valid'),(3,3,'2026-11-30 22:51:38','Revoked'),(4,4,'2026-11-30 22:51:38','Valid'),(5,5,'2026-11-30 22:51:38','Valid'),(6,6,'2026-11-30 22:51:38','Valid'),(7,7,'2026-11-30 22:51:38','Revoked'),(8,8,'2026-11-30 22:51:38','Valid'),(9,9,'2026-11-30 22:51:38','Valid'),(10,10,'2026-11-30 22:51:38','Valid'),(11,11,'2026-11-30 22:51:38','Valid');
 /*!40000 ALTER TABLE `PROOF_VIEW` ENABLE KEYS */;
 UNLOCK TABLES;
+
+--
+-- Temporary view structure for view `public_checkpoints`
+--
+
+DROP TABLE IF EXISTS `public_checkpoints`;
+/*!50001 DROP VIEW IF EXISTS `public_checkpoints`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `public_checkpoints` AS SELECT
+ 1 AS `UNIVERSITY`,
+ 1 AS `term`,
+ 1 AS `version_no`,
+ 1 AS `root_hash`,
+ 1 AS `leaf_count`,
+ 1 AS `signature`,
+ 1 AS `published_at`*/;
+SET character_set_client = @saved_cs_client;
 
 --
 -- Table structure for table `STUDENT`
@@ -1068,6 +1174,48 @@ INSERT INTO `UNIVERSITY` VALUES (1,'Massachusetts Institute of Technology','a715
 UNLOCK TABLES;
 
 --
+-- Temporary view structure for view `university_ledger`
+--
+
+DROP TABLE IF EXISTS `university_ledger`;
+/*!50001 DROP VIEW IF EXISTS `university_ledger`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `university_ledger` AS SELECT
+ 1 AS `grade_id`,
+ 1 AS `netid`,
+ 1 AS `first_name`,
+ 1 AS `last_name`,
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `letter_grade`,
+ 1 AS `supersedes_grade_id`,
+ 1 AS `change_reason`,
+ 1 AS `recorded_at`,
+ 1 AS `checkpoint_id`,
+ 1 AS `leaf_hash`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `university_pending_corrections`
+--
+
+DROP TABLE IF EXISTS `university_pending_corrections`;
+/*!50001 DROP VIEW IF EXISTS `university_pending_corrections`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `university_pending_corrections` AS SELECT
+ 1 AS `request_id`,
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `netid`,
+ 1 AS `current_letter`,
+ 1 AS `proposed_letter_grade`,
+ 1 AS `change_reason`,
+ 1 AS `requested_at`*/;
+SET character_set_client = @saved_cs_client;
+
+--
 -- Table structure for table `VERIFIER`
 --
 
@@ -1109,7 +1257,7 @@ DELIMITER ;;
 /*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;;
 /*!50003 SET @saved_time_zone      = @@time_zone */ ;;
 /*!50003 SET time_zone             = 'SYSTEM' */ ;;
-/*!50106 CREATE*/  /*!50106 EVENT `expire_proofs_hourly` ON SCHEDULE EVERY 1 HOUR STARTS '2026-11-30 22:28:10' ON COMPLETION NOT PRESERVE ENABLE DO CALL expire_proofs() */ ;;
+/*!50106 CREATE*/  /*!50106 EVENT `expire_proofs_hourly` ON SCHEDULE EVERY 1 HOUR STARTS '2026-11-30 22:51:09' ON COMPLETION NOT PRESERVE ENABLE DO CALL expire_proofs() */ ;;
 /*!50003 SET time_zone             = @saved_time_zone */ ;;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;;
@@ -1517,6 +1665,150 @@ USE `sigil`;
 /*!50001 SET character_set_client      = @saved_cs_client */;
 /*!50001 SET character_set_results     = @saved_cs_results */;
 /*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_correction_requests`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_correction_requests`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_correction_requests` AS select `r`.`request_id` AS `request_id`,`c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`s`.`netid` AS `netid`,`g`.`letter_grade` AS `current_letter`,`r`.`proposed_letter_grade` AS `proposed_letter_grade`,`r`.`change_reason` AS `change_reason`,`r`.`status` AS `status`,`r`.`requested_at` AS `requested_at`,`r`.`reviewed_at` AS `reviewed_at` from ((((`CORRECTION_REQUEST` `r` join `GRADE` `g` on((`g`.`grade_id` = `r`.`grade_id`))) join `COURSE` `c` on((`c`.`course_id` = `g`.`course_id`))) join `STUDENT` `s` on((`s`.`student_id` = `g`.`student_id`))) join `APP_USER` `a` on((`a`.`instructor_id` = `r`.`instructor_id`))) where ((`a`.`role` = 'instructor') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_grades`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_grades`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_grades` AS select `c`.`course_code` AS `course_code`,`c`.`title` AS `title`,`c`.`term` AS `term`,`c`.`credit_hours` AS `credit_hours`,`g`.`letter_grade` AS `letter_grade`,`g`.`change_reason` AS `change_reason`,`g`.`recorded_at` AS `recorded_at`,(`g`.`checkpoint_id` is not null) AS `sealed` from ((`GRADE` `g` join `COURSE` `c` on((`c`.`course_id` = `g`.`course_id`))) join `APP_USER` `a` on((`a`.`student_id` = `g`.`student_id`))) where ((`a`.`role` = 'student') and (`a`.`username` = substring_index(user(),'@',1)) and exists(select 1 from `GRADE` `n` where (`n`.`supersedes_grade_id` = `g`.`grade_id`)) is false) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_phones`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_phones`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_phones` AS select `p`.`phone_number` AS `phone_number` from (`STUDENT_PHONE` `p` join `APP_USER` `a` on((`a`.`student_id` = `p`.`student_id`))) where ((`a`.`role` = 'student') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_proofs`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_proofs`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_proofs` AS select `p`.`proof_id` AS `proof_id`,`v`.`organization_name` AS `organization_name`,`p`.`status` AS `status`,`p`.`created_at` AS `created_at`,`p`.`expires_at` AS `expires_at`,`p`.`revoked_at` AS `revoked_at` from ((`DISCLOSURE_PROOF` `p` join `VERIFIER` `v` on((`v`.`verifier_id` = `p`.`verifier_id`))) join `APP_USER` `a` on((`a`.`student_id` = `p`.`student_id`))) where ((`a`.`role` = 'student') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_roster`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_roster`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_roster` AS select `c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`c`.`section` AS `section`,`s`.`netid` AS `netid`,`s`.`first_name` AS `first_name`,`s`.`last_name` AS `last_name`,(select `g`.`letter_grade` from `GRADE` `g` where ((`g`.`student_id` = `e`.`student_id`) and (`g`.`course_id` = `e`.`course_id`) and exists(select 1 from `GRADE` `n` where (`n`.`supersedes_grade_id` = `g`.`grade_id`)) is false)) AS `letter_grade` from (((`ENROLLMENT` `e` join `COURSE` `c` on((`c`.`course_id` = `e`.`course_id`))) join `STUDENT` `s` on((`s`.`student_id` = `e`.`student_id`))) join `APP_USER` `a` on((`a`.`instructor_id` = `c`.`instructor_id`))) where ((`a`.`role` = 'instructor') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `public_checkpoints`
+--
+
+/*!50001 DROP VIEW IF EXISTS `public_checkpoints`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `public_checkpoints` AS select `u`.`name` AS `UNIVERSITY`,`m`.`term` AS `term`,`m`.`version_no` AS `version_no`,`m`.`root_hash` AS `root_hash`,`m`.`leaf_count` AS `leaf_count`,`m`.`signature` AS `signature`,`m`.`published_at` AS `published_at` from (`MERKLE_CHECKPOINT` `m` join `UNIVERSITY` `u` on((`u`.`university_id` = `m`.`university_id`))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `university_ledger`
+--
+
+/*!50001 DROP VIEW IF EXISTS `university_ledger`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `university_ledger` AS select `g`.`grade_id` AS `grade_id`,`s`.`netid` AS `netid`,`s`.`first_name` AS `first_name`,`s`.`last_name` AS `last_name`,`c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`g`.`letter_grade` AS `letter_grade`,`g`.`supersedes_grade_id` AS `supersedes_grade_id`,`g`.`change_reason` AS `change_reason`,`g`.`recorded_at` AS `recorded_at`,`g`.`checkpoint_id` AS `checkpoint_id`,`g`.`leaf_hash` AS `leaf_hash` from (((`GRADE` `g` join `STUDENT` `s` on((`s`.`student_id` = `g`.`student_id`))) join `COURSE_CONTEXT` `c` on((`c`.`course_id` = `g`.`course_id`))) join `APP_USER` `a` on((`a`.`university_id` = `c`.`university_id`))) where ((`a`.`role` = 'registrar') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `university_pending_corrections`
+--
+
+/*!50001 DROP VIEW IF EXISTS `university_pending_corrections`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `university_pending_corrections` AS select `r`.`request_id` AS `request_id`,`c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`s`.`netid` AS `netid`,`g`.`letter_grade` AS `current_letter`,`r`.`proposed_letter_grade` AS `proposed_letter_grade`,`r`.`change_reason` AS `change_reason`,`r`.`requested_at` AS `requested_at` from ((((`CORRECTION_REQUEST` `r` join `GRADE` `g` on((`g`.`grade_id` = `r`.`grade_id`))) join `COURSE_CONTEXT` `c` on((`c`.`course_id` = `g`.`course_id`))) join `STUDENT` `s` on((`s`.`student_id` = `g`.`student_id`))) join `APP_USER` `a` on((`a`.`university_id` = `c`.`university_id`))) where ((`r`.`status` = 'pending') and (`a`.`role` = 'registrar') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
@@ -1527,7 +1819,7 @@ USE `sigil`;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-11-30 22:28:16
+-- Dump completed on 2026-11-30 22:51:54
 
 
 -- Application queries: harsh.sql
@@ -1711,6 +2003,12 @@ WHERE g.student_id=@student_id
 ORDER BY c.term,c.course_code;
 SELECT verifier_id,organization_name,contact_email FROM VERIFIER ORDER BY organization_name;
 SELECT phone_number FROM STUDENT_PHONE WHERE student_id=@student_id ORDER BY phone_number;
+-- The student home page adds and deletes numbers with these statements
+-- (server/src/routes/student.ts; student_id always comes from the session).
+START TRANSACTION;
+INSERT INTO STUDENT_PHONE (student_id,phone_number) VALUES (@student_id,'917-555-0100');
+DELETE FROM STUDENT_PHONE WHERE student_id=@student_id AND phone_number='917-555-0100';
+ROLLBACK;
 
 -- S4 creation: all selected grades must be owned/current/sealed. Validate the
 -- affected row count against the selection count before COMMIT in the app.
