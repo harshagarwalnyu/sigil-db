@@ -84,17 +84,37 @@ export function requireRole(...roles: Role[]) {
 
 // Unknown usernames get the same lockout as real accounts (same count, same 423), so
 // the response never tells an attacker which usernames exist. Kept in memory, bounded.
-// MySQL compares usernames case- and accent-insensitively, so "Ghost", "ghost" and
-// "ghóst" must share one counter, as they would share one APP_USER row.
-const ghostKey = (u: string) => u.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+// Two spellings that MySQL treats as the same username ("Ghost", "ghost", "ghóst", a
+// trailing space...) must share one counter, as they would share one APP_USER row. So the
+// key is MySQL's own sort weight for the name under the username column's collation:
+// the same engine decides equality on both sides, with no copy of the rules in JS.
+let usernameCollation: Promise<string> | null = null;
+async function ghostKey(username: string): Promise<string> {
+  usernameCollation ??= query<{ c: string }>(
+    `SELECT COLLATION_NAME AS c FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'APP_USER' AND COLUMN_NAME = 'username'`,
+  ).then(([r]) => {
+    if (!r || !/^[a-z0-9_]+$/.test(r.c)) throw new Error("Cannot read the username collation");
+    return r.c;
+  });
+  const collation = await usernameCollation.catch((err) => {
+    usernameCollation = null; // try again on the next request
+    throw err;
+  });
+  // The collation name is checked above, so it is safe in the SQL text; the username is a parameter.
+  const [row] = await query<{ k: string }>(
+    `SELECT HEX(WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE ${collation})) AS k`,
+    [username],
+  );
+  return row!.k;
+}
 const ghostFails = new Map<string, { fails: number; lockedUntil: number }>();
-function ghostLockSeconds(username: string): number | null {
-  const g = ghostFails.get(ghostKey(username));
+function ghostLockSeconds(key: string): number | null {
+  const g = ghostFails.get(key);
   if (!g || g.lockedUntil <= Date.now()) return null;
   return Math.ceil((g.lockedUntil - Date.now()) / 1000);
 }
-function ghostMiss(username: string): boolean {
-  const key = ghostKey(username);
+function ghostMiss(key: string): boolean {
   const g = ghostFails.get(key);
   // A parallel request may have set the lock while this one was in bcrypt: keep it.
   if (g && g.lockedUntil > Date.now()) return true;
@@ -154,7 +174,8 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
         await audit(null, "login_blocked", "APP_USER", row.user_id);
         throw lockedError(row.lock_seconds);
       }
-      const ghostLock = row ? null : ghostLockSeconds(username);
+      const ghost = row ? null : await ghostKey(username);
+      const ghostLock = ghost ? ghostLockSeconds(ghost) : null;
       if (ghostLock) throw lockedError(ghostLock);
       const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
       if (!row || !ok) {
@@ -174,7 +195,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
           );
           await audit(null, now?.locked ? "login_locked" : "login_failed", "APP_USER", row.user_id);
           if (now?.locked) throw lockedError(config.lockoutMinutes * 60);
-        } else if (ghostMiss(username)) throw lockedError(config.lockoutMinutes * 60);
+        } else if (ghostMiss(ghost!)) throw lockedError(config.lockoutMinutes * 60);
         throw new HttpError(401, "Wrong username or password");
       }
 

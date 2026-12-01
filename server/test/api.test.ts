@@ -122,6 +122,15 @@ describe("sign-in", () => {
     expect(statuses).toEqual([401, 401, 401, 401, 423, 423]);
   });
 
+  it("counts every spelling MySQL treats as one unknown username together", async () => {
+    const spellings = ["ghost_y2", "GHOST_Y2", "ghóst_y2", "Ghost_Y2 ", "gHoSt_y2"];
+    const statuses: number[] = [];
+    for (const username of spellings) {
+      statuses.push((await request(app).post("/api/auth/login").send({ username, password: "wrong" })).status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 423]);
+  });
+
   it("ends a session when the account's role or password changes after sign-in", async () => {
     const agent = await signIn("student2");
     expect((await agent.get("/api/student/transcript")).status).toBe(200);
