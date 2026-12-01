@@ -287,3 +287,37 @@ textarea { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--muted)
 .change { font-size: 1.2rem; white-space: nowrap; }
 .section-title.flush { margin-top: 0; }
 .stats a { font-weight: 600; }
+
+/* Banner dismiss + password visibility */
+.banner-body { flex: 1; }
+.banner-close { font-size: 1.25rem; line-height: 1; padding: 0 4px; text-decoration: none; color: inherit; opacity: 0.75; }
+.banner-close:hover { opacity: 1; }
+.password-row { display: flex; gap: 8px; align-items: stretch; }
+.password-row input { flex: 1; min-width: 0; }
+
+/* Filter tabs (status pills) + search toolbars */
+.tab-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.tab-btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 0.875rem; }
+.tab-btn:hover { border-color: var(--accent); }
+.tab-btn.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.toolbar { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; margin: 12px 0; }
+.toolbar-group { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.toolbar label { min-width: 170px; }
+
+/* Progress bar + CSV import box */
+.progress-wrap { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.progress-track { flex: 1; height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; min-width: 64px; }
+.progress-fill { height: 100%; background: var(--ok); border-radius: 999px; transition: width 0.2s ease; }
+.csv-box { border: 1px dashed var(--line); border-radius: 8px; padding: 12px 14px; background: var(--panel); margin: 12px 0; display: grid; gap: 8px; }
+.csv-box-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.summary-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.btn-file { position: relative; overflow: hidden; display: inline-flex; align-items: center; }
+.btn-file:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.btn-file input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.dist-strip { display: flex; gap: 8px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); margin: 8px 0; }
+.dist-chip { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.dist-chip strong { color: var(--text); }
+.table-actions { white-space: nowrap; }
+@media (max-width: 640px) {
+  .toolbar label { min-width: 0; width: 100%; }
+}

@@ -1,6 +1,6 @@
 // Screen 4 (Khalid's area): pick grades and an organization, get a share link.
 // The link is shown once (the server keeps only its fingerprint), with Copy and a QR code.
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { PageHeader } from "../components/PageHeader";
@@ -8,7 +8,7 @@ import { ErrorBanner, PageState } from "../components/PageState";
 import { QrCode } from "../components/QrCode";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
-import { copyText } from "../format";
+import { compareTerms, copyText } from "../format";
 import { useApi } from "../useApi";
 
 interface Options {
@@ -22,6 +22,8 @@ const MAX_GRADES = 100; // same limit as the API
 export function CreateProof() {
   const { data, apiError, loading, reload } = useApi<Options>("/student/proof-options");
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [gradeSearch, setGradeSearch] = useState("");
+  const [termFilter, setTermFilter] = useState("");
   const [verifier, setVerifier] = useState("");
   const [orgName, setOrgName] = useState("");
   const [orgEmail, setOrgEmail] = useState("");
@@ -31,11 +33,37 @@ export function CreateProof() {
   const [copied, setCopied] = useState<string | null>(null);
   const action = useAction();
 
+  const terms = useMemo(
+    () => Array.from(new Set(data?.grades.map((g) => g.term) ?? [])).sort(compareTerms),
+    [data],
+  );
+
+  const visibleGrades = useMemo(() => {
+    const q = gradeSearch.trim().toLowerCase();
+    return (data?.grades ?? []).filter(
+      (g) =>
+        (!termFilter || g.term === termFilter) &&
+        (!q || g.course_code.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)),
+    );
+  }, [data, gradeSearch, termFilter]);
+
   function toggle(id: number) {
     const next = new Set(picked);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setPicked(next);
+  }
+
+  function resetForm() {
+    setPicked(new Set());
+    setVerifier("");
+    setOrgName("");
+    setOrgEmail("");
+    setDays(30);
+    setFormError(null);
+    setLink(null);
+    setCopied(null);
+    action.clear();
   }
 
   async function onSubmit(e: FormEvent) {
@@ -73,6 +101,9 @@ export function CreateProof() {
             <a className="btn btn-secondary" href={link} target="_blank" rel="noreferrer">
               Open it as a verifier
             </a>
+            <button type="button" className="btn-secondary" onClick={resetForm}>
+              Create another link
+            </button>
             <span className="muted" role="status">
               {copied ?? ""}
             </span>
@@ -85,6 +116,12 @@ export function CreateProof() {
       </section>
     );
   }
+
+  const chosenOrgName =
+    verifier === NEW
+      ? orgName.trim() || "new organization"
+      : data?.verifiers.find((v) => String(v.verifier_id) === verifier)?.organization_name ?? null;
+  const expiryPreview = new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
 
   return (
     <section>
@@ -104,9 +141,43 @@ export function CreateProof() {
           <form onSubmit={onSubmit} noValidate className="stack">
             <fieldset>
               <legend>1. Grades to include</legend>
+              {d.grades.length > 2 && (
+                <div className="toolbar">
+                  <div className="toolbar-group">
+                    <label>
+                      Find course
+                      <input
+                        type="search"
+                        value={gradeSearch}
+                        onChange={(e) => setGradeSearch(e.target.value)}
+                        placeholder="Course code or title"
+                      />
+                    </label>
+                    {terms.length > 1 && (
+                      <label>
+                        Term
+                        <select value={termFilter} onChange={(e) => setTermFilter(e.target.value)}>
+                          <option value="">All terms</option>
+                          {terms.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="pick-actions">
-                <button type="button" className="btn-link" onClick={() => setPicked(new Set(d.grades.slice(0, MAX_GRADES).map((g) => g.grade_id)))}>
-                  Select all
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() =>
+                    setPicked(new Set([...picked, ...visibleGrades.map((g) => g.grade_id)].slice(0, MAX_GRADES)))
+                  }
+                >
+                  Select shown
                 </button>
                 {picked.size > 0 && (
                   <button type="button" className="btn-link" onClick={() => setPicked(new Set())}>
@@ -115,27 +186,31 @@ export function CreateProof() {
                 )}
                 <span className="muted">{picked.size} selected</span>
                 {d.grades.length > MAX_GRADES && (
-                  <span className="muted">A link holds up to {MAX_GRADES} grades; Select all picks the first {MAX_GRADES}.</span>
+                  <span className="muted">A link holds up to {MAX_GRADES} grades.</span>
                 )}
               </div>
-              <ul className="pick-list">
-                {d.grades.map((g) => (
-                  <li key={g.grade_id}>
-                    <label className="check-row">
-                      <input type="checkbox" checked={picked.has(g.grade_id)} onChange={() => toggle(g.grade_id)} />
-                      <span>
-                        <strong>
-                          {g.course_code}: {g.title}
-                        </strong>{" "}
-                        <span className="muted">
-                          {g.term} · {g.credit_hours} credits
+              {visibleGrades.length === 0 ? (
+                <p className="muted">No sealed grades match that filter.</p>
+              ) : (
+                <ul className="pick-list">
+                  {visibleGrades.map((g) => (
+                    <li key={g.grade_id}>
+                      <label className="check-row">
+                        <input type="checkbox" checked={picked.has(g.grade_id)} onChange={() => toggle(g.grade_id)} />
+                        <span>
+                          <strong>
+                            {g.course_code}: {g.title}
+                          </strong>{" "}
+                          <span className="muted">
+                            {g.term} · {g.credit_hours} credits
+                          </span>
                         </span>
-                      </span>
-                      <span className="grade-letter small-letter">{g.letter_grade}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
+                        <span className="grade-letter small-letter">{g.letter_grade}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </fieldset>
 
             <fieldset>
@@ -176,11 +251,21 @@ export function CreateProof() {
                   </label>
                 ))}
               </div>
+              <p className="muted small">Expires on {expiryPreview} (UTC).</p>
             </fieldset>
 
-            {formError && <StatusBanner kind="error">{formError}</StatusBanner>}
-            {action.error && <ErrorBanner error={action.error} />}
-            <div>
+            {formError && (
+              <StatusBanner kind="error" onDismiss={() => setFormError(null)}>
+                {formError}
+              </StatusBanner>
+            )}
+            {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
+            <div className="summary-box">
+              <span className="muted small">
+                {picked.size === 0
+                  ? "Pick at least one sealed grade and an organization to create a link."
+                  : `Sharing ${picked.size} ${picked.size === 1 ? "grade" : "grades"}${chosenOrgName ? ` with ${chosenOrgName}` : ""} · expires ${expiryPreview}`}
+              </span>
               <button type="submit" disabled={action.busy}>
                 {action.busy ? "Creating link…" : "Create link"}
               </button>

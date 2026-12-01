@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { api, toApiError, type ApiError } from "../api";
 import { DataTable } from "../components/DataTable";
+import { EmptyState } from "../components/EmptyState";
 import { ErrorBanner, PageState } from "../components/PageState";
-import { formatUtc } from "../format";
+import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
 
 interface Notification {
@@ -32,6 +33,7 @@ export function Notifications() {
   const { data, apiError, loading, reload } = useApi<{ notifications: Notification[] }>("/student/notifications");
   const [busy, setBusy] = useState(false);
   const [markError, setMarkError] = useState<ApiError | null>(null);
+  const [unreadOnly, setUnreadOnly] = useState(false);
 
   if (apiError?.status === 404) return null;
   const list = data?.notifications ?? [];
@@ -42,6 +44,7 @@ export function Notifications() {
     setMarkError(null);
     try {
       await api("/student/notifications/read", { method: "POST", body: {} });
+      setUnreadOnly(false);
       reload();
     } catch (e) {
       setMarkError(toApiError(e));
@@ -57,13 +60,25 @@ export function Notifications() {
           Notifications
           {unread > 0 && <span className="badge">{unread} unread</span>}
         </h2>
-        {unread > 0 && (
-          <button type="button" className="btn-secondary" onClick={markAllRead} disabled={busy}>
-            {busy ? "Marking…" : "Mark all read"}
-          </button>
-        )}
+        <div className="share-buttons">
+          {list.length > 0 && unread > 0 && unread < list.length && (
+            <button
+              type="button"
+              className="btn-secondary btn-small"
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly((v) => !v)}
+            >
+              {unreadOnly ? `Show all (${list.length})` : `Unread only (${unread})`}
+            </button>
+          )}
+          {unread > 0 && (
+            <button type="button" className="btn-secondary" onClick={markAllRead} disabled={busy}>
+              {busy ? "Marking…" : "Mark all read"}
+            </button>
+          )}
+        </div>
       </div>
-      {markError && <ErrorBanner error={markError} onRetry={markAllRead} />}
+      {markError && <ErrorBanner error={markError} onRetry={markAllRead} onDismiss={() => setMarkError(null)} />}
       <PageState
         loading={loading}
         error={apiError}
@@ -72,17 +87,38 @@ export function Notifications() {
         isEmpty={(d) => d.notifications.length === 0}
         empty={{ title: "No notifications", hint: "You'll see a note here when a grade is published or corrected." }}
       >
-        {(d) => (
-          <ul className="list">
-            {d.notifications.map((n) => (
-              <li key={n.notification_id} className={n.read_at ? undefined : "unread"}>
-                <strong>{kindLabel[n.kind] ?? n.kind}</strong>
-                {!n.read_at && <span className="sr-only"> (unread)</span>}: {n.course_code} {n.title}
-                <div className="muted small">{formatUtc(n.created_at)}</div>
-              </li>
-            ))}
-          </ul>
-        )}
+        {(d) => {
+          const shown = unreadOnly ? d.notifications.filter((n) => !n.read_at) : d.notifications;
+          if (shown.length === 0) {
+            return (
+              <EmptyState
+                title="No unread notifications"
+                action={
+                  <button type="button" className="btn-secondary" onClick={() => setUnreadOnly(false)}>
+                    Show all ({d.notifications.length})
+                  </button>
+                }
+              />
+            );
+          }
+          return (
+            <ul className="list">
+              {shown.map((n) => {
+                const rel = formatRelative(n.created_at);
+                return (
+                  <li key={n.notification_id} className={n.read_at ? undefined : "unread"}>
+                    <strong>{kindLabel[n.kind] ?? n.kind}</strong>
+                    {!n.read_at && <span className="sr-only"> (unread)</span>}: {n.course_code} {n.title}
+                    <div className="muted small">
+                      {rel ? `${rel} · ` : ""}
+                      {formatUtc(n.created_at)}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        }}
       </PageState>
     </section>
   );
@@ -107,13 +143,19 @@ export function ProofViews() {
       >
         {(d) => (
           <DataTable caption="Views of your shared proofs" columns={["Link made for", "Opened", "Result shown"]}>
-            {d.views.map((v, i) => (
-              <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
-                <td>{v.organization}</td>
-                <td>{formatUtc(v.viewed_at)}</td>
-                <td>{v.outcome}</td>
-              </tr>
-            ))}
+            {d.views.map((v, i) => {
+              const rel = formatRelative(v.viewed_at);
+              return (
+                <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
+                  <td>{v.organization}</td>
+                  <td>
+                    {formatUtc(v.viewed_at)}
+                    {rel && <div className="muted small">{rel}</div>}
+                  </td>
+                  <td>{v.outcome}</td>
+                </tr>
+              );
+            })}
           </DataTable>
         )}
       </PageState>

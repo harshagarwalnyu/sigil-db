@@ -7,23 +7,33 @@ interface Result<T> {
   error: ApiError | null;
 }
 
-// Loads one GET endpoint and tracks loading / error state.
+// Loads one GET endpoint and tracks loading / refreshing / error state.
 // Each result remembers which path it came from, so when the path changes
 // (e.g. a new registry filter or proof token) an older answer is never shown.
-// Changing `reloadKey` or calling `reload()` forces a fresh request for the same path.
+// When reload() runs for the same path, existing data stays visible while refreshing
+// so lists and tables update in place without flashing a skeleton.
 export function useApi<T>(path: string | null, reloadKey = 0) {
   const [result, setResult] = useState<Result<T> | null>(null);
   const [tick, setTick] = useState(0);
+  const [fetchingPath, setFetchingPath] = useState<string | null>(null);
 
   useEffect(() => {
-    // Forget the old answer when a new request starts, so going back to an
-    // earlier path shows "loading" instead of that path's stale result.
-    setResult(null);
-    if (!path) return;
+    if (!path) {
+      setFetchingPath(null);
+      return;
+    }
     let cancelled = false;
+    setFetchingPath(path);
     api<T>(path)
-      .then((data) => !cancelled && setResult({ path, data, error: null }))
-      .catch((e: unknown) => !cancelled && setResult({ path, data: null, error: toApiError(e) }));
+      .then((data) => {
+        if (!cancelled) setResult({ path, data, error: null });
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setResult({ path, data: null, error: toApiError(e) });
+      })
+      .finally(() => {
+        if (!cancelled) setFetchingPath((cur) => (cur === path ? null : cur));
+      });
     return () => {
       cancelled = true;
     };
@@ -37,6 +47,7 @@ export function useApi<T>(path: string | null, reloadKey = 0) {
     error: current?.error?.message ?? null,
     apiError: current?.error ?? null,
     loading: path !== null && current === null,
+    refreshing: path !== null && current !== null && fetchingPath === path,
     reload,
   };
 }

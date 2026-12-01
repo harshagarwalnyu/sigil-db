@@ -6,9 +6,9 @@ import { useDocumentTitle } from "../components/useDocumentTitle";
 import { roleLabel, useDemoAccounts, useDemoLogin } from "../demo";
 
 const roleBlurb: Record<Role, string> = {
-  student: "See your transcript and create a proof link for an employer.",
-  instructor: "Record grades for your courses before the deadline.",
-  registrar: "Publish grades and seal a term with a Merkle checkpoint.",
+  student: "Check your GPA and grade history, manage notifications, and share verifiable proof links.",
+  instructor: "Save grade drafts or import a CSV roster, submit final grades, and request grade corrections.",
+  registrar: "Review correction requests, seal terms with signed Merkle checkpoints, and export the grade ledger.",
 };
 
 const roles: Role[] = ["student", "instructor", "registrar"];
@@ -34,9 +34,9 @@ export function Landing() {
 
       <h2>How it works</h2>
       <ol className="steps">
-        <li>An instructor records each student's grade for the course.</li>
+        <li>An instructor records each student's grade for the course before the submission deadline.</li>
         <li>The registrar seals the term: every grade becomes a leaf in a Merkle tree, and the root is signed and published.</li>
-        <li>The student shares a proof link. Anyone can recompute the hashes and check the signature.</li>
+        <li>The student shares a selective proof link. Anyone can recompute the hashes and check the signature.</li>
       </ol>
 
       <h2>Try it</h2>
@@ -52,6 +52,10 @@ export function Landing() {
                 <button type="button" onClick={() => signInAs(account)} disabled={busy !== null}>
                   {busy === account.username ? "Signing in…" : `Sign in as ${account.username}`}
                 </button>
+              ) : demo.loading ? (
+                <button type="button" className="btn-secondary" disabled>
+                  Checking demo…
+                </button>
               ) : (
                 <Link className="btn btn-secondary" to="/login">
                   Sign in
@@ -62,10 +66,15 @@ export function Landing() {
         })}
         <article className="role-card">
           <h3>Verify a sample proof</h3>
-          <p className="muted">No account needed: this is what an employer sees.</p>
-          <Link className="btn btn-secondary" to="/verify/demo-token-1">
-            Open sample proof
-          </Link>
+          <p className="muted">No account needed: inspect disclosed grades, Merkle paths, and Ed25519 signatures.</p>
+          <div className="share-buttons">
+            <Link className="btn btn-secondary" to="/verify/demo-token-1">
+              Open sample proof
+            </Link>
+            <Link className="btn-link" to="/registry">
+              Browse registry
+            </Link>
+          </div>
         </article>
       </div>
     </section>

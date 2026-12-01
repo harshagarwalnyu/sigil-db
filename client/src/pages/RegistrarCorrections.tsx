@@ -1,13 +1,14 @@
 // Screen 10 (Mohammad's area): approve or reject instructors' correction requests.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { DataTable } from "../components/DataTable";
+import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
-import { formatUtc } from "../format";
+import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
 
 interface Req {
@@ -92,7 +93,7 @@ function Review({
         />
       </label>
       {rejecting && !comment.trim() && <p className="error">Say why you're rejecting it, then press Reject again.</p>}
-      {action.error && <ErrorBanner error={action.error} />}
+      {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
       <div className="form-actions">
         <button type="button" onClick={() => decide(true)} disabled={locked}>
           {action.busy ? "Saving…" : "Approve"}
@@ -109,9 +110,21 @@ export function RegistrarCorrections() {
   const { data, apiError, loading, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
   const [message, setMessage] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, string>>({});
+  const [decisionFilter, setDecisionFilter] = useState("");
+  const [search, setSearch] = useState("");
   // One decision at a time, and none while the list refreshes, so no card unmounts mid-request.
   const [deciding, setDeciding] = useState(false);
   useEffect(() => setDeciding(false), [data, apiError]);
+
+  const filteredDecided = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.decided ?? []).filter(
+      (r) =>
+        (!decisionFilter || r.status === decisionFilter) &&
+        (!q || r.student.toLowerCase().includes(q) || r.course_code.toLowerCase().includes(q) || (r.reviewer_comment ?? "").toLowerCase().includes(q)),
+    );
+  }, [data, decisionFilter, search]);
+
   return (
     <section>
       <PageHeader
@@ -119,7 +132,11 @@ export function RegistrarCorrections() {
         subtitle="Approving adds a corrected grade; the original stays in the record. Publish the term afterwards to seal it."
       />
       {message && (
-        <StatusBanner kind="success" action={<Link to="/registrar/publish">Go to Publish</Link>}>
+        <StatusBanner
+          kind="success"
+          onDismiss={() => setMessage(null)}
+          action={<Link to="/registrar/publish">Go to Publish →</Link>}
+        >
           {message}
         </StatusBanner>
       )}
@@ -151,27 +168,72 @@ export function RegistrarCorrections() {
             {d.decided.length === 0 ? (
               <p className="muted">None yet.</p>
             ) : (
-              <DataTable caption="Recent decisions" columns={["Course", "Student", "Change", "Decision", "Comment"]}>
-                {d.decided.map((r) => (
-                  <tr key={r.request_id}>
-                    <td>
-                      {r.course_code}
-                      <div className="muted small">{r.term}</div>
-                    </td>
-                    <td>{r.student}</td>
-                    <td>
-                      {r.current_letter} → {r.proposed_letter_grade}
-                    </td>
-                    <td>
-                      <span className={`status ${r.status === "approved" ? "status-sealed" : "status-open"}`}>
-                        {r.status === "approved" ? "Approved" : "Rejected"}
-                      </span>
-                      <div className="muted small">{formatUtc(r.reviewed_at)}</div>
-                    </td>
-                    <td>{r.reviewer_comment ?? "-"}</td>
-                  </tr>
-                ))}
-              </DataTable>
+              <>
+                <div className="toolbar" role="group" aria-label="Filter recent decisions">
+                  <div className="toolbar-group">
+                    <label>
+                      Search decisions
+                      <input
+                        type="search"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Student, course or comment"
+                      />
+                    </label>
+                    <label>
+                      Decision
+                      <select value={decisionFilter} onChange={(e) => setDecisionFilter(e.target.value)}>
+                        <option value="">All ({d.decided.length})</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    </label>
+                  </div>
+                  {(search.trim() !== "" || decisionFilter !== "") && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setSearch("");
+                        setDecisionFilter("");
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+                {filteredDecided.length === 0 ? (
+                  <EmptyState title="No decisions match these filters" />
+                ) : (
+                  <DataTable caption="Recent decisions" columns={["Course", "Student", "Change", "Decision", "Comment"]}>
+                    {filteredDecided.map((r) => {
+                      const rel = formatRelative(r.reviewed_at);
+                      return (
+                        <tr key={r.request_id}>
+                          <td>
+                            {r.course_code}
+                            <div className="muted small">{r.term}</div>
+                          </td>
+                          <td>{r.student}</td>
+                          <td>
+                            {r.current_letter} → <strong>{r.proposed_letter_grade}</strong>
+                          </td>
+                          <td>
+                            <span className={`status ${r.status === "approved" ? "status-sealed" : "status-open"}`}>
+                              {r.status === "approved" ? "Approved" : "Rejected"}
+                            </span>
+                            <div className="muted small">
+                              {formatUtc(r.reviewed_at)}
+                              {rel ? ` (${rel})` : ""}
+                            </div>
+                          </td>
+                          <td>{r.reviewer_comment ?? "-"}</td>
+                        </tr>
+                      );
+                    })}
+                  </DataTable>
+                )}
+              </>
             )}
           </>
         )}

@@ -6,6 +6,36 @@ export function formatUtc(value: string | null | undefined): string {
   return value; // dates without a time, or anything unexpected, shown as-is
 }
 
+// Parse a UTC datetime string ('YYYY-MM-DD HH:MM:SS' or ISO) into epoch milliseconds.
+export function parseUtcMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const ms = Date.parse(iso.endsWith("Z") ? iso : `${iso}Z`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+// Human-friendly relative label ("in 19 days", "3 hours ago", "just now") alongside exact UTC.
+export function formatRelative(value: string | null | undefined, nowMs = Date.now()): string | null {
+  const ms = parseUtcMs(value);
+  if (ms === null) return null;
+  const diffSec = Math.round((ms - nowMs) / 1000);
+  const abs = Math.abs(diffSec);
+  if (abs < 60) return "just now";
+  const mins = Math.round(abs / 60);
+  if (mins < 60) {
+    const unit = mins === 1 ? "minute" : "minutes";
+    return diffSec > 0 ? `in ${mins} ${unit}` : `${mins} ${unit} ago`;
+  }
+  const hours = Math.round(abs / 3600);
+  if (hours < 48) {
+    const unit = hours === 1 ? "hour" : "hours";
+    return diffSec > 0 ? `in ${hours} ${unit}` : `${hours} ${unit} ago`;
+  }
+  const days = Math.round(abs / 86400);
+  const unit = days === 1 ? "day" : "days";
+  return diffSec > 0 ? `in ${days} ${unit}` : `${days} ${unit} ago`;
+}
+
 // Copies text; returns false when the browser blocks the clipboard.
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -31,4 +61,34 @@ export function compareTerms(a: string, b: string): number {
   if (ka !== null) return -1;
   if (kb !== null) return 1;
   return a.localeCompare(b);
+}
+
+const GRADE_POINTS: Record<string, number> = {
+  A: 4.0,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3.0,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2.0,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1.0,
+  F: 0.0,
+};
+
+// Credit-weighted GPA over graded courses (matching sql/04_queries/khalid.sql).
+export function computeGpa(rows: { letter_grade: string | null; credit_hours: number }[]): string | null {
+  let points = 0;
+  let credits = 0;
+  for (const r of rows) {
+    if (!r.letter_grade) continue;
+    const pts = GRADE_POINTS[r.letter_grade];
+    if (pts === undefined) continue;
+    const ch = Number(r.credit_hours);
+    if (!Number.isFinite(ch) || ch <= 0) continue;
+    points += ch * pts;
+    credits += ch;
+  }
+  return credits > 0 ? (points / credits).toFixed(2) : null;
 }

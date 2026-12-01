@@ -1,7 +1,8 @@
 // Screen 8 (Pratyush's area): ask the registrar to correct a sealed grade, and track requests.
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { DataTable } from "../components/DataTable";
+import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
 import { StatusBanner } from "../components/StatusBanner";
@@ -49,9 +50,20 @@ export function InstructorCorrections() {
   const [letter, setLetter] = useState("");
   const [reason, setReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
   const action = useAction();
 
   const selected = data?.grades.find((g) => String(g.grade_id) === gradeId);
+
+  const filteredRequests = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.requests ?? []).filter(
+      (r) =>
+        (!statusFilter || r.status === statusFilter) &&
+        (!q || r.student.toLowerCase().includes(q) || r.course_code.toLowerCase().includes(q) || r.change_reason.toLowerCase().includes(q)),
+    );
+  }, [data, statusFilter, search]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -79,7 +91,11 @@ export function InstructorCorrections() {
   return (
     <section>
       <PageHeader title="Grade corrections" subtitle="Sealed grades can't be edited. Ask the registrar for a corrected version instead." />
-      {action.done && <StatusBanner kind="success">{action.done}</StatusBanner>}
+      {action.done && (
+        <StatusBanner kind="success" onDismiss={action.clear}>
+          {action.done}
+        </StatusBanner>
+      )}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {(d) => (
           <>
@@ -129,12 +145,31 @@ export function InstructorCorrections() {
                     Reason (the student sees this in their grade history)
                     <textarea value={reason} disabled={action.busy} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
                   </label>
-                  {formError && <StatusBanner kind="error">{formError}</StatusBanner>}
-                  {action.error && <ErrorBanner error={action.error} />}
-                  <div>
+                  {formError && (
+                    <StatusBanner kind="error" onDismiss={() => setFormError(null)}>
+                      {formError}
+                    </StatusBanner>
+                  )}
+                  {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
+                  <div className="share-buttons">
                     <button type="submit" disabled={action.busy}>
                       {action.busy ? "Sending…" : "Send request"}
                     </button>
+                    {(gradeId || letter || reason) && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={action.busy}
+                        onClick={() => {
+                          setGradeId("");
+                          setLetter("");
+                          setReason("");
+                          setFormError(null);
+                        }}
+                      >
+                        Reset
+                      </button>
+                    )}
                   </div>
                 </>
               )}
@@ -144,26 +179,66 @@ export function InstructorCorrections() {
             {d.requests.length === 0 ? (
               <p className="muted">No requests yet.</p>
             ) : (
-              <DataTable caption="Your correction requests" columns={["Course", "Student", "Change", "Reason", "Status"]}>
-                {d.requests.map((r) => (
-                  <tr key={r.request_id}>
-                    <td>
-                      {r.course_code}
-                      <div className="muted small">{r.term}</div>
-                    </td>
-                    <td>{r.student}</td>
-                    <td>
-                      {r.original_letter} → <strong>{r.proposed_letter_grade}</strong>
-                    </td>
-                    <td>{r.change_reason}</td>
-                    <td>
-                      <span className={`status ${statusClass[r.status]}`}>{statusWord[r.status]}</span>
-                      <div className="muted small">{formatUtc(r.reviewed_at ?? r.requested_at)}</div>
-                      {r.reviewer_comment && <div className="small">“{r.reviewer_comment}”</div>}
-                    </td>
-                  </tr>
-                ))}
-              </DataTable>
+              <>
+                <div className="toolbar" role="group" aria-label="Filter correction requests">
+                  <div className="toolbar-group">
+                    <label>
+                      Search requests
+                      <input
+                        type="search"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Student, course or reason"
+                      />
+                    </label>
+                    <label>
+                      Status
+                      <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                        <option value="">All ({d.requests.length})</option>
+                        <option value="pending">Waiting for registrar</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    </label>
+                  </div>
+                  {(search.trim() !== "" || statusFilter !== "") && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setSearch("");
+                        setStatusFilter("");
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+                {filteredRequests.length === 0 ? (
+                  <EmptyState title="No correction requests match these filters" />
+                ) : (
+                  <DataTable caption="Your correction requests" columns={["Course", "Student", "Change", "Reason", "Status"]}>
+                    {filteredRequests.map((r) => (
+                      <tr key={r.request_id}>
+                        <td>
+                          {r.course_code}
+                          <div className="muted small">{r.term}</div>
+                        </td>
+                        <td>{r.student}</td>
+                        <td>
+                          {r.original_letter} → <strong>{r.proposed_letter_grade}</strong>
+                        </td>
+                        <td>{r.change_reason}</td>
+                        <td>
+                          <span className={`status ${statusClass[r.status]}`}>{statusWord[r.status]}</span>
+                          <div className="muted small">{formatUtc(r.reviewed_at ?? r.requested_at)}</div>
+                          {r.reviewer_comment && <div className="small">“{r.reviewer_comment}”</div>}
+                        </td>
+                      </tr>
+                    ))}
+                  </DataTable>
+                )}
+              </>
             )}
           </>
         )}

@@ -165,6 +165,15 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
           spellCheck={false}
         />
         <button type="submit">Check proof</button>
+        {!initial && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => navigate("/verify/demo-token-1", { state: { at: Date.now() } })}
+          >
+            Try demo proof
+          </button>
+        )}
       </div>
       {inputError && (
         <p id="proof-error" className="error">

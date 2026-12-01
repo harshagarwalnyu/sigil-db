@@ -8,7 +8,7 @@ import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
-import { formatUtc } from "../format";
+import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
 
 interface Term {
@@ -48,44 +48,65 @@ export function RegistrarPublish() {
       {result && (
         <StatusBanner
           kind="success"
-          action={<Link to={`/registry?university=${result.university_id}&term=${encodeURIComponent(result.term)}`}>See it in the registry</Link>}
+          onDismiss={() => setResult(null)}
+          action={<Link to={`/registry?university=${result.university_id}&term=${encodeURIComponent(result.term)}`}>See it in the registry →</Link>}
         >
           Published {result.term} v{result.version_no}: {result.leaf_count} {Number(result.leaf_count) === 1 ? "grade" : "grades"}, root{" "}
           <span className="mono">{result.root_hash.slice(0, 16)}…</span>
         </StatusBanner>
       )}
-      {action.error && <ErrorBanner
+      {action.error && (
+        <ErrorBanner
           error={action.error}
+          onDismiss={action.clear}
           onRetry={() => {
             action.clear();
             reload();
           }}
-        />}
+        />
+      )}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades recorded yet" }}>
         {(d) => (
           <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]}>
-            {d.terms.map((t) => (
-              <tr key={t.term}>
-                <td>{t.term}</td>
-                <td>{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
-                <td>{t.sealed}</td>
-                <td>{t.latest_version ? `v${t.latest_version}, ${formatUtc(t.last_published)}` : "None yet"}</td>
-                <td>
-                  {Number(t.unpublished) > 0 ? (
-                    <ConfirmButton
-                      label={`Publish v${(t.latest_version ?? 0) + 1}`}
-                      confirmLabel="Yes, seal and publish"
-                      busyLabel="Publishing…"
-                      question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? Sealed grades can't be changed.`}
-                      disabled={action.busy}
-                      onConfirm={() => publish(t.term, Number(t.unpublished), (t.latest_version ?? 0) + 1)}
-                    />
-                  ) : (
-                    <span className="muted">Up to date</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {d.terms.map((t) => {
+              const rel = formatRelative(t.last_published);
+              return (
+                <tr key={t.term}>
+                  <td>{t.term}</td>
+                  <td>{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
+                  <td>{t.sealed}</td>
+                  <td>
+                    {t.latest_version ? (
+                      <>
+                        v{t.latest_version}, {formatUtc(t.last_published)}
+                        {rel && <div className="muted small">{rel}</div>}
+                      </>
+                    ) : (
+                      "None yet"
+                    )}
+                  </td>
+                  <td className="table-actions">
+                    <div className="share-buttons">
+                      {Number(t.unpublished) > 0 ? (
+                        <ConfirmButton
+                          label={`Publish v${(t.latest_version ?? 0) + 1}`}
+                          confirmLabel="Yes, seal and publish"
+                          busyLabel="Publishing…"
+                          question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? Sealed grades can't be changed.`}
+                          disabled={action.busy}
+                          onConfirm={() => publish(t.term, Number(t.unpublished), (t.latest_version ?? 0) + 1)}
+                        />
+                      ) : (
+                        <span className="status status-sealed">Up to date</span>
+                      )}
+                      <Link className="btn-secondary btn-small" to={`/registrar/ledger?term=${encodeURIComponent(t.term)}`}>
+                        Ledger →
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </DataTable>
         )}
       </PageState>

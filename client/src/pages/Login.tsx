@@ -31,19 +31,24 @@ function DemoHelper({ formBusy, onBusyChange }: { formBusy: boolean; onBusyChang
   const demo = useDemoAccounts();
   const { signInAs, busy, error } = useDemoLogin();
   useEffect(() => onBusyChange(busy !== null), [busy, onBusyChange]);
-  if (demo.accounts.length === 0) return null;
+  if (!demo.loading && demo.accounts.length === 0) return null;
   return (
     <div className="demo-helper">
       <p>
-        <strong>Use a demo account</strong>
+        <strong>Use a demo account</strong>{" "}
+        <span className="muted small">(password: &lt;username&gt;-demo)</span>
       </p>
-      <div className="demo-buttons">
-        {demo.accounts.map((a) => (
-          <button key={a.username} type="button" className="btn-secondary" onClick={() => signInAs(a)} disabled={busy !== null || formBusy}>
-            {busy === a.username ? "Signing in…" : roleLabel[a.role]}
-          </button>
-        ))}
-      </div>
+      {demo.loading ? (
+        <p className="muted small">Loading demo accounts…</p>
+      ) : (
+        <div className="demo-buttons">
+          {demo.accounts.map((a) => (
+            <button key={a.username} type="button" className="btn-secondary" onClick={() => signInAs(a)} disabled={busy !== null || formBusy}>
+              {busy === a.username ? "Signing in…" : `${roleLabel[a.role]} (${a.username})`}
+            </button>
+          ))}
+        </div>
+      )}
       {error && <StatusBanner kind="error">{error}</StatusBanner>}
     </div>
   );
@@ -55,6 +60,7 @@ export function Login() {
   const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -81,26 +87,55 @@ export function Login() {
       {sessionExpired && !error && <StatusBanner kind="info">Your session expired, please sign in again.</StatusBanner>}
       <label>
         Username
-        <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
-      </label>
-      <label>
-        Password
         <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
+          value={username}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            if (error) setError(null);
+          }}
+          placeholder="e.g. student1"
+          autoComplete="username"
           required
         />
       </label>
+      <div className="field">
+        <label htmlFor="login-password">Password</label>
+        <div className="password-row">
+          <input
+            id="login-password"
+            type={showPassword ? "text" : "password"}
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError(null);
+            }}
+            autoComplete="current-password"
+            required
+          />
+          <button
+            type="button"
+            className="btn-secondary btn-small"
+            aria-pressed={showPassword}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            onClick={() => setShowPassword((s) => !s)}
+          >
+            {showPassword ? "Hide" : "Show"}
+          </button>
+        </div>
+      </div>
       {error && (
-        <StatusBanner kind={error.status === 423 || error.status === 429 ? "warning" : "error"} requestId={error.requestId}>
+        <StatusBanner
+          kind={error.status === 423 || error.status === 429 ? "warning" : "error"}
+          requestId={error.requestId}
+          onDismiss={() => setError(null)}
+        >
           {loginMessage(error)}
         </StatusBanner>
       )}
       <button type="submit" disabled={busy || demoBusy || loading}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
+      <p className="muted small">Accounts lock for 15 minutes after 5 failed password attempts.</p>
       <p className="muted">
         Checking a proof someone sent you? No account needed: <Link to="/verify">verify a proof</Link>.
       </p>
