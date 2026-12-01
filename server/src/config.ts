@@ -26,6 +26,13 @@ function required(name: string): string {
   return value;
 }
 
+function productionSigningSecret(): string {
+  const value = required("SIGNING_SECRET");
+  if (value === DEMO_SIGNING_SECRET || value.length < 32)
+    throw new Error("SIGNING_SECRET must be your own random value of 32 or more characters in production");
+  return value;
+}
+
 function positiveInt(name: string, fallback: number): number {
   const value = Number(process.env[name] ?? fallback);
   return Number.isInteger(value) && value > 0 ? value : fallback;
@@ -53,7 +60,8 @@ export const config = {
   dbSsl: process.env.DB_SSL === "true",
   // A fixed dev secret is fine locally; production refuses to start without a real one.
   sessionSecret: isProduction ? required("SESSION_SECRET") : process.env.SESSION_SECRET ?? "dev-only-secret",
-  signingSecret: process.env.SIGNING_SECRET || DEMO_SIGNING_SECRET,
+  // Production must have its own secret: the demo value is public, so anyone could sign checkpoints with it.
+  signingSecret: isProduction ? productionSigningSecret() : process.env.SIGNING_SECRET || DEMO_SIGNING_SECRET,
   // Optional: the site's public origin (https://example.com). When unset, the Host header is used.
   appOrigin: process.env.APP_ORIGIN || null,
   // One-click demo sign-in on the landing page. Set DEMO_MODE=false to hide it.
@@ -66,7 +74,9 @@ export const config = {
   loginRateLimit: positiveInt("LOGIN_RATE_LIMIT", 20),
   // Proxy hops in front of the app (Heroku's router = 1). 0 when the app is reached
   // directly, so clients can't fake their IP with X-Forwarded-For.
-  trustProxy: Number(process.env.TRUST_PROXY ?? (isProduction ? 1 : 0)),
+  // Trust one proxy hop only where one is known to exist (Heroku sets DYNO). Elsewhere a
+  // client could forge X-Forwarded-For and dodge the per-IP rate limits; set TRUST_PROXY.
+  trustProxy: Number(process.env.TRUST_PROXY ?? (process.env.DYNO ? 1 : 0)),
   // Wrong passwords in a row before an account is locked, and for how long.
   lockoutThreshold: positiveInt("LOCKOUT_THRESHOLD", 5),
   lockoutMinutes: positiveInt("LOCKOUT_MINUTES", 15),

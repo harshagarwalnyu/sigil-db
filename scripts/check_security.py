@@ -15,24 +15,32 @@ ROOT = Path(__file__).resolve().parents[1]
 DENIED = ("ERROR 1142", "ERROR 1143", "ERROR 1044", "ERROR 1370", "ERROR 1227")
 
 
-def run(container, user, password, sql):
+def run(target, user, password, sql):
     env = dict(os.environ, MYSQL_PWD=password)
+    if target.container:
+        cmd = ["docker", "exec", "-i", "-e", "MYSQL_PWD", target.container, "mysql"]
+    else:  # a local MySQL server: --mysql <client path> --host --port
+        cmd = [target.mysql, "--protocol=TCP", f"--host={target.host}", f"--port={target.port}"]
     return subprocess.run(
-        ["docker", "exec", "-i", "-e", "MYSQL_PWD", container, "mysql", "--batch", "--raw",
-         "--skip-column-names", f"--user={user}", "sigil"],
+        cmd + ["--batch", "--raw", "--skip-column-names", f"--user={user}", "sigil"],
         input=sql, text=True, capture_output=True, env=env,
     )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--container", required=True)
+    parser.add_argument("--container", help="Docker container running MySQL")
+    parser.add_argument("--mysql", help="path to a local mysql client (instead of --container)")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", default="3306")
     args = parser.parse_args()
+    if not args.container and not args.mysql:
+        parser.error("give --container or --mysql")
     root_pw = os.environ["MYSQL_PWD"]
     failures = []
 
     def root(sql):
-        r = run(args.container, "root", root_pw, sql)
+        r = run(args, "root", root_pw, sql)
         if r.returncode != 0:
             raise SystemExit(f"root query failed: {r.stderr.strip()}")
         return r.stdout.strip()
@@ -45,7 +53,7 @@ def main() -> None:
     root("".join(f"ALTER USER '{a}'@'%' IDENTIFIED BY '{pw[a]}' ACCOUNT UNLOCK;\n" for a in accounts))
 
     def allowed(user, sql, expect=None, label=None):
-        r = run(args.container, user, pw[user], sql)
+        r = run(args, user, pw[user], sql)
         name = label or f"{user}: {sql}"
         if r.returncode != 0:
             failures.append(f"{name} should work, got {r.stderr.strip()}")
@@ -55,7 +63,7 @@ def main() -> None:
             print(f"ok   allowed  {name}")
 
     def denied(user, sql):
-        r = run(args.container, user, pw[user], sql)
+        r = run(args, user, pw[user], sql)
         if r.returncode != 0 and r.stderr.strip().startswith(DENIED):
             print(f"ok   denied   {user}: {sql}")
         else:
@@ -125,6 +133,9 @@ def main() -> None:
     allowed("sigil_app", "START TRANSACTION; SELECT COUNT(*) >= 0 FROM COURSE WHERE course_id = 1 FOR UPDATE; ROLLBACK;", 1,
             "sigil_app: SELECT ... FOR UPDATE on COURSE")
     allowed("sigil_app", "SELECT is_proof_valid(1) IS NOT NULL;", 1, "sigil_app: call is_proof_valid()")
+    allowed("sigil_app", "CALL expire_proofs();", label="sigil_app: call expire_proofs()")
+    denied("sigil_app", "SELECT merkle_root_of(1);")
+    denied("sigil_app", "CALL submit_original_grade(1, -1, 1, 1, 'A');")
     allowed("sigil_app", "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, "
             "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB; "
             "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "

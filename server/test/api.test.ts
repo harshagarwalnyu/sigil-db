@@ -12,7 +12,8 @@ const app = createApp({ loginRateLimit: 1000 });
 const demoPassword = (username: string) => [username, "demo"].join("-");
 
 async function signIn(username: string) {
-  const agent = request.agent(app);
+  // Browsers send Origin on every write; the CSRF guard needs it once a session cookie exists.
+  const agent = request.agent(app).set("Origin", "http://127.0.0.1");
   const res = await agent.post("/api/auth/login").send({ username, password: demoPassword(username) });
   expect(res.status).toBe(200);
   return agent;
@@ -99,6 +100,42 @@ describe("sign-in", () => {
     const res = await request(app).post("/api/auth/logout").set("Origin", "https://evil.example");
     expect(res.status).toBe(403);
   });
+
+  it("refuses a cookie-carrying write with no Origin, and any cross-site Sec-Fetch-Site", async () => {
+    const login = await request(app)
+      .post("/api/auth/login")
+      .send({ username: "student1", password: demoPassword("student1") });
+    const cookie = String(login.headers["set-cookie"]![0]).split(";")[0]!;
+    const write = () => request(app).post("/api/auth/logout").set("Cookie", cookie);
+    expect((await write()).status).toBe(403); // no Origin, no Sec-Fetch-Site
+    expect((await write().set("Origin", "http://127.0.0.1").set("Sec-Fetch-Site", "cross-site")).status).toBe(403);
+    expect((await write().set("Origin", "http://127.0.0.1").set("Sec-Fetch-Site", "same-site")).status).toBe(403);
+    expect((await request(app).get("/api/student/transcript").set("Cookie", cookie)).status).toBe(200); // still signed in
+    expect((await write().set("Sec-Fetch-Site", "same-origin")).status).toBe(200);
+  });
+
+  it("locks unknown usernames the same way, so 423 does not reveal which accounts exist", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      statuses.push((await request(app).post("/api/auth/login").send({ username: "ghost_user_x1", password: "wrong" })).status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 423, 423]);
+  });
+
+  it("ends a session when the account's role or password changes after sign-in", async () => {
+    const agent = await signIn("student2");
+    expect((await agent.get("/api/student/transcript")).status).toBe(200);
+    const [u] = await query<{ password_hash: string }>("SELECT password_hash FROM APP_USER WHERE username = 'student2'");
+    await query("UPDATE APP_USER SET password_hash = CONCAT(LEFT(password_hash, 59), IF(RIGHT(password_hash, 1) = 'x', 'y', 'x')) WHERE username = 'student2'");
+    try {
+      // /me is checked too, so a reload does not show the old account.
+      expect((await agent.get("/api/auth/me")).body.user).toBeNull();
+      expect((await agent.get("/api/student/transcript")).status).toBe(401); // session destroyed
+    } finally {
+      await query("UPDATE APP_USER SET password_hash = ? WHERE username = 'student2'", [u!.password_hash]);
+    }
+    expect((await (await signIn("student2")).get("/api/student/transcript")).status).toBe(200);
+  });
 });
 
 describe("role guards", () => {
@@ -133,6 +170,53 @@ describe("public registry", () => {
 });
 
 describe("proof verification", () => {
+  it("records repeated lookups of the same proof once a minute", async () => {
+    const count = async () =>
+      Number((await query<{ n: number }>("SELECT COUNT(*) AS n FROM PROOF_VIEW WHERE proof_id = 1"))[0]!.n);
+    const before = await count();
+    await request(app).get("/api/public/proofs/demo-token-1");
+    await new Promise((r) => setTimeout(r, 300)); // the view insert does not block the answer
+    expect(await count()).toBe(before + 1);
+    for (let i = 0; i < 3; i++) await request(app).get("/api/public/proofs/demo-token-1");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await count()).toBe(before + 1);
+  });
+
+  it("returns the same proof by POST as by GET", async () => {
+    const legacy = await request(app).get("/api/public/proofs/demo-token-1");
+    const lookup = await request(app).post("/api/public/proofs/lookup").send({ token: "demo-token-1" });
+    expect(legacy.status).toBe(200);
+    expect(lookup.status).toBe(200);
+    expect(lookup.body).toEqual(legacy.body);
+    expect(lookup.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("accepts a signed-in browser's same-origin proof lookup", async () => {
+    const agent = await signIn("student1");
+    const lookup = await agent.post("/api/public/proofs/lookup")
+      .set("Host", "127.0.0.1")
+      .set("Sec-Fetch-Site", "same-origin")
+      .send({ token: "demo-token-1" });
+    expect(lookup.status).toBe(200);
+    expect(lookup.body.proof.status).toBe("Valid");
+  });
+
+  it("rejects missing, empty, and long proof lookup tokens", async () => {
+    const lookup = () => request(app).post("/api/public/proofs/lookup");
+    expect((await lookup()).status).toBe(400);
+    for (const body of [{}, { token: "" }, { token: "a".repeat(201) }]) {
+      const res = await lookup().send(body);
+      expect(res.status).toBe(400);
+      expect(res.headers["cache-control"]).toBe("no-store");
+    }
+  });
+
+  it("returns 404 for an unknown proof lookup token", async () => {
+    const res = await request(app).post("/api/public/proofs/lookup").send({ token: "not-a-real-token" });
+    expect(res.status).toBe(404);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
   it("returns a valid proof whose checkpoints carry real Ed25519 signatures", async () => {
     const res = await request(app).get("/api/public/proofs/demo-token-1");
     expect(res.status).toBe(200);
@@ -238,6 +322,14 @@ describe("database rules", () => {
       /Root hash does not match/,
     );
     const [g] = await query<{ leaf_hash: string }>("SELECT leaf_hash FROM GRADE WHERE grade_id = 12");
+    // A signing key that no longer matches the stored public key must not seal anything.
+    const [k] = await query<{ public_key: string }>("SELECT public_key FROM UNIVERSITY WHERE university_id = 3");
+    await query("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = 3", ["0".repeat(64)]);
+    try {
+      await expect(publishCheckpoint(null, 3, "Fall 2025")).rejects.toThrow(/signing key does not match/);
+    } finally {
+      await query("UPDATE UNIVERSITY SET public_key = ? WHERE university_id = 3", [k!.public_key]);
+    }
     const fields = await publishCheckpoint(null, 3, "Fall 2025");
     expect(fields.root_hash).toBe(g!.leaf_hash); // one leaf: the root is the leaf
     expect(fields.leaf_count).toBe(1);
