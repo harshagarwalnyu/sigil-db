@@ -1,4 +1,138 @@
 {
+  "APP_USER": {
+    "columns": [
+      [
+        "user_id",
+        "int",
+        "PRI",
+        "NO"
+      ],
+      [
+        "username",
+        "varchar",
+        "UNI",
+        "NO"
+      ],
+      [
+        "password_hash",
+        "char",
+        "",
+        "NO"
+      ],
+      [
+        "role",
+        "varchar",
+        "",
+        "NO"
+      ],
+      [
+        "student_id",
+        "int",
+        "UNI",
+        "YES"
+      ],
+      [
+        "instructor_id",
+        "int",
+        "UNI",
+        "YES"
+      ],
+      [
+        "university_id",
+        "int",
+        "MUL",
+        "YES"
+      ],
+      [
+        "created_at",
+        "datetime",
+        "",
+        "NO"
+      ],
+      [
+        "last_login_at",
+        "datetime",
+        "",
+        "YES"
+      ],
+      [
+        "failed_logins",
+        "int",
+        "",
+        "NO"
+      ],
+      [
+        "locked_until",
+        "datetime",
+        "",
+        "YES"
+      ]
+    ],
+    "foreign_keys": [
+      [
+        "student_id",
+        "STUDENT",
+        "student_id"
+      ],
+      [
+        "instructor_id",
+        "INSTRUCTOR",
+        "instructor_id"
+      ],
+      [
+        "university_id",
+        "UNIVERSITY",
+        "university_id"
+      ]
+    ]
+  },
+  "AUDIT_LOG": {
+    "columns": [
+      [
+        "audit_id",
+        "bigint",
+        "PRI",
+        "NO"
+      ],
+      [
+        "occurred_at",
+        "datetime",
+        "MUL",
+        "NO"
+      ],
+      [
+        "actor_user_id",
+        "int",
+        "MUL",
+        "YES"
+      ],
+      [
+        "action",
+        "varchar",
+        "",
+        "NO"
+      ],
+      [
+        "entity",
+        "varchar",
+        "MUL",
+        "NO"
+      ],
+      [
+        "entity_id",
+        "int",
+        "",
+        "YES"
+      ],
+      [
+        "detail",
+        "json",
+        "",
+        "YES"
+      ]
+    ],
+    "foreign_keys": []
+  },
   "CORRECTION_REQUEST": {
     "columns": [
       [
@@ -40,7 +174,7 @@
       [
         "status",
         "varchar",
-        "",
+        "MUL",
         "NO"
       ],
       [
@@ -196,7 +330,7 @@
       [
         "status",
         "varchar",
-        "",
+        "MUL",
         "NO"
       ],
       [
@@ -467,7 +601,7 @@
       [
         "term",
         "varchar",
-        "",
+        "MUL",
         "NO"
       ],
       [
@@ -506,6 +640,105 @@
         "university_id",
         "UNIVERSITY",
         "university_id"
+      ]
+    ]
+  },
+  "NOTIFICATION": {
+    "columns": [
+      [
+        "notification_id",
+        "bigint",
+        "PRI",
+        "NO"
+      ],
+      [
+        "student_id",
+        "int",
+        "MUL",
+        "NO"
+      ],
+      [
+        "grade_id",
+        "int",
+        "MUL",
+        "NO"
+      ],
+      [
+        "kind",
+        "varchar",
+        "",
+        "NO"
+      ],
+      [
+        "created_at",
+        "datetime",
+        "",
+        "NO"
+      ],
+      [
+        "read_at",
+        "datetime",
+        "",
+        "YES"
+      ],
+      [
+        "sent_at",
+        "datetime",
+        "MUL",
+        "YES"
+      ],
+      [
+        "channel",
+        "varchar",
+        "",
+        "YES"
+      ]
+    ],
+    "foreign_keys": [
+      [
+        "student_id",
+        "STUDENT",
+        "student_id"
+      ],
+      [
+        "grade_id",
+        "GRADE",
+        "grade_id"
+      ]
+    ]
+  },
+  "PROOF_VIEW": {
+    "columns": [
+      [
+        "view_id",
+        "bigint",
+        "PRI",
+        "NO"
+      ],
+      [
+        "proof_id",
+        "int",
+        "MUL",
+        "NO"
+      ],
+      [
+        "viewed_at",
+        "datetime",
+        "",
+        "NO"
+      ],
+      [
+        "outcome",
+        "varchar",
+        "",
+        "NO"
+      ]
+    ],
+    "foreign_keys": [
+      [
+        "proof_id",
+        "DISCLOSURE_PROOF",
+        "proof_id"
       ]
     ]
   },

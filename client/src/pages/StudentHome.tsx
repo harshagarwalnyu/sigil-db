@@ -5,7 +5,7 @@ import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { useApi } from "../useApi";
-import { Notifications, ProofViews } from "./StudentSections";
+import { Notifications, Phones, ProofViews } from "./StudentSections";
 
 interface Row {
   course_id: number;
@@ -20,9 +20,9 @@ interface Row {
 
 // What each status means, in the student's terms (shown under the table).
 const statusHelp: [string, string][] = [
-  ["Sealed", "published by the registrar and locked into the term's signed checkpoint. You can share it in a proof."],
-  ["Awaiting publication", "your instructor has recorded it; the registrar hasn't sealed the term yet."],
-  ["In progress", "no grade recorded yet."],
+  ["Sealed", "the registrar published the grade and locked it in the signed checkpoint of the term. You can share it in a proof."],
+  ["Awaiting publication", "your instructor recorded the grade. The registrar did not seal the term."],
+  ["In progress", "no grade is recorded."],
 ];
 
 const statusClass: Record<string, string> = {
@@ -37,7 +37,7 @@ export function StudentHome() {
   const firstName = user?.displayName?.split(" ")[0];
   return (
     <section>
-      <PageHeader title="My transcript" subtitle={firstName ? `Hi ${firstName}. Your courses, oldest term first. Open a course to see its grade history.` : undefined}
+      <PageHeader title="My transcript" subtitle={firstName ? `Welcome, ${firstName}. Your courses show with the oldest term first. Open a course to see its grade history.` : undefined}
         actions={
           <Link className="btn" to="/student/proofs/new">
             Share grades
@@ -50,7 +50,7 @@ export function StudentHome() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.transcript.length === 0}
-        empty={{ title: "No courses on your transcript yet" }}
+        empty={{ title: "No courses are on your transcript" }}
       >
         {(d) => {
           const sealed = d.transcript.filter((r) => r.grade_status === "Sealed");
@@ -104,6 +104,7 @@ export function StudentHome() {
       </PageState>
       <Notifications />
       <ProofViews />
+      <Phones />
     </section>
   );
 }

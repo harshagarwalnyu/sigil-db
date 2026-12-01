@@ -1,5 +1,7 @@
--- Sigil Milestone 3: actual MySQL export plus tested application queries.
+-- Sigil: actual MySQL export plus tested application queries.
 -- WARNING: importing recreates the disposable sigil database.
+-- Checkpoints in this snapshot are signed with the public demo SIGNING_SECRET.
+-- To use your own SIGNING_SECRET, load with `npm run db:setup -- --reset` instead.
 -- MySQL dump 10.13  Distrib 8.4.9, for Win64 (x86_64)
 --
 -- Host: 127.0.0.1    Database: sigil
@@ -28,6 +30,114 @@ CREATE DATABASE /*!32312 IF NOT EXISTS*/ `sigil` /*!40100 DEFAULT CHARACTER SET 
 USE `sigil`;
 
 --
+-- Table structure for table `APP_USER`
+--
+
+DROP TABLE IF EXISTS `APP_USER`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `APP_USER` (
+  `user_id` int NOT NULL AUTO_INCREMENT,
+  `username` varchar(50) NOT NULL,
+  `password_hash` char(60) NOT NULL,
+  `role` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `student_id` int DEFAULT NULL,
+  `instructor_id` int DEFAULT NULL,
+  `university_id` int DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_login_at` datetime DEFAULT NULL,
+  `failed_logins` int NOT NULL DEFAULT '0',
+  `locked_until` datetime DEFAULT NULL,
+  PRIMARY KEY (`user_id`),
+  UNIQUE KEY `username` (`username`),
+  UNIQUE KEY `student_id` (`student_id`),
+  UNIQUE KEY `instructor_id` (`instructor_id`),
+  KEY `university_id` (`university_id`),
+  CONSTRAINT `app_user_ibfk_1` FOREIGN KEY (`student_id`) REFERENCES `STUDENT` (`student_id`),
+  CONSTRAINT `app_user_ibfk_2` FOREIGN KEY (`instructor_id`) REFERENCES `INSTRUCTOR` (`instructor_id`),
+  CONSTRAINT `app_user_ibfk_3` FOREIGN KEY (`university_id`) REFERENCES `UNIVERSITY` (`university_id`),
+  CONSTRAINT `app_user_chk_1` CHECK ((`role` in (_ascii'student',_ascii'instructor',_ascii'registrar'))),
+  CONSTRAINT `app_user_chk_2` CHECK ((((`role` = _ascii'student') and (`student_id` is not null) and (`instructor_id` is null) and (`university_id` is null)) or ((`role` = _ascii'instructor') and (`instructor_id` is not null) and (`student_id` is null) and (`university_id` is null)) or ((`role` = _ascii'registrar') and (`university_id` is not null) and (`student_id` is null) and (`instructor_id` is null))))
+) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='sigil-setup-v2';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `APP_USER`
+--
+
+LOCK TABLES `APP_USER` WRITE;
+/*!40000 ALTER TABLE `APP_USER` DISABLE KEYS */;
+INSERT INTO `APP_USER` VALUES (1,'student1','$2a$10$W.AGgiHQTy/wrlc.Pkkr6.V8K.Y8A/k9GiBkJv3RVAxH95dID3VSy','student',1,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(2,'student2','$2a$10$bHI5HdAvQ/O3GxKDZWKEge//4yUqKZaWyHc717wtjVZCFvdveNthm','student',2,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(3,'student3','$2a$10$v07o1zBJA84p.HJf5zFD2.nLDFkvED4lKG8lKyhA55QIs1gOt.Drq','student',3,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(4,'student4','$2a$10$v7vQOl8QAmQhR7Uk6KTb2.0qe1UiYVLmZehWAW8cpyOe1g50NERcS','student',4,NULL,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(5,'instructor1','$2a$10$baEL1BeNmAwr2iYglovZHO6d8F4C91sGc4TC4sgC70/ZPb66phU46','instructor',NULL,1,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(6,'instructor2','$2a$10$h/oBJD04GC09UTg7OklHI.LT5AUsqMII1MSM0obbF6ozQ6zGgrclS','instructor',NULL,2,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(7,'instructor3','$2a$10$ssjsRxJOxGtwnQnwu8Uw1OVxionnkSdCRrtwiIArE3jR7fF3tM7oG','instructor',NULL,3,NULL,'2026-11-30 22:51:09',NULL,0,NULL),(8,'registrar1','$2a$10$dmt/OrAssfEjRmK6ZiyNhOyOyuwUOH.9aCDpHSDKeV7x62P7jqj7W','registrar',NULL,NULL,1,'2026-11-30 22:51:09',NULL,0,NULL),(9,'registrar2','$2a$10$SUJqmXA0/PsTqPbouayGm.TjOiNlLrO0.lnvV34rcELi1MvZTaLhW','registrar',NULL,NULL,2,'2026-11-30 22:51:09',NULL,0,NULL),(10,'registrar3','$2a$10$nr8SvGo/qjgj5as9nS0QcedvT.DgG4kmUx80Mu.9qNaxAvZ4BzvH.','registrar',NULL,NULL,3,'2026-11-30 22:51:09',NULL,0,NULL);
+/*!40000 ALTER TABLE `APP_USER` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `AUDIT_LOG`
+--
+
+DROP TABLE IF EXISTS `AUDIT_LOG`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `AUDIT_LOG` (
+  `audit_id` bigint NOT NULL AUTO_INCREMENT,
+  `occurred_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `actor_user_id` int DEFAULT NULL,
+  `action` varchar(40) NOT NULL,
+  `entity` varchar(30) NOT NULL,
+  `entity_id` int DEFAULT NULL,
+  `detail` json DEFAULT NULL,
+  PRIMARY KEY (`audit_id`),
+  KEY `idx_audit_time` (`occurred_at`),
+  KEY `idx_audit_entity` (`entity`,`entity_id`),
+  KEY `idx_audit_actor` (`actor_user_id`,`occurred_at`)
+) ENGINE=InnoDB AUTO_INCREMENT=47 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `AUDIT_LOG`
+--
+
+LOCK TABLES `AUDIT_LOG` WRITE;
+/*!40000 ALTER TABLE `AUDIT_LOG` DISABLE KEYS */;
+INSERT INTO `AUDIT_LOG` VALUES (1,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',1,'{\"term\": \"Fall 2025\", \"root_hash\": \"fa5e9bdbef8a1e9d10733fc464934d8f8070169c4d1b739d561c1f44a2db44b1\", \"version_no\": 1, \"university_id\": 1}'),(2,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',2,'{\"term\": \"Fall 2025\", \"root_hash\": \"ee85e7e2deeec05c1b189683254a5814bb3a9def6912c84f0c0545dec04efc06\", \"version_no\": 1, \"university_id\": 2}'),(3,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',3,'{\"term\": \"Fall 2025\", \"root_hash\": \"5e52cc306ab1e2878bcd4e5b0811938d860eaa0ce43f1637d63966299b972185\", \"version_no\": 1, \"university_id\": 3}'),(4,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',4,'{\"term\": \"Fall 2025\", \"root_hash\": \"86238d0132d9345c8283738e184bc0a84b04c508141f1d167de20fcb4c78dc60\", \"version_no\": 1, \"university_id\": 4}'),(5,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',5,'{\"term\": \"Fall 2025\", \"root_hash\": \"b1915578f0366e8fdaf0f6de469f25736e3756e60dce329f077fd294e47446e1\", \"version_no\": 1, \"university_id\": 5}'),(6,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',6,'{\"term\": \"Fall 2025\", \"root_hash\": \"e948519501b4318c396da96584698561afda5b5d873e3c30538c075794d9ccd1\", \"version_no\": 1, \"university_id\": 6}'),(7,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',7,'{\"term\": \"Fall 2025\", \"root_hash\": \"7af740f4ed0d470e2c3c176d6428f0c6ccd2d4e6e6550c8a15453bd287004a94\", \"version_no\": 1, \"university_id\": 7}'),(8,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',8,'{\"term\": \"Fall 2025\", \"root_hash\": \"33d2ffd0b891e78c44110ae4d15c187d575af4f90804b5b6ba5ea1f9ffc7efc5\", \"version_no\": 1, \"university_id\": 8}'),(9,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',9,'{\"term\": \"Fall 2025\", \"root_hash\": \"5b5e7a2c9e8d5c18e9faefaacfd7d55405697f5ebfa066c887f4f73d5f6021c6\", \"version_no\": 1, \"university_id\": 9}'),(10,'2026-11-30 22:51:09.499',NULL,'checkpoint_published','MERKLE_CHECKPOINT',10,'{\"term\": \"Fall 2025\", \"root_hash\": \"41bffe5dfdf2e2a552cc6b18e758b35790f6b3ebf033f84a56246352fe2dd5ca\", \"version_no\": 1, \"university_id\": 10}'),(11,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',1,'{\"expires_at\": \"2026-12-31 23:59:59.000000\", \"student_id\": 1, \"verifier_id\": 1}'),(12,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',2,'{\"expires_at\": \"2026-12-05 14:30:00.000000\", \"student_id\": 2, \"verifier_id\": 3}'),(13,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',3,'{\"expires_at\": \"2026-12-10 09:15:00.000000\", \"student_id\": 3, \"verifier_id\": 2}'),(14,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',4,'{\"expires_at\": \"2026-12-12 16:45:00.000000\", \"student_id\": 4, \"verifier_id\": 4}'),(15,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',5,'{\"expires_at\": \"2026-12-20 11:00:00.000000\", \"student_id\": 5, \"verifier_id\": 5}'),(16,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',6,'{\"expires_at\": \"2027-01-01 08:00:00.000000\", \"student_id\": 6, \"verifier_id\": 10}'),(17,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',7,'{\"expires_at\": \"2027-01-03 13:20:00.000000\", \"student_id\": 7, \"verifier_id\": 6}'),(18,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',8,'{\"expires_at\": \"2027-01-07 15:10:00.000000\", \"student_id\": 8, \"verifier_id\": 8}'),(19,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',9,'{\"expires_at\": \"2027-01-15 10:30:00.000000\", \"student_id\": 9, \"verifier_id\": 9}'),(20,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',10,'{\"expires_at\": \"2027-01-20 12:00:00.000000\", \"student_id\": 10, \"verifier_id\": 7}'),(21,'2026-11-30 22:51:09.526',NULL,'proof_created','DISCLOSURE_PROOF',11,'{\"expires_at\": \"2027-01-25 09:00:00.000000\", \"student_id\": 1, \"verifier_id\": 6}'),(22,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',1,'{\"course_id\": 1, \"student_id\": 1, \"supersedes_grade_id\": null}'),(23,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',2,'{\"course_id\": 2, \"student_id\": 2, \"supersedes_grade_id\": null}'),(24,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',3,'{\"course_id\": 3, \"student_id\": 3, \"supersedes_grade_id\": null}'),(25,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',4,'{\"course_id\": 4, \"student_id\": 4, \"supersedes_grade_id\": null}'),(26,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',5,'{\"course_id\": 5, \"student_id\": 5, \"supersedes_grade_id\": null}'),(27,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',6,'{\"course_id\": 6, \"student_id\": 6, \"supersedes_grade_id\": null}'),(28,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',7,'{\"course_id\": 7, \"student_id\": 7, \"supersedes_grade_id\": null}'),(29,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',8,'{\"course_id\": 8, \"student_id\": 8, \"supersedes_grade_id\": null}'),(30,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',9,'{\"course_id\": 9, \"student_id\": 9, \"supersedes_grade_id\": null}'),(31,'2026-11-30 22:51:09.539',NULL,'grade_recorded','GRADE',10,'{\"course_id\": 10, \"student_id\": 10, \"supersedes_grade_id\": null}'),(32,'2026-11-30 22:51:09.539',NULL,'grade_corrected','GRADE',11,'{\"course_id\": 1, \"student_id\": 1, \"supersedes_grade_id\": 1}'),(33,'2026-11-30 22:51:09.539',NULL,'grade_corrected','GRADE',12,'{\"course_id\": 3, \"student_id\": 3, \"supersedes_grade_id\": 3}'),(34,'2026-11-30 22:51:09.611',NULL,'correction_approved','CORRECTION_REQUEST',1,'{\"grade_id\": 1}'),(35,'2026-11-30 22:51:09.611',NULL,'correction_approved','CORRECTION_REQUEST',2,'{\"grade_id\": 3}'),(36,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',3,'{\"grade_id\": 2}'),(37,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',4,'{\"grade_id\": 4}'),(38,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',5,'{\"grade_id\": 5}'),(39,'2026-11-30 22:51:09.611',NULL,'correction_rejected','CORRECTION_REQUEST',6,'{\"grade_id\": 6}'),(40,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',7,'{\"grade_id\": 7}'),(41,'2026-11-30 22:51:09.611',NULL,'correction_draft','CORRECTION_REQUEST',8,'{\"grade_id\": 8}'),(42,'2026-11-30 22:51:09.611',NULL,'correction_pending','CORRECTION_REQUEST',9,'{\"grade_id\": 9}'),(43,'2026-11-30 22:51:09.611',NULL,'correction_rejected','CORRECTION_REQUEST',10,'{\"grade_id\": 10}'),(44,'2026-11-30 22:51:09.636',NULL,'checkpoint_published','MERKLE_CHECKPOINT',11,'{\"term\": \"Spring 2026\", \"root_hash\": \"5730a61f7c8b37308ae89b8d4bad94468382a8ec4dc2195c8ae8a88be6ca7b06\", \"version_no\": 1, \"university_id\": 1}'),(45,'2026-11-30 22:51:09.642',NULL,'grade_recorded','GRADE',13,'{\"course_id\": 21, \"student_id\": 1, \"supersedes_grade_id\": null}'),(46,'2026-11-30 22:51:09.642',NULL,'grade_recorded','GRADE',14,'{\"course_id\": 22, \"student_id\": 1, \"supersedes_grade_id\": null}');
+/*!40000 ALTER TABLE `AUDIT_LOG` ENABLE KEYS */;
+UNLOCK TABLES;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `audit_log_no_update` BEFORE UPDATE ON `AUDIT_LOG` FOR EACH ROW BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='The audit log is append-only';
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `audit_log_no_delete` BEFORE DELETE ON `AUDIT_LOG` FOR EACH ROW BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='The audit log is append-only';
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+
+--
 -- Table structure for table `CORRECTION_REQUEST`
 --
 
@@ -50,15 +160,16 @@ CREATE TABLE `CORRECTION_REQUEST` (
   UNIQUE KEY `approved_grade_id` (`approved_grade_id`),
   KEY `grade_id` (`grade_id`),
   KEY `instructor_id` (`instructor_id`),
+  KEY `idx_request_status` (`status`,`grade_id`),
   CONSTRAINT `correction_request_ibfk_1` FOREIGN KEY (`grade_id`) REFERENCES `GRADE` (`grade_id`),
   CONSTRAINT `correction_request_ibfk_2` FOREIGN KEY (`instructor_id`) REFERENCES `INSTRUCTOR` (`instructor_id`),
   CONSTRAINT `correction_request_ibfk_3` FOREIGN KEY (`approved_grade_id`) REFERENCES `GRADE` (`grade_id`),
-  CONSTRAINT `correction_request_chk_1` CHECK ((`proposed_letter_grade` in (_cp850'A',_cp850'A-',_cp850'B+',_cp850'B',_cp850'B-',_cp850'C+',_cp850'C',_cp850'C-',_cp850'D+',_cp850'D',_cp850'F'))),
+  CONSTRAINT `correction_request_chk_1` CHECK ((`proposed_letter_grade` in (_utf8mb4'A',_utf8mb4'A-',_utf8mb4'B+',_utf8mb4'B',_utf8mb4'B-',_utf8mb4'C+',_utf8mb4'C',_utf8mb4'C-',_utf8mb4'D+',_utf8mb4'D',_utf8mb4'F'))),
   CONSTRAINT `correction_request_chk_2` CHECK ((char_length(trim(`change_reason`)) > 0)),
-  CONSTRAINT `correction_request_chk_3` CHECK ((`status` in (_cp850'draft',_cp850'pending',_cp850'approved',_cp850'rejected'))),
+  CONSTRAINT `correction_request_chk_3` CHECK ((`status` in (_utf8mb4'draft',_utf8mb4'pending',_utf8mb4'approved',_utf8mb4'rejected'))),
   CONSTRAINT `correction_request_chk_4` CHECK (((`reviewed_at` is null) or (`reviewed_at` >= `requested_at`))),
-  CONSTRAINT `correction_request_chk_5` CHECK ((((`status` in (_cp850'draft',_cp850'pending')) and (`reviewed_at` is null) and (`approved_grade_id` is null)) or ((`status` = _cp850'approved') and (`reviewed_at` is not null) and (`approved_grade_id` is not null)) or ((`status` = _cp850'rejected') and (`reviewed_at` is not null) and (`approved_grade_id` is null) and (`reviewer_comment` is not null) and (char_length(trim(`reviewer_comment`)) > 0))))
-) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+  CONSTRAINT `correction_request_chk_5` CHECK ((((`status` in (_utf8mb4'draft',_utf8mb4'pending')) and (`reviewed_at` is null) and (`approved_grade_id` is null)) or ((`status` = _utf8mb4'approved') and (`reviewed_at` is not null) and (`approved_grade_id` is not null)) or ((`status` = _utf8mb4'rejected') and (`reviewed_at` is not null) and (`approved_grade_id` is null) and (`reviewer_comment` is not null) and (char_length(trim(`reviewer_comment`)) > 0))))
+) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -73,11 +184,11 @@ UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 /*!50003 CREATE*/  /*!50003 TRIGGER `request_before_insert` BEFORE INSERT ON `CORRECTION_REQUEST` FOR EACH ROW BEGIN
     IF NOT EXISTS (SELECT 1 FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id=g.course_id
@@ -91,6 +202,46 @@ DELIMITER ;;
           AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id=g.grade_id)
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Request must target the current sealed grade';
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `request_after_insert` AFTER INSERT ON `CORRECTION_REQUEST` FOR EACH ROW BEGIN
+    INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+    VALUES (@sigil_actor, CONCAT('correction_', NEW.status), 'CORRECTION_REQUEST', NEW.request_id,
+            JSON_OBJECT('grade_id', NEW.grade_id));
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `request_after_update` AFTER UPDATE ON `CORRECTION_REQUEST` FOR EACH ROW BEGIN
+    IF NOT (OLD.status <=> NEW.status) THEN
+        INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+        VALUES (@sigil_actor, CONCAT('correction_', NEW.status), 'CORRECTION_REQUEST', NEW.request_id,
+                JSON_OBJECT('grade_id', NEW.grade_id, 'approved_grade_id', NEW.approved_grade_id));
     END IF;
 END */;;
 DELIMITER ;
@@ -199,9 +350,10 @@ CREATE TABLE `DISCLOSURE_PROOF` (
   UNIQUE KEY `share_token` (`share_token`),
   KEY `student_id` (`student_id`),
   KEY `verifier_id` (`verifier_id`),
+  KEY `idx_proof_status_expiry` (`status`,`expires_at`),
   CONSTRAINT `disclosure_proof_ibfk_1` FOREIGN KEY (`student_id`) REFERENCES `STUDENT` (`student_id`),
   CONSTRAINT `disclosure_proof_ibfk_2` FOREIGN KEY (`verifier_id`) REFERENCES `VERIFIER` (`verifier_id`),
-  CONSTRAINT `disclosure_proof_chk_1` CHECK ((`status` in (_cp850'active',_cp850'revoked'))),
+  CONSTRAINT `disclosure_proof_chk_1` CHECK ((`status` in (_utf8mb4'active',_utf8mb4'revoked',_utf8mb4'expired'))),
   CONSTRAINT `disclosure_proof_chk_2` CHECK ((`expires_at` > `created_at`))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -212,17 +364,37 @@ CREATE TABLE `DISCLOSURE_PROOF` (
 
 LOCK TABLES `DISCLOSURE_PROOF` WRITE;
 /*!40000 ALTER TABLE `DISCLOSURE_PROOF` DISABLE KEYS */;
-INSERT INTO `DISCLOSURE_PROOF` VALUES (1,1,1,'active','2026-09-01 10:00:00','2026-12-31 23:59:59','65d01b54c870182ca3365564dbc7677a196f72a52f1ec15fdbf2da5efd013345',NULL),(2,2,3,'active','2026-09-05 14:30:00','2026-12-05 14:30:00','75e2c402bd94ae6120970a34fbb6c85702daf622ba2a9b2a1bcc33ecb06c2ffa',NULL),(3,3,2,'revoked','2026-09-10 09:15:00','2026-12-10 09:15:00','5afd495756689d04e1216b5df82338997fb40d3e1429298d1086a3246fb4b4c9','2026-09-10 09:15:00'),(4,4,4,'active','2026-09-12 16:45:00','2026-12-12 16:45:00','4d1f5d280e73386cae594fcc248d17af83f4183fd0f093855820bb03190107ba',NULL),(5,5,5,'active','2026-09-20 11:00:00','2026-12-20 11:00:00','4c9c1a199dbe52c46c8bcea9a04a10315a10c5d63abd6705f66ca5e2053c93f0',NULL),(6,6,10,'active','2026-10-01 08:00:00','2027-01-01 08:00:00','61b0cde39fbed9d66534ded31a4ed332ee7320693174e8029acde5d085b835c8',NULL),(7,7,6,'revoked','2026-10-03 13:20:00','2027-01-03 13:20:00','d1201d02510457be4a0f319b34f6b96809e67d85523bc37ebce87aedfa5239e4','2026-10-03 13:20:00'),(8,8,8,'active','2026-10-07 15:10:00','2027-01-07 15:10:00','9fe4d4c0f12a98eebbcf19e3fc8e22ba5b50d7df2fc3944c427dcccd13e82cdd',NULL),(9,9,9,'active','2026-10-15 10:30:00','2027-01-15 10:30:00','6dd500f69de94e0d7fa9b4816f6505082bee4bb7b4a4d818494d0204e3b450ad',NULL),(10,10,7,'active','2026-10-20 12:00:00','2027-01-20 12:00:00','cd65b17c43e7ce2b8d6cb1cb482e3d0ff5836bfdfccd4b1b4b61ae1694094e48',NULL),(11,1,6,'active','2026-10-25 09:00:00','2027-01-25 09:00:00','77c0e610d04036e9946b1b5e6f099f1c43fbd0e2f7e9be3725f295cb47ab994d',NULL);
+INSERT INTO `DISCLOSURE_PROOF` VALUES (1,1,1,'active','2026-09-01 10:00:00','2027-02-28 22:51:09','65d01b54c870182ca3365564dbc7677a196f72a52f1ec15fdbf2da5efd013345',NULL),(2,2,3,'active','2026-09-05 14:30:00','2026-12-05 14:30:00','75e2c402bd94ae6120970a34fbb6c85702daf622ba2a9b2a1bcc33ecb06c2ffa',NULL),(3,3,2,'revoked','2026-09-10 09:15:00','2026-12-10 09:15:00','5afd495756689d04e1216b5df82338997fb40d3e1429298d1086a3246fb4b4c9','2026-09-10 09:15:00'),(4,4,4,'active','2026-09-12 16:45:00','2026-12-12 16:45:00','4d1f5d280e73386cae594fcc248d17af83f4183fd0f093855820bb03190107ba',NULL),(5,5,5,'active','2026-09-20 11:00:00','2026-12-20 11:00:00','4c9c1a199dbe52c46c8bcea9a04a10315a10c5d63abd6705f66ca5e2053c93f0',NULL),(6,6,10,'active','2026-10-01 08:00:00','2027-01-01 08:00:00','61b0cde39fbed9d66534ded31a4ed332ee7320693174e8029acde5d085b835c8',NULL),(7,7,6,'revoked','2026-10-03 13:20:00','2027-01-03 13:20:00','d1201d02510457be4a0f319b34f6b96809e67d85523bc37ebce87aedfa5239e4','2026-10-03 13:20:00'),(8,8,8,'active','2026-10-07 15:10:00','2027-01-07 15:10:00','9fe4d4c0f12a98eebbcf19e3fc8e22ba5b50d7df2fc3944c427dcccd13e82cdd',NULL),(9,9,9,'active','2026-10-15 10:30:00','2027-01-15 10:30:00','6dd500f69de94e0d7fa9b4816f6505082bee4bb7b4a4d818494d0204e3b450ad',NULL),(10,10,7,'active','2026-10-20 12:00:00','2027-01-20 12:00:00','cd65b17c43e7ce2b8d6cb1cb482e3d0ff5836bfdfccd4b1b4b61ae1694094e48',NULL),(11,1,6,'active','2026-10-25 09:00:00','2027-01-25 09:00:00','77c0e610d04036e9946b1b5e6f099f1c43fbd0e2f7e9be3725f295cb47ab994d',NULL);
 /*!40000 ALTER TABLE `DISCLOSURE_PROOF` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `proof_after_insert` AFTER INSERT ON `DISCLOSURE_PROOF` FOR EACH ROW BEGIN
+    INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+    VALUES (@sigil_actor, 'proof_created', 'DISCLOSURE_PROOF', NEW.proof_id,
+            JSON_OBJECT('student_id', NEW.student_id, 'verifier_id', NEW.verifier_id,
+                        'expires_at', NEW.expires_at));
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 /*!50003 CREATE*/  /*!50003 TRIGGER `proof_before_update` BEFORE UPDATE ON `DISCLOSURE_PROOF` FOR EACH ROW BEGIN
     IF OLD.status='revoked' AND NEW.status<>'revoked' THEN
@@ -230,6 +402,31 @@ DELIMITER ;;
     END IF;
     IF NEW.status='revoked' AND OLD.status<>'revoked' THEN
         SET NEW.revoked_at=NOW();
+    END IF;
+    -- The expiry job marks old proofs 'expired'; one becomes active again only with a new future expiry.
+    IF OLD.status='expired' AND NEW.status='active' AND NEW.expires_at<=NOW() THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Extend the expiry date to reactivate this proof';
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `proof_after_update` AFTER UPDATE ON `DISCLOSURE_PROOF` FOR EACH ROW BEGIN
+    IF NOT (OLD.status <=> NEW.status) THEN
+        INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+        VALUES (@sigil_actor, CONCAT('proof_', NEW.status), 'DISCLOSURE_PROOF', NEW.proof_id,
+                JSON_OBJECT('from', OLD.status, 'expires_at', NEW.expires_at));
     END IF;
 END */;;
 DELIMITER ;
@@ -268,11 +465,11 @@ UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 /*!50003 CREATE*/  /*!50003 TRIGGER `enrollment_before_insert` BEFORE INSERT ON `ENROLLMENT` FOR EACH ROW BEGIN
     IF NOT EXISTS (SELECT 1 FROM STUDENT s JOIN COURSE_CONTEXT c
@@ -312,6 +509,7 @@ CREATE TABLE `GRADE` (
   UNIQUE KEY `checkpoint_id` (`checkpoint_id`,`leaf_index`),
   UNIQUE KEY `uq_original_student_course` (`student_id`,((case when (`supersedes_grade_id` is null) then `course_id` else NULL end))),
   KEY `course_id` (`course_id`),
+  KEY `idx_grade_student_course` (`student_id`,`course_id`),
   CONSTRAINT `grade_ibfk_1` FOREIGN KEY (`student_id`) REFERENCES `STUDENT` (`student_id`),
   CONSTRAINT `grade_ibfk_2` FOREIGN KEY (`course_id`) REFERENCES `COURSE` (`course_id`),
   CONSTRAINT `grade_ibfk_3` FOREIGN KEY (`checkpoint_id`) REFERENCES `MERKLE_CHECKPOINT` (`checkpoint_id`),
@@ -334,11 +532,11 @@ UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 /*!50003 CREATE*/  /*!50003 TRIGGER `grade_before_insert` BEFORE INSERT ON `GRADE` FOR EACH ROW BEGIN
     DECLARE old_student INT DEFAULT NULL;
@@ -402,11 +600,63 @@ DELIMITER ;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `grade_hash_check` BEFORE INSERT ON `GRADE` FOR EACH ROW BEGIN
+    IF NEW.grade_id IS NULL OR NEW.grade_id <= 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='A grade needs an explicit grade_id (it is part of the hash)';
+    END IF;
+    IF BINARY NEW.leaf_hash <> BINARY SHA2(CONCAT_WS('|', NEW.grade_id, NEW.student_id, NEW.course_id,
+                                                      NEW.letter_grade, NEW.salt), 256) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='leaf_hash does not match the grade fields';
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `grade_after_insert` AFTER INSERT ON `GRADE` FOR EACH ROW BEGIN
+    INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+    VALUES (@sigil_actor,
+            IF(NEW.supersedes_grade_id IS NULL, 'grade_recorded', 'grade_corrected'),
+            'GRADE', NEW.grade_id,
+            JSON_OBJECT('student_id', NEW.student_id, 'course_id', NEW.course_id,
+                        'supersedes_grade_id', NEW.supersedes_grade_id));
+    IF NEW.supersedes_grade_id IS NOT NULL THEN
+        INSERT INTO NOTIFICATION (student_id, grade_id, kind)
+        VALUES (NEW.student_id, NEW.grade_id, 'grade_corrected');
+    ELSEIF NEW.checkpoint_id IS NOT NULL THEN
+        INSERT INTO NOTIFICATION (student_id, grade_id, kind)
+        VALUES (NEW.student_id, NEW.grade_id, 'grade_published');
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 /*!50003 CREATE*/  /*!50003 TRIGGER `grade_before_update` BEFORE UPDATE ON `GRADE` FOR EACH ROW BEGIN
     IF NOT (
@@ -418,10 +668,11 @@ DELIMITER ;;
         AND NEW.student_id          <=> OLD.student_id
         AND NEW.course_id           <=> OLD.course_id
         AND NEW.supersedes_grade_id <=> OLD.supersedes_grade_id
-        AND NEW.letter_grade        <=> OLD.letter_grade
-        AND NEW.salt                <=> OLD.salt
-        AND NEW.leaf_hash           <=> OLD.leaf_hash
-        AND NEW.change_reason       <=> OLD.change_reason
+        -- BINARY: byte-for-byte, so even a change of letter case counts as an edit
+        AND BINARY NEW.letter_grade  <=> BINARY OLD.letter_grade
+        AND BINARY NEW.salt          <=> BINARY OLD.salt
+        AND BINARY NEW.leaf_hash     <=> BINARY OLD.leaf_hash
+        AND BINARY NEW.change_reason <=> BINARY OLD.change_reason
         AND NEW.recorded_at         <=> OLD.recorded_at
     ) THEN
         SIGNAL SQLSTATE '45000'
@@ -445,11 +696,58 @@ DELIMITER ;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `grade_seal_bounds` BEFORE UPDATE ON `GRADE` FOR EACH ROW BEGIN
+    IF NEW.checkpoint_id IS NOT NULL AND OLD.checkpoint_id IS NULL AND (
+           NEW.leaf_index >= (SELECT leaf_count FROM MERKLE_CHECKPOINT WHERE checkpoint_id = NEW.checkpoint_id)
+        OR (SELECT COUNT(*) FROM GRADE WHERE checkpoint_id = NEW.checkpoint_id)
+           >= (SELECT leaf_count FROM MERKLE_CHECKPOINT WHERE checkpoint_id = NEW.checkpoint_id)) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='This checkpoint is full; publish a new version instead';
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `grade_after_update` AFTER UPDATE ON `GRADE` FOR EACH ROW BEGIN
+    IF OLD.checkpoint_id IS NULL AND NEW.checkpoint_id IS NOT NULL THEN
+        INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+        VALUES (@sigil_actor, 'grade_sealed', 'GRADE', NEW.grade_id,
+                JSON_OBJECT('checkpoint_id', NEW.checkpoint_id, 'leaf_index', NEW.leaf_index));
+        IF NEW.supersedes_grade_id IS NULL THEN
+            INSERT INTO NOTIFICATION (student_id, grade_id, kind)
+            VALUES (NEW.student_id, NEW.grade_id, 'grade_published');
+        END IF;
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 /*!50003 CREATE*/  /*!50003 TRIGGER `grade_before_delete` BEFORE DELETE ON `GRADE` FOR EACH ROW BEGIN
     SIGNAL SQLSTATE '45000'
@@ -475,7 +773,7 @@ CREATE TABLE `GRADE_DRAFT` (
   `saved_at` datetime NOT NULL,
   PRIMARY KEY (`student_id`,`course_id`),
   CONSTRAINT `grade_draft_ibfk_1` FOREIGN KEY (`student_id`, `course_id`) REFERENCES `ENROLLMENT` (`student_id`, `course_id`),
-  CONSTRAINT `grade_draft_chk_1` CHECK ((`letter_grade` in (_cp850'A',_cp850'A-',_cp850'B+',_cp850'B',_cp850'B-',_cp850'C+',_cp850'C',_cp850'C-',_cp850'D+',_cp850'D',_cp850'F')))
+  CONSTRAINT `grade_draft_chk_1` CHECK ((`letter_grade` in (_utf8mb4'A',_utf8mb4'A-',_utf8mb4'B+',_utf8mb4'B',_utf8mb4'B-',_utf8mb4'C+',_utf8mb4'C',_utf8mb4'C-',_utf8mb4'D+',_utf8mb4'D',_utf8mb4'F')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -538,6 +836,7 @@ CREATE TABLE `MERKLE_CHECKPOINT` (
   `published_at` datetime NOT NULL,
   PRIMARY KEY (`checkpoint_id`),
   UNIQUE KEY `university_id` (`university_id`,`term`,`version_no`),
+  KEY `idx_checkpoint_term` (`term`,`university_id`,`version_no`),
   CONSTRAINT `merkle_checkpoint_ibfk_1` FOREIGN KEY (`university_id`) REFERENCES `UNIVERSITY` (`university_id`),
   CONSTRAINT `merkle_checkpoint_chk_1` CHECK ((`version_no` > 0)),
   CONSTRAINT `merkle_checkpoint_chk_2` CHECK ((`leaf_count` > 0))
@@ -550,9 +849,243 @@ CREATE TABLE `MERKLE_CHECKPOINT` (
 
 LOCK TABLES `MERKLE_CHECKPOINT` WRITE;
 /*!40000 ALTER TABLE `MERKLE_CHECKPOINT` DISABLE KEYS */;
-INSERT INTO `MERKLE_CHECKPOINT` VALUES (1,1,'Fall 2025',1,'fa5e9bdbef8a1e9d10733fc464934d8f8070169c4d1b739d561c1f44a2db44b1',2,'DEMO-ONLY-signature-1','2026-01-01 00:00:00'),(2,2,'Fall 2025',1,'ee85e7e2deeec05c1b189683254a5814bb3a9def6912c84f0c0545dec04efc06',1,'DEMO-ONLY-signature-2','2026-01-01 00:00:00'),(3,3,'Fall 2025',1,'5e52cc306ab1e2878bcd4e5b0811938d860eaa0ce43f1637d63966299b972185',1,'DEMO-ONLY-signature-3','2026-01-01 00:00:00'),(4,4,'Fall 2025',1,'86238d0132d9345c8283738e184bc0a84b04c508141f1d167de20fcb4c78dc60',1,'DEMO-ONLY-signature-4','2026-01-01 00:00:00'),(5,5,'Fall 2025',1,'b1915578f0366e8fdaf0f6de469f25736e3756e60dce329f077fd294e47446e1',1,'DEMO-ONLY-signature-5','2026-01-01 00:00:00'),(6,6,'Fall 2025',1,'e948519501b4318c396da96584698561afda5b5d873e3c30538c075794d9ccd1',1,'DEMO-ONLY-signature-6','2026-01-01 00:00:00'),(7,7,'Fall 2025',1,'7af740f4ed0d470e2c3c176d6428f0c6ccd2d4e6e6550c8a15453bd287004a94',1,'DEMO-ONLY-signature-7','2026-01-01 00:00:00'),(8,8,'Fall 2025',1,'33d2ffd0b891e78c44110ae4d15c187d575af4f90804b5b6ba5ea1f9ffc7efc5',1,'DEMO-ONLY-signature-8','2026-01-01 00:00:00'),(9,9,'Fall 2025',1,'5b5e7a2c9e8d5c18e9faefaacfd7d55405697f5ebfa066c887f4f73d5f6021c6',1,'DEMO-ONLY-signature-9','2026-01-01 00:00:00'),(10,10,'Fall 2025',1,'41bffe5dfdf2e2a552cc6b18e758b35790f6b3ebf033f84a56246352fe2dd5ca',1,'DEMO-ONLY-signature-10','2026-01-01 00:00:00'),(11,1,'Spring 2026',1,'5730a61f7c8b37308ae89b8d4bad94468382a8ec4dc2195c8ae8a88be6ca7b06',2,'DEMO-ONLY-signature-11','2026-06-01 10:00:00');
+INSERT INTO `MERKLE_CHECKPOINT` VALUES (1,1,'Fall 2025',1,'fa5e9bdbef8a1e9d10733fc464934d8f8070169c4d1b739d561c1f44a2db44b1',2,'c00457882e776720a393a6d31b447cf19fa44afb4b97e7eb21f7121274a44512323f3f2dea88e794547af16db6ffd4992126d9d233a33bcec6a5257925e65c01','2026-01-01 00:00:00'),(2,2,'Fall 2025',1,'ee85e7e2deeec05c1b189683254a5814bb3a9def6912c84f0c0545dec04efc06',1,'9bd08e881d4ac400e5a07772bd5b5f95834a56ea6001d096d131eb854a66fd3bea87cf12ebdf7db52ce94c4ae5d826182e49e7340b22b5fb2e48c77870b24502','2026-01-01 00:00:00'),(3,3,'Fall 2025',1,'5e52cc306ab1e2878bcd4e5b0811938d860eaa0ce43f1637d63966299b972185',1,'001d167fe3b1fa86d5665b3a28390dfad8fa58b8a68909af0919436e29bdc2b8c58e354752f156f0b29d327c1ca37d82e835e735bffd6b5923d48e279405450b','2026-01-01 00:00:00'),(4,4,'Fall 2025',1,'86238d0132d9345c8283738e184bc0a84b04c508141f1d167de20fcb4c78dc60',1,'25d96de22aa2d452616da186775f95eabe56624a8bd10d5e5a25898975c2b8d6357a96e6b65e854eac02b5ddfcf10776e6a5af8f5eeb9f8283a70c78e318c408','2026-01-01 00:00:00'),(5,5,'Fall 2025',1,'b1915578f0366e8fdaf0f6de469f25736e3756e60dce329f077fd294e47446e1',1,'2fbd5641fe4cf0c3a4c9c63130d34e4a145a6183bc6b1e1e4ca805a1912d5d24a2132919c7f31ff5f805cfea22b9b130b2dd5cc8edc4ddb2c77567e4a985a407','2026-01-01 00:00:00'),(6,6,'Fall 2025',1,'e948519501b4318c396da96584698561afda5b5d873e3c30538c075794d9ccd1',1,'b144fd4fd2d8f44ffcb9a0343b5e4152f5e5515f70857bf2c44083625ed9862a2ee78023d1cf445e43bd052baa262dad5d91f49e636da9ff893991b7d4275b07','2026-01-01 00:00:00'),(7,7,'Fall 2025',1,'7af740f4ed0d470e2c3c176d6428f0c6ccd2d4e6e6550c8a15453bd287004a94',1,'63f49ef6fb084b7c881b5a33494c959308027ee0af09430d6f4f22e3aee58b4e0696ce78e601cb313c4b3a191fbde78b50543188c440dbcb4b056f36acd10b02','2026-01-01 00:00:00'),(8,8,'Fall 2025',1,'33d2ffd0b891e78c44110ae4d15c187d575af4f90804b5b6ba5ea1f9ffc7efc5',1,'4e7a80525b33606cbb46e4c2e2974698cb5e7c21bef9517f0398221d1f1e4654c2df8e2fc4501ccf99e248cb1fc4877a05fa69c4ad813c2fb064348e4f122c01','2026-01-01 00:00:00'),(9,9,'Fall 2025',1,'5b5e7a2c9e8d5c18e9faefaacfd7d55405697f5ebfa066c887f4f73d5f6021c6',1,'92b84bb96eb8b3abaed1b9e44620e93e6a0a2e2047c66f2157a07921cba12867eb506681faa9ff0f1ed3e839a35db75ea12226fb8f767214de2451c011b90508','2026-01-01 00:00:00'),(10,10,'Fall 2025',1,'41bffe5dfdf2e2a552cc6b18e758b35790f6b3ebf033f84a56246352fe2dd5ca',1,'414c5b9566f881645490da8f00569d39016f6e89d1611bd59f305fd78019d1ffae7abd7e1f27e79516b767245d099a18e7483be4648d7a377e0dcf152de1a705','2026-01-01 00:00:00'),(11,1,'Spring 2026',1,'5730a61f7c8b37308ae89b8d4bad94468382a8ec4dc2195c8ae8a88be6ca7b06',2,'f87eec6a1c83f5dc45f94e1d6edf33b190e74db22402dec70143193939f8e31e22c3047c97c58824c4e195c6621e65c2f9cb71842df920c667fe754a0da0930a','2026-06-01 10:00:00');
 /*!40000 ALTER TABLE `MERKLE_CHECKPOINT` ENABLE KEYS */;
 UNLOCK TABLES;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `checkpoint_after_insert` AFTER INSERT ON `MERKLE_CHECKPOINT` FOR EACH ROW BEGIN
+    INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail)
+    VALUES (@sigil_actor, 'checkpoint_published', 'MERKLE_CHECKPOINT', NEW.checkpoint_id,
+            JSON_OBJECT('university_id', NEW.university_id, 'term', NEW.term,
+                        'version_no', NEW.version_no, 'root_hash', NEW.root_hash));
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `checkpoint_before_update` BEFORE UPDATE ON `MERKLE_CHECKPOINT` FOR EACH ROW BEGIN
+    IF NOT (    OLD.signature LIKE 'DEMO-ONLY%'
+            AND NEW.checkpoint_id <=> OLD.checkpoint_id
+            AND NEW.university_id <=> OLD.university_id
+            AND BINARY NEW.term <=> BINARY OLD.term
+            AND NEW.version_no <=> OLD.version_no
+            AND BINARY NEW.root_hash <=> BINARY OLD.root_hash
+            AND NEW.leaf_count <=> OLD.leaf_count
+            AND NEW.published_at <=> OLD.published_at) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Published checkpoints cannot be changed';
+    END IF;
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/  /*!50003 TRIGGER `checkpoint_before_delete` BEFORE DELETE ON `MERKLE_CHECKPOINT` FOR EACH ROW BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Published checkpoints cannot be deleted';
+END */;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+
+--
+-- Temporary view structure for view `my_correction_requests`
+--
+
+DROP TABLE IF EXISTS `my_correction_requests`;
+/*!50001 DROP VIEW IF EXISTS `my_correction_requests`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_correction_requests` AS SELECT
+ 1 AS `request_id`,
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `netid`,
+ 1 AS `current_letter`,
+ 1 AS `proposed_letter_grade`,
+ 1 AS `change_reason`,
+ 1 AS `status`,
+ 1 AS `requested_at`,
+ 1 AS `reviewed_at`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_grades`
+--
+
+DROP TABLE IF EXISTS `my_grades`;
+/*!50001 DROP VIEW IF EXISTS `my_grades`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_grades` AS SELECT
+ 1 AS `course_code`,
+ 1 AS `title`,
+ 1 AS `term`,
+ 1 AS `credit_hours`,
+ 1 AS `letter_grade`,
+ 1 AS `change_reason`,
+ 1 AS `recorded_at`,
+ 1 AS `sealed`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_phones`
+--
+
+DROP TABLE IF EXISTS `my_phones`;
+/*!50001 DROP VIEW IF EXISTS `my_phones`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_phones` AS SELECT
+ 1 AS `phone_number`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_proofs`
+--
+
+DROP TABLE IF EXISTS `my_proofs`;
+/*!50001 DROP VIEW IF EXISTS `my_proofs`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_proofs` AS SELECT
+ 1 AS `proof_id`,
+ 1 AS `organization_name`,
+ 1 AS `status`,
+ 1 AS `created_at`,
+ 1 AS `expires_at`,
+ 1 AS `revoked_at`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `my_roster`
+--
+
+DROP TABLE IF EXISTS `my_roster`;
+/*!50001 DROP VIEW IF EXISTS `my_roster`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `my_roster` AS SELECT
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `section`,
+ 1 AS `netid`,
+ 1 AS `first_name`,
+ 1 AS `last_name`,
+ 1 AS `letter_grade`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Table structure for table `NOTIFICATION`
+--
+
+DROP TABLE IF EXISTS `NOTIFICATION`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `NOTIFICATION` (
+  `notification_id` bigint NOT NULL AUTO_INCREMENT,
+  `student_id` int NOT NULL,
+  `grade_id` int NOT NULL,
+  `kind` varchar(20) NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `read_at` datetime DEFAULT NULL,
+  `sent_at` datetime DEFAULT NULL,
+  `channel` varchar(10) DEFAULT NULL,
+  PRIMARY KEY (`notification_id`),
+  KEY `grade_id` (`grade_id`),
+  KEY `idx_notification_student` (`student_id`,`read_at`),
+  KEY `idx_notification_unsent` (`sent_at`),
+  CONSTRAINT `notification_ibfk_1` FOREIGN KEY (`student_id`) REFERENCES `STUDENT` (`student_id`),
+  CONSTRAINT `notification_ibfk_2` FOREIGN KEY (`grade_id`) REFERENCES `GRADE` (`grade_id`),
+  CONSTRAINT `notification_chk_1` CHECK ((`kind` in (_utf8mb4'grade_published',_utf8mb4'grade_corrected'))),
+  CONSTRAINT `notification_chk_2` CHECK (((`channel` is null) or (`channel` in (_utf8mb4'email',_utf8mb4'log')))),
+  CONSTRAINT `notification_chk_3` CHECK (((`sent_at` is null) = (`channel` is null)))
+) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `NOTIFICATION`
+--
+
+LOCK TABLES `NOTIFICATION` WRITE;
+/*!40000 ALTER TABLE `NOTIFICATION` DISABLE KEYS */;
+INSERT INTO `NOTIFICATION` VALUES (1,1,1,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(2,2,2,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(3,3,3,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(4,4,4,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(5,5,5,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(6,6,6,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(7,7,7,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(8,8,8,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(9,9,9,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(10,10,10,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(11,1,11,'grade_corrected','2026-11-30 22:51:09',NULL,NULL,NULL),(12,3,12,'grade_corrected','2026-11-30 22:51:09',NULL,NULL,NULL),(13,1,13,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL),(14,1,14,'grade_published','2026-11-30 22:51:09',NULL,NULL,NULL);
+/*!40000 ALTER TABLE `NOTIFICATION` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `PROOF_VIEW`
+--
+
+DROP TABLE IF EXISTS `PROOF_VIEW`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PROOF_VIEW` (
+  `view_id` bigint NOT NULL AUTO_INCREMENT,
+  `proof_id` int NOT NULL,
+  `viewed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `outcome` varchar(30) NOT NULL,
+  PRIMARY KEY (`view_id`),
+  KEY `idx_view_proof_time` (`proof_id`,`viewed_at`),
+  CONSTRAINT `proof_view_ibfk_1` FOREIGN KEY (`proof_id`) REFERENCES `DISCLOSURE_PROOF` (`proof_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `PROOF_VIEW`
+--
+
+LOCK TABLES `PROOF_VIEW` WRITE;
+/*!40000 ALTER TABLE `PROOF_VIEW` DISABLE KEYS */;
+INSERT INTO `PROOF_VIEW` VALUES (1,1,'2026-11-30 22:51:37','Valid'),(2,2,'2026-11-30 22:51:37','Valid'),(3,3,'2026-11-30 22:51:38','Revoked'),(4,4,'2026-11-30 22:51:38','Valid'),(5,5,'2026-11-30 22:51:38','Valid'),(6,6,'2026-11-30 22:51:38','Valid'),(7,7,'2026-11-30 22:51:38','Revoked'),(8,8,'2026-11-30 22:51:38','Valid'),(9,9,'2026-11-30 22:51:38','Valid'),(10,10,'2026-11-30 22:51:38','Valid'),(11,11,'2026-11-30 22:51:38','Valid');
+/*!40000 ALTER TABLE `PROOF_VIEW` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Temporary view structure for view `public_checkpoints`
+--
+
+DROP TABLE IF EXISTS `public_checkpoints`;
+/*!50001 DROP VIEW IF EXISTS `public_checkpoints`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `public_checkpoints` AS SELECT
+ 1 AS `UNIVERSITY`,
+ 1 AS `term`,
+ 1 AS `version_no`,
+ 1 AS `root_hash`,
+ 1 AS `leaf_count`,
+ 1 AS `signature`,
+ 1 AS `published_at`*/;
+SET character_set_client = @saved_cs_client;
 
 --
 -- Table structure for table `STUDENT`
@@ -636,9 +1169,51 @@ CREATE TABLE `UNIVERSITY` (
 
 LOCK TABLES `UNIVERSITY` WRITE;
 /*!40000 ALTER TABLE `UNIVERSITY` DISABLE KEYS */;
-INSERT INTO `UNIVERSITY` VALUES (1,'Massachusetts Institute of Technology','key1'),(2,'Stanford University','key2'),(3,'Harvard University','key3'),(4,'University of California, Berkeley','key4'),(5,'Princeton University','key5'),(6,'Columbia University','key6'),(7,'University of Chicago','key7'),(8,'Yale University','key8'),(9,'Cornell University','key9'),(10,'Carnegie Mellon University','key10');
+INSERT INTO `UNIVERSITY` VALUES (1,'Massachusetts Institute of Technology','a715b38c4d3a611736538cbfafb47cf4fe058b21e14bbc091f9c35868d274057'),(2,'Stanford University','041de3eb1286fa3642ee43b5b69a9569f027bd6ddcce9b46a19733e61ebad7e0'),(3,'Harvard University','d442e21f50ad7621679675ab91a2f10ff606385b2b1472f5ba21746d5ed810c1'),(4,'University of California, Berkeley','dba42d834d1ef637aba2d5a3d559a5043c40e873780c3e82bc3f676d43a8b092'),(5,'Princeton University','41f3755fd0a21378cbb4ffa178526afa042193710f77321e83654c9f709db176'),(6,'Columbia University','7bcaab787daa674cb67b10427f04742547b52ac3e4b9d5998f65a0d656b077bb'),(7,'University of Chicago','8e709f329761b694312701020f17bc9d4748c11e5e425f44827e56b33a140362'),(8,'Yale University','bbf867e858a16649db6cabdc74f8b346bba8a21a1c4fe47d640ded30aa10a108'),(9,'Cornell University','7af13f09837b59e412480e6e7b98b2762fe8027102e81c4e6802ee4c27954266'),(10,'Carnegie Mellon University','c3273b41431e39f8fe7a177760c9409e2c24f069df051822a889edfe88bce981');
 /*!40000 ALTER TABLE `UNIVERSITY` ENABLE KEYS */;
 UNLOCK TABLES;
+
+--
+-- Temporary view structure for view `university_ledger`
+--
+
+DROP TABLE IF EXISTS `university_ledger`;
+/*!50001 DROP VIEW IF EXISTS `university_ledger`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `university_ledger` AS SELECT
+ 1 AS `grade_id`,
+ 1 AS `netid`,
+ 1 AS `first_name`,
+ 1 AS `last_name`,
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `letter_grade`,
+ 1 AS `supersedes_grade_id`,
+ 1 AS `change_reason`,
+ 1 AS `recorded_at`,
+ 1 AS `checkpoint_id`,
+ 1 AS `leaf_hash`*/;
+SET character_set_client = @saved_cs_client;
+
+--
+-- Temporary view structure for view `university_pending_corrections`
+--
+
+DROP TABLE IF EXISTS `university_pending_corrections`;
+/*!50001 DROP VIEW IF EXISTS `university_pending_corrections`*/;
+SET @saved_cs_client     = @@character_set_client;
+/*!50503 SET character_set_client = utf8mb4 */;
+/*!50001 CREATE VIEW `university_pending_corrections` AS SELECT
+ 1 AS `request_id`,
+ 1 AS `course_code`,
+ 1 AS `term`,
+ 1 AS `netid`,
+ 1 AS `current_letter`,
+ 1 AS `proposed_letter_grade`,
+ 1 AS `change_reason`,
+ 1 AS `requested_at`*/;
+SET character_set_client = @saved_cs_client;
 
 --
 -- Table structure for table `VERIFIER`
@@ -667,17 +1242,42 @@ INSERT INTO `VERIFIER` VALUES (1,'Google','hiring@google.com'),(2,'Microsoft','r
 UNLOCK TABLES;
 
 --
+-- Dumping events for database 'sigil'
+--
+/*!50106 SET @save_time_zone= @@TIME_ZONE */ ;
+/*!50106 DROP EVENT IF EXISTS `expire_proofs_hourly` */;
+DELIMITER ;;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;;
+/*!50003 SET character_set_client  = utf8mb4 */ ;;
+/*!50003 SET character_set_results = utf8mb4 */ ;;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;;
+/*!50003 SET @saved_time_zone      = @@time_zone */ ;;
+/*!50003 SET time_zone             = 'SYSTEM' */ ;;
+/*!50106 CREATE*/  /*!50106 EVENT `expire_proofs_hourly` ON SCHEDULE EVERY 1 HOUR STARTS '2026-11-30 22:51:09' ON COMPLETION NOT PRESERVE ENABLE DO CALL expire_proofs() */ ;;
+/*!50003 SET time_zone             = @saved_time_zone */ ;;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;;
+/*!50003 SET character_set_results = @saved_cs_results */ ;;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;;
+DELIMITER ;
+/*!50106 SET TIME_ZONE= @save_time_zone */ ;
+
+--
 -- Dumping routines for database 'sigil'
 --
 /*!50003 DROP FUNCTION IF EXISTS `is_proof_valid` */;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 CREATE FUNCTION `is_proof_valid`(p_proof_id INT) RETURNS tinyint(1)
     READS SQL DATA
@@ -720,15 +1320,94 @@ DELIMITER ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
 /*!50003 SET character_set_results = @saved_cs_results */ ;
 /*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 DROP FUNCTION IF EXISTS `merkle_root_of` */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+CREATE FUNCTION `merkle_root_of`(p_checkpoint INT) RETURNS char(64) CHARSET utf8mb4
+    READS SQL DATA
+BEGIN
+    DECLARE v_done  INT DEFAULT 0;
+    DECLARE v_hash  CHAR(64);
+    DECLARE v_level LONGTEXT DEFAULT '';
+    DECLARE v_next  LONGTEXT;
+    DECLARE v_n     INT DEFAULT 0;
+    DECLARE v_i     INT;
+    DECLARE v_left  CHAR(64);
+    DECLARE v_right CHAR(64);
+    DECLARE leaves CURSOR FOR
+        SELECT leaf_hash FROM GRADE WHERE checkpoint_id = p_checkpoint ORDER BY leaf_index;
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
+
+    OPEN leaves;
+    read_loop: LOOP
+        FETCH leaves INTO v_hash;
+        IF v_done THEN
+            LEAVE read_loop;
+        END IF;
+        SET v_level = CONCAT(v_level, LOWER(v_hash));
+        SET v_n = v_n + 1;
+    END LOOP;
+    CLOSE leaves;
+
+    IF v_n = 0 THEN
+        RETURN NULL;
+    END IF;
+    WHILE v_n > 1 DO
+        SET v_next = '';
+        SET v_i = 0;
+        WHILE v_i < v_n DO
+            SET v_left = SUBSTRING(v_level, v_i * 64 + 1, 64);
+            SET v_right = IF(v_i + 1 < v_n, SUBSTRING(v_level, (v_i + 1) * 64 + 1, 64), v_left);
+            SET v_next = CONCAT(v_next, SHA2(CONCAT(UNHEX(v_left), UNHEX(v_right)), 256));
+            SET v_i = v_i + 2;
+        END WHILE;
+        SET v_level = v_next;
+        SET v_n = CEIL(v_n / 2);
+    END WHILE;
+    RETURN v_level;
+END ;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 DROP PROCEDURE IF EXISTS `expire_proofs` */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+CREATE PROCEDURE `expire_proofs`()
+BEGIN
+    UPDATE DISCLOSURE_PROOF SET status = 'expired'
+    WHERE status = 'active' AND expires_at <= NOW();
+    SELECT ROW_COUNT() AS expired;
+END ;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
 /*!50003 DROP PROCEDURE IF EXISTS `publish_checkpoint` */;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 CREATE PROCEDURE `publish_checkpoint`(
     IN p_university_id INT,
@@ -791,6 +1470,15 @@ BEGIN
         SET v_leaf = v_leaf + 1;
     END LOOP;
 
+    -- The root was computed by the app from the grades it saw. Recompute it here from
+    -- exactly the grades just sealed, so a grade added in between can't leave a
+    -- published root that nobody can verify. Same rule as the verifier: pair hashes
+    -- left to right, parent = SHA-256(left || right), an odd last hash is paired with itself.
+    IF v_leaf <> v_count OR NOT (LOWER(merkle_root_of(v_checkpoint)) <=> LOWER(p_root_hash)) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Root hash does not match the grades being sealed; recompute and try again';
+    END IF;
+
     COMMIT;
 
     SELECT v_checkpoint AS checkpoint_id, v_version AS version_no, v_count AS leaf_count;
@@ -804,11 +1492,11 @@ DELIMITER ;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 CREATE PROCEDURE `review_correction`(
     IN p_request INT, IN p_registrar_university INT, IN p_approve BOOLEAN,
@@ -861,11 +1549,11 @@ DELIMITER ;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 CREATE PROCEDURE `submit_course_grades`(IN p_instructor INT,IN p_course INT,IN p_batch JSON)
 BEGIN
@@ -922,11 +1610,11 @@ DELIMITER ;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
-/*!50003 SET character_set_client  = cp850 */ ;
-/*!50003 SET character_set_results = cp850 */ ;
-/*!50003 SET collation_connection  = cp850_general_ci */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_unicode_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 CREATE PROCEDURE `submit_original_grade`(
     IN p_instructor INT, IN p_grade_id INT, IN p_student INT,
@@ -968,12 +1656,156 @@ USE `sigil`;
 /*!50001 SET @saved_cs_client          = @@character_set_client */;
 /*!50001 SET @saved_cs_results         = @@character_set_results */;
 /*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = utf8mb4 */;
+/*!50001 SET character_set_results     = utf8mb4 */;
+/*!50001 SET collation_connection      = utf8mb4_unicode_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `COURSE_CONTEXT` AS select `c`.`course_id` AS `course_id`,`c`.`instructor_id` AS `instructor_id`,`c`.`course_code` AS `course_code`,`c`.`title` AS `title`,`c`.`credit_hours` AS `credit_hours`,`c`.`term` AS `term`,`c`.`section` AS `section`,`c`.`submission_deadline` AS `submission_deadline`,`i`.`university_id` AS `university_id` from (`COURSE` `c` join `INSTRUCTOR` `i` on((`i`.`instructor_id` = `c`.`instructor_id`))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_correction_requests`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_correction_requests`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
 /*!50001 SET character_set_client      = cp850 */;
 /*!50001 SET character_set_results     = cp850 */;
 /*!50001 SET collation_connection      = cp850_general_ci */;
 /*!50001 CREATE ALGORITHM=UNDEFINED */
 /*!50013 SQL SECURITY DEFINER */
-/*!50001 VIEW `COURSE_CONTEXT` AS select `c`.`course_id` AS `course_id`,`c`.`instructor_id` AS `instructor_id`,`c`.`course_code` AS `course_code`,`c`.`title` AS `title`,`c`.`credit_hours` AS `credit_hours`,`c`.`term` AS `term`,`c`.`section` AS `section`,`c`.`submission_deadline` AS `submission_deadline`,`i`.`university_id` AS `university_id` from (`COURSE` `c` join `INSTRUCTOR` `i` on((`i`.`instructor_id` = `c`.`instructor_id`))) */;
+/*!50001 VIEW `my_correction_requests` AS select `r`.`request_id` AS `request_id`,`c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`s`.`netid` AS `netid`,`g`.`letter_grade` AS `current_letter`,`r`.`proposed_letter_grade` AS `proposed_letter_grade`,`r`.`change_reason` AS `change_reason`,`r`.`status` AS `status`,`r`.`requested_at` AS `requested_at`,`r`.`reviewed_at` AS `reviewed_at` from ((((`CORRECTION_REQUEST` `r` join `GRADE` `g` on((`g`.`grade_id` = `r`.`grade_id`))) join `COURSE` `c` on((`c`.`course_id` = `g`.`course_id`))) join `STUDENT` `s` on((`s`.`student_id` = `g`.`student_id`))) join `APP_USER` `a` on((`a`.`instructor_id` = `r`.`instructor_id`))) where ((`a`.`role` = 'instructor') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_grades`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_grades`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_grades` AS select `c`.`course_code` AS `course_code`,`c`.`title` AS `title`,`c`.`term` AS `term`,`c`.`credit_hours` AS `credit_hours`,`g`.`letter_grade` AS `letter_grade`,`g`.`change_reason` AS `change_reason`,`g`.`recorded_at` AS `recorded_at`,(`g`.`checkpoint_id` is not null) AS `sealed` from ((`GRADE` `g` join `COURSE` `c` on((`c`.`course_id` = `g`.`course_id`))) join `APP_USER` `a` on((`a`.`student_id` = `g`.`student_id`))) where ((`a`.`role` = 'student') and (`a`.`username` = substring_index(user(),'@',1)) and exists(select 1 from `GRADE` `n` where (`n`.`supersedes_grade_id` = `g`.`grade_id`)) is false) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_phones`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_phones`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_phones` AS select `p`.`phone_number` AS `phone_number` from (`STUDENT_PHONE` `p` join `APP_USER` `a` on((`a`.`student_id` = `p`.`student_id`))) where ((`a`.`role` = 'student') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_proofs`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_proofs`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_proofs` AS select `p`.`proof_id` AS `proof_id`,`v`.`organization_name` AS `organization_name`,`p`.`status` AS `status`,`p`.`created_at` AS `created_at`,`p`.`expires_at` AS `expires_at`,`p`.`revoked_at` AS `revoked_at` from ((`DISCLOSURE_PROOF` `p` join `VERIFIER` `v` on((`v`.`verifier_id` = `p`.`verifier_id`))) join `APP_USER` `a` on((`a`.`student_id` = `p`.`student_id`))) where ((`a`.`role` = 'student') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `my_roster`
+--
+
+/*!50001 DROP VIEW IF EXISTS `my_roster`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `my_roster` AS select `c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`c`.`section` AS `section`,`s`.`netid` AS `netid`,`s`.`first_name` AS `first_name`,`s`.`last_name` AS `last_name`,(select `g`.`letter_grade` from `GRADE` `g` where ((`g`.`student_id` = `e`.`student_id`) and (`g`.`course_id` = `e`.`course_id`) and exists(select 1 from `GRADE` `n` where (`n`.`supersedes_grade_id` = `g`.`grade_id`)) is false)) AS `letter_grade` from (((`ENROLLMENT` `e` join `COURSE` `c` on((`c`.`course_id` = `e`.`course_id`))) join `STUDENT` `s` on((`s`.`student_id` = `e`.`student_id`))) join `APP_USER` `a` on((`a`.`instructor_id` = `c`.`instructor_id`))) where ((`a`.`role` = 'instructor') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `public_checkpoints`
+--
+
+/*!50001 DROP VIEW IF EXISTS `public_checkpoints`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `public_checkpoints` AS select `u`.`name` AS `UNIVERSITY`,`m`.`term` AS `term`,`m`.`version_no` AS `version_no`,`m`.`root_hash` AS `root_hash`,`m`.`leaf_count` AS `leaf_count`,`m`.`signature` AS `signature`,`m`.`published_at` AS `published_at` from (`MERKLE_CHECKPOINT` `m` join `UNIVERSITY` `u` on((`u`.`university_id` = `m`.`university_id`))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `university_ledger`
+--
+
+/*!50001 DROP VIEW IF EXISTS `university_ledger`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `university_ledger` AS select `g`.`grade_id` AS `grade_id`,`s`.`netid` AS `netid`,`s`.`first_name` AS `first_name`,`s`.`last_name` AS `last_name`,`c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`g`.`letter_grade` AS `letter_grade`,`g`.`supersedes_grade_id` AS `supersedes_grade_id`,`g`.`change_reason` AS `change_reason`,`g`.`recorded_at` AS `recorded_at`,`g`.`checkpoint_id` AS `checkpoint_id`,`g`.`leaf_hash` AS `leaf_hash` from (((`GRADE` `g` join `STUDENT` `s` on((`s`.`student_id` = `g`.`student_id`))) join `COURSE_CONTEXT` `c` on((`c`.`course_id` = `g`.`course_id`))) join `APP_USER` `a` on((`a`.`university_id` = `c`.`university_id`))) where ((`a`.`role` = 'registrar') and (`a`.`username` = substring_index(user(),'@',1))) */;
+/*!50001 SET character_set_client      = @saved_cs_client */;
+/*!50001 SET character_set_results     = @saved_cs_results */;
+/*!50001 SET collation_connection      = @saved_col_connection */;
+
+--
+-- Final view structure for view `university_pending_corrections`
+--
+
+/*!50001 DROP VIEW IF EXISTS `university_pending_corrections`*/;
+/*!50001 SET @saved_cs_client          = @@character_set_client */;
+/*!50001 SET @saved_cs_results         = @@character_set_results */;
+/*!50001 SET @saved_col_connection     = @@collation_connection */;
+/*!50001 SET character_set_client      = cp850 */;
+/*!50001 SET character_set_results     = cp850 */;
+/*!50001 SET collation_connection      = cp850_general_ci */;
+/*!50001 CREATE ALGORITHM=UNDEFINED */
+/*!50013 SQL SECURITY DEFINER */
+/*!50001 VIEW `university_pending_corrections` AS select `r`.`request_id` AS `request_id`,`c`.`course_code` AS `course_code`,`c`.`term` AS `term`,`s`.`netid` AS `netid`,`g`.`letter_grade` AS `current_letter`,`r`.`proposed_letter_grade` AS `proposed_letter_grade`,`r`.`change_reason` AS `change_reason`,`r`.`requested_at` AS `requested_at` from ((((`CORRECTION_REQUEST` `r` join `GRADE` `g` on((`g`.`grade_id` = `r`.`grade_id`))) join `COURSE_CONTEXT` `c` on((`c`.`course_id` = `g`.`course_id`))) join `STUDENT` `s` on((`s`.`student_id` = `g`.`student_id`))) join `APP_USER` `a` on((`a`.`university_id` = `c`.`university_id`))) where ((`r`.`status` = 'pending') and (`a`.`role` = 'registrar') and (`a`.`username` = substring_index(user(),'@',1))) */;
 /*!50001 SET character_set_client      = @saved_cs_client */;
 /*!50001 SET character_set_results     = @saved_cs_results */;
 /*!50001 SET collation_connection      = @saved_col_connection */;
@@ -987,7 +1819,7 @@ USE `sigil`;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-11-09 20:45:12
+-- Dump completed on 2026-11-30 22:51:54
 
 
 -- Application queries: harsh.sql
@@ -1171,6 +2003,12 @@ WHERE g.student_id=@student_id
 ORDER BY c.term,c.course_code;
 SELECT verifier_id,organization_name,contact_email FROM VERIFIER ORDER BY organization_name;
 SELECT phone_number FROM STUDENT_PHONE WHERE student_id=@student_id ORDER BY phone_number;
+-- The student home page adds and deletes numbers with these statements
+-- (server/src/routes/student.ts; student_id always comes from the session).
+START TRANSACTION;
+INSERT INTO STUDENT_PHONE (student_id,phone_number) VALUES (@student_id,'917-555-0100');
+DELETE FROM STUDENT_PHONE WHERE student_id=@student_id AND phone_number='917-555-0100';
+ROLLBACK;
 
 -- S4 creation: all selected grades must be owned/current/sealed. Validate the
 -- affected row count against the selection count before COMMIT in the app.

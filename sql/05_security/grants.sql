@@ -44,6 +44,13 @@ JOIN VERIFIER v ON v.verifier_id = p.verifier_id
 JOIN APP_USER a ON a.student_id = p.student_id
 WHERE a.role = 'student' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
 
+-- Student: my contact phone numbers.
+CREATE OR REPLACE SQL SECURITY DEFINER VIEW my_phones AS
+SELECT p.phone_number
+FROM STUDENT_PHONE p
+JOIN APP_USER a ON a.student_id = p.student_id
+WHERE a.role = 'student' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+
 -- Instructor: the roster of the courses I teach, with each student's current grade.
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW my_roster AS
 SELECT c.course_code, c.term, c.section, s.netid, s.first_name, s.last_name,
@@ -126,6 +133,7 @@ GRANT INSERT (grade_id, instructor_id, proposed_letter_grade, change_reason, evi
 GRANT INSERT (actor_user_id, action, entity, entity_id, detail) ON sigil.AUDIT_LOG TO role_app;  -- append only
 GRANT INSERT (proof_id, outcome) ON sigil.PROOF_VIEW TO role_app;                                -- append only
 GRANT INSERT, DELETE, UPDATE (letter_grade, saved_at) ON sigil.GRADE_DRAFT TO role_app;
+GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/delete their own numbers
 GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
 GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
 GRANT UPDATE (read_at, sent_at, channel) ON sigil.NOTIFICATION TO role_app;
@@ -147,6 +155,7 @@ GRANT SELECT ON sigil.DISCLOSED_GRADE TO role_developer;
 GRANT SELECT ON sigil.AUDIT_LOG TO role_developer;
 GRANT SELECT ON sigil.PROOF_VIEW TO role_developer;
 GRANT SELECT ON sigil.NOTIFICATION TO role_developer;
+-- STUDENT_PHONE is left out on purpose: personal contact data developers don't need.
 GRANT SELECT (grade_id, student_id, course_id, checkpoint_id, supersedes_grade_id, letter_grade,
               leaf_hash, leaf_index, change_reason, recorded_at) ON sigil.GRADE TO role_developer;
 GRANT SELECT (user_id, username, role, student_id, instructor_id, university_id, created_at,
@@ -157,6 +166,7 @@ GRANT SELECT (proof_id, student_id, verifier_id, status, created_at, expires_at,
 -- End users: SELECT on their own views only.
 GRANT SELECT ON sigil.my_grades TO role_student;
 GRANT SELECT ON sigil.my_proofs TO role_student;
+GRANT SELECT ON sigil.my_phones TO role_student;
 GRANT SELECT ON sigil.public_checkpoints TO role_student;
 GRANT SELECT ON sigil.my_roster TO role_instructor;
 GRANT SELECT ON sigil.my_correction_requests TO role_instructor;
@@ -179,22 +189,24 @@ REVOKE IF EXISTS UPDATE, DELETE ON sigil.PROOF_VIEW FROM role_app, role_develope
 CREATE USER IF NOT EXISTS 'sigil_admin'@'localhost' ACCOUNT LOCK;   -- DBA: local connections only
 CREATE USER IF NOT EXISTS 'sigil_app'@'%' ACCOUNT LOCK;             -- the Express server
 CREATE USER IF NOT EXISTS 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%' ACCOUNT LOCK;
-CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
-  'registrar1'@'%', 'registrar2'@'%', 'verifier1'@'%' ACCOUNT LOCK;
+CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%',
+  'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%',
+  'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%', 'verifier1'@'%' ACCOUNT LOCK;
 
 GRANT role_dba TO 'sigil_admin'@'localhost';
 GRANT role_app TO 'sigil_app'@'%';
 GRANT role_developer TO 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%';
-GRANT role_student TO 'student1'@'%', 'student2'@'%';
-GRANT role_instructor TO 'instructor1'@'%', 'instructor2'@'%';
-GRANT role_registrar TO 'registrar1'@'%', 'registrar2'@'%';
+GRANT role_student TO 'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%';
+GRANT role_instructor TO 'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%';
+GRANT role_registrar TO 'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%';
 GRANT role_verifier TO 'verifier1'@'%';
 
 -- Turn each account's role on automatically when it logs in.
 SET DEFAULT ROLE ALL TO 'sigil_admin'@'localhost', 'sigil_app'@'%',
   'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%',
-  'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
-  'registrar1'@'%', 'registrar2'@'%', 'verifier1'@'%';
+  'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%',
+  'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%',
+  'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%', 'verifier1'@'%';
 
 -- Review what each role can do.
 SHOW GRANTS FOR role_app;

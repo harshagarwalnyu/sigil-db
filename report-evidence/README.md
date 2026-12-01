@@ -10,7 +10,7 @@ are in the ignored `.local/session.json`. Never put the password in your report
 or commit that file. This is a running local validation instance, not an installed
 Windows service or remote/cloud server.
 
-For each of the 13 tables:
+For each of the 17 tables:
 
 1. Capture `DESCRIBE TABLE_NAME;` (see `*-schema.txt`).
 2. Capture `SELECT COUNT(*) FROM TABLE_NAME;` or the combined `row-counts.txt` query results.
@@ -20,7 +20,8 @@ For each of the 13 tables:
 Include `docs/final-erd.pdf` (or render `final-erd.mmd`) and the schema statements
 in `docs/final-schema.md`. Explain that the instructor-university redundancy was
 removed from COURSE in response to Milestone 1 feedback. Three new UI-support
-relations were added; the final report must describe all 13 tables.
+relations were added in Milestone 3, and Milestone 4 added APP_USER, AUDIT_LOG,
+PROOF_VIEW and NOTIFICATION; the final report must describe all 17 tables.
 
 Document successful tests from `test-results.txt` and `bundle-import.txt`.
 Tests cover forbidden grade edits/deletion, invalid publication, duplicate

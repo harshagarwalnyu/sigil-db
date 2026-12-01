@@ -1,0 +1,9 @@
+DESCRIBE PROOF_VIEW;
++-----------+-------------+------+-----+-------------------+-------------------+
+| Field     | Type        | Null | Key | Default           | Extra             |
++-----------+-------------+------+-----+-------------------+-------------------+
+| view_id   | bigint      | NO   | PRI | NULL              | auto_increment    |
+| proof_id  | int         | NO   | MUL | NULL              |                   |
+| viewed_at | datetime    | NO   |     | CURRENT_TIMESTAMP | DEFAULT_GENERATED |
+| outcome   | varchar(30) | NO   |     | NULL              |                   |
++-----------+-------------+------+-----+-------------------+-------------------+

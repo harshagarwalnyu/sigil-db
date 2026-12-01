@@ -1,0 +1,16 @@
+DESCRIBE APP_USER;
++---------------+-------------+------+-----+-------------------+-------------------+
+| Field         | Type        | Null | Key | Default           | Extra             |
++---------------+-------------+------+-----+-------------------+-------------------+
+| user_id       | int         | NO   | PRI | NULL              | auto_increment    |
+| username      | varchar(50) | NO   | UNI | NULL              |                   |
+| password_hash | char(60)    | NO   |     | NULL              |                   |
+| role          | varchar(12) | NO   |     | NULL              |                   |
+| student_id    | int         | YES  | UNI | NULL              |                   |
+| instructor_id | int         | YES  | UNI | NULL              |                   |
+| university_id | int         | YES  | MUL | NULL              |                   |
+| created_at    | datetime    | NO   |     | CURRENT_TIMESTAMP | DEFAULT_GENERATED |
+| last_login_at | datetime    | YES  |     | NULL              |                   |
+| failed_logins | int         | NO   |     | 0                 |                   |
+| locked_until  | datetime    | YES  |     | NULL              |                   |
++---------------+-------------+------+-----+-------------------+-------------------+

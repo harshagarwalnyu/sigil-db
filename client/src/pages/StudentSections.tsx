@@ -1,9 +1,12 @@
 // Extra student sections below the transcript: grade notifications and who viewed my proofs.
-// Both stay hidden if the server doesn't offer the endpoint yet (404).
-import { useState } from "react";
+// Plus contact phone numbers. All stay hidden if the server doesn't offer the endpoint yet (404).
+import { useState, type FormEvent } from "react";
 import { api, toApiError, type ApiError } from "../api";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { DataTable } from "../components/DataTable";
 import { ErrorBanner, PageState } from "../components/PageState";
+import { StatusBanner } from "../components/StatusBanner";
+import { useAction } from "../components/useAction";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
 
@@ -70,7 +73,7 @@ export function Notifications() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.notifications.length === 0}
-        empty={{ title: "No notifications", hint: "You'll see a note here when a grade is published or corrected." }}
+        empty={{ title: "No notifications", hint: "A note shows here when a grade is published or corrected." }}
       >
         {(d) => (
           <ul className="list">
@@ -95,7 +98,7 @@ export function ProofViews() {
     <section className="section" aria-labelledby="proof-views-heading">
       <h2 id="proof-views-heading">Proof link activity</h2>
       <p className="muted small">
-        Anyone with a link can open it, so each row shows who the link was made for, not proof of who opened it.
+        Each person who has a proof link can open it. Each row shows the organization that the proof link is for. It does not show who opened it.
       </p>
       <PageState
         loading={loading}
@@ -103,10 +106,10 @@ export function ProofViews() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.views.length === 0}
-        empty={{ title: "None of your proof links have been opened yet" }}
+        empty={{ title: "No person opened your proof links" }}
       >
         {(d) => (
-          <DataTable caption="Views of your shared proofs" columns={["Link made for", "Opened", "Result shown"]}>
+          <DataTable caption="Views of your shared proofs" columns={["Proof link for", "Opened", "Result shown"]}>
             {d.views.map((v, i) => (
               <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
                 <td>{v.organization}</td>
@@ -115,6 +118,97 @@ export function ProofViews() {
               </tr>
             ))}
           </DataTable>
+        )}
+      </PageState>
+    </section>
+  );
+}
+
+// Contact phone numbers (STUDENT_PHONE): list, add and delete the student's own numbers.
+export function Phones() {
+  const { data, apiError, loading, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
+  const [phone, setPhone] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
+  const action = useAction();
+  if (apiError?.status === 404) return null;
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const value = phone.trim();
+    // Same rules as the server, so the message names no API field.
+    const digits = value.replace(/\D/g, "").length;
+    if (value.length > 15 || !/^\+?[0-9(][0-9 ()-]*[0-9]$/.test(value) || digits < 7 || digits > 15) {
+      action.clear();
+      setInputError("Enter 7 to 15 digits (15 characters or fewer). You can use +, spaces, dashes and brackets.");
+      return;
+    }
+    setInputError(null);
+    const ok = await action.run(() => api("/student/phones", { method: "POST", body: { phone_number: value } }), `Added ${value}.`);
+    if (ok) {
+      setPhone("");
+      reload();
+    }
+  }
+
+  async function remove(number: string) {
+    const ok = await action.run(
+      () => api("/student/phones/delete", { method: "POST", body: { phone_number: number } }),
+      `Deleted ${number}.`,
+    );
+    if (ok) reload();
+  }
+
+  return (
+    <section className="section" aria-labelledby="phones-heading">
+      <h2 id="phones-heading">Contact phone numbers</h2>
+      <p className="muted small">Phone numbers on your student record. You can keep a maximum of 5. Demo accounts are shared, so do not enter a real phone number.</p>
+      <form className="row" onSubmit={add}>
+        <label htmlFor="new-phone" className="sr-only">
+          New phone number
+        </label>
+        <input
+          id="new-phone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          placeholder="Example: 917-555-0123"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          disabled={action.busy || !data}
+          required
+        />
+        <button type="submit" disabled={action.busy || !data || phone.trim() === ""}>
+          {action.busy ? "Saving…" : "Add number"}
+        </button>
+      </form>
+      {inputError && <StatusBanner kind="error">{inputError}</StatusBanner>}
+      {action.error && <ErrorBanner error={action.error} />}
+      {action.done && <StatusBanner kind="success">{action.done}</StatusBanner>}
+      <PageState
+        loading={loading}
+        error={apiError}
+        data={data}
+        onRetry={reload}
+        isEmpty={(d) => d.phones.length === 0}
+        empty={{ title: "No phone numbers are saved" }}
+      >
+        {(d) => (
+          <ul className="list">
+            {d.phones.map((p) => (
+              <li key={p.phone_number} className="section-head">
+                <span>{p.phone_number}</span>
+                <ConfirmButton
+                  label="Delete"
+                  confirmLabel="Yes, delete"
+                  busyLabel="Deleting…"
+                  question={`Delete ${p.phone_number}?`}
+                  danger
+                  disabled={action.busy}
+                  onConfirm={() => remove(p.phone_number)}
+                />
+              </li>
+            ))}
+          </ul>
         )}
       </PageState>
     </section>

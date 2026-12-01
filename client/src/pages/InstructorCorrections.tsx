@@ -55,10 +55,10 @@ export function InstructorCorrections() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!selected) return setFormError("Choose the grade to correct.");
-    if (!letter) return setFormError("Choose the corrected grade.");
-    if (letter === selected.letter_grade) return setFormError("The corrected grade is the same as the current one.");
-    if (reason.trim().length < 5) return setFormError("Explain the change in a few words.");
+    if (!selected) return setFormError("Select the grade to correct.");
+    if (!letter) return setFormError("Select the corrected grade.");
+    if (letter === selected.letter_grade) return setFormError("The corrected grade is the same as the current grade.");
+    if (reason.trim().length < 5) return setFormError("Give the reason for the change in a few words.");
     setFormError(null);
     const ok = await action.run(
       () =>
@@ -66,7 +66,7 @@ export function InstructorCorrections() {
           method: "POST",
           body: { grade_id: selected.grade_id, proposed_letter_grade: letter, change_reason: reason.trim() },
         }),
-      "Request sent. The registrar will approve or reject it.",
+      "Correction request sent. The registrar will approve or reject it.",
     );
     if (ok) {
       setGradeId("");
@@ -78,15 +78,15 @@ export function InstructorCorrections() {
 
   return (
     <section>
-      <PageHeader title="Grade corrections" subtitle="Sealed grades can't be edited. Ask the registrar for a corrected version instead." />
+      <PageHeader title="Grade corrections" subtitle="You cannot edit sealed grades. Send a correction request to the registrar." />
       {action.done && <StatusBanner kind="success">{action.done}</StatusBanner>}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {(d) => (
           <>
             <form className="card stack" onSubmit={onSubmit} noValidate>
-              <h2 className="section-title flush">New request</h2>
+              <h2 className="section-title flush">New correction request</h2>
               {d.grades.length === 0 ? (
-                <p className="muted">You have no sealed grades yet. Grades can be corrected once the registrar seals them.</p>
+                <p className="muted">You have no sealed grades. You can correct a grade after the registrar seals it.</p>
               ) : (
                 <>
                   <label>
@@ -99,7 +99,7 @@ export function InstructorCorrections() {
                         setLetter(""); // the old choice may equal the new current grade
                       }}
                     >
-                      <option value="">Choose…</option>
+                      <option value="">Select…</option>
                       {d.grades.map((g) => (
                         <option key={g.grade_id} value={String(g.grade_id)} disabled={Boolean(g.has_pending)}>
                           {g.course_code} ({g.term}) · {g.last_name}, {g.first_name} · {g.letter_grade}
@@ -116,7 +116,7 @@ export function InstructorCorrections() {
                     <label>
                       Corrected grade
                       <select value={letter} disabled={action.busy} onChange={(e) => setLetter(e.target.value)}>
-                        <option value="">Choose…</option>
+                        <option value="">Select…</option>
                         {LETTERS.filter((l) => l !== selected?.letter_grade).map((l) => (
                           <option key={l} value={l}>
                             {l}
@@ -126,7 +126,7 @@ export function InstructorCorrections() {
                     </label>
                   </div>
                   <label>
-                    Reason (the student sees this in their grade history)
+                    Reason (the student sees the reason in the grade history)
                     <textarea value={reason} disabled={action.busy} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
                   </label>
                   {formError && <StatusBanner kind="error">{formError}</StatusBanner>}
@@ -140,9 +140,9 @@ export function InstructorCorrections() {
               )}
             </form>
 
-            <h2 className="section-title">My requests</h2>
+            <h2 className="section-title">My correction requests</h2>
             {d.requests.length === 0 ? (
-              <p className="muted">No requests yet.</p>
+              <p className="muted">You have no correction requests.</p>
             ) : (
               <DataTable caption="Your correction requests" columns={["Course", "Student", "Change", "Reason", "Status"]}>
                 {d.requests.map((r) => (

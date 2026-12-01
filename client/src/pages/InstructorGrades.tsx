@@ -12,6 +12,7 @@ import { LETTERS, useAction } from "../components/useAction";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
 import { useNow } from "../useNow";
+import { GradeCsvImport } from "./GradeCsvImport";
 
 interface Student {
   student_id: number;
@@ -33,7 +34,12 @@ export function InstructorGrades() {
   const path = `/instructor/courses/${encodeURIComponent(courseId ?? "")}/roster`;
   const { data, apiError, loading, reload } = useApi<Roster>(path);
   const [entries, setEntries] = useState<Record<number, string>>({});
+  // Last loaded roster: keeps the CSV import (and its result message) on screen while the roster reloads.
+  const [lastData, setLastData] = useState<Roster | null>(null);
   const action = useAction();
+  // True from CSV file selection until the roster reloads, so no save or submit uses stale entries.
+  const [importing, setImporting] = useState(false);
+  const busy = action.busy || importing;
   const now = useNow();
   // The server rejects late saves too; this makes an open page read-only once the deadline passes.
   // seconds_left comes from the database clock, so the browser's time zone doesn't matter.
@@ -43,10 +49,15 @@ export function InstructorGrades() {
   // Start from the saved drafts each time the roster loads.
   useEffect(() => {
     if (!data) return;
+    setImporting(false);
+    setLastData(data);
     const left = data.course.seconds_left;
     setClosesAt(left === null || left === undefined ? null : Date.now() + Number(left) * 1000);
     setEntries(Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])));
   }, [data]);
+  useEffect(() => {
+    if (apiError) setImporting(false);
+  }, [apiError]);
 
   const open = data?.roster.filter((s) => s.entry_state !== "Submitted") ?? [];
   const filled = open.filter((s) => entries[s.student_id]);
@@ -57,7 +68,7 @@ export function InstructorGrades() {
     const grades = open
       .filter((s) => (entries[s.student_id] ?? null) !== s.draft_grade)
       .map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id] ?? null }));
-    if (await action.run(() => api(`/instructor/courses/${courseId}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students can't see them."))
+    if (await action.run(() => api(`/instructor/courses/${encodeURIComponent(courseId ?? "")}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students cannot see them."))
       reload();
   }
 
@@ -65,8 +76,8 @@ export function InstructorGrades() {
     const grades = filled.map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id]! }));
     if (
       await action.run(
-        () => api(`/instructor/courses/${courseId}/submit`, { method: "POST", body: { grades } }),
-        `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the term is published.`,
+        () => api(`/instructor/courses/${encodeURIComponent(courseId ?? "")}/submit`, { method: "POST", body: { grades } }),
+        `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the registrar publishes the term.`,
       )
     )
       reload();
@@ -91,11 +102,11 @@ export function InstructorGrades() {
         {(d) => (
           <>
             {!isOpen && (
-              <StatusBanner kind="info">The grade deadline has passed. To change a grade, send a correction request.</StatusBanner>
+              <StatusBanner kind="info">The grade deadline is past. To change a grade, send a correction request.</StatusBanner>
             )}
             <p className="muted">
-              {d.roster.length - open.length} of {d.roster.length} submitted. Drafts are private until you submit; submitted
-              grades are final and can only be changed through a{" "}
+              {d.roster.length - open.length} of {d.roster.length} submitted. Drafts are private until you submit them.
+              Submitted grades are final. To change a submitted grade, send a{" "}
               <Link to="/instructor/corrections">correction request</Link>.
             </p>
             <DataTable caption={`Roster for ${d.course.course_code}`} columns={["Student", "NetID", "Grade", "Status"]}>
@@ -112,7 +123,7 @@ export function InstructorGrades() {
                       <select
                         aria-label={`Grade for ${s.first_name} ${s.last_name}`}
                         value={entries[s.student_id] ?? ""}
-                        disabled={!isOpen || action.busy}
+                        disabled={!isOpen || busy}
                         onChange={(e) => {
                           // The blank choice clears the grade (no entry), never an empty string.
                           const next = { ...entries };
@@ -140,15 +151,15 @@ export function InstructorGrades() {
             </DataTable>
             {isOpen && open.length > 0 && (
               <div className="form-actions">
-                <button type="button" className="btn-secondary" onClick={saveDrafts} disabled={action.busy || !changed}>
+                <button type="button" className="btn-secondary" onClick={saveDrafts} disabled={busy || !changed}>
                   {changed ? "Save drafts" : "Drafts saved"}
                 </button>
                 <ConfirmButton
                   label={`Submit ${filled.length} final ${filled.length === 1 ? "grade" : "grades"}`}
                   confirmLabel="Yes, submit"
                   busyLabel="Submitting…"
-                  question={`Submit ${filled.length} ${filled.length === 1 ? "grade" : "grades"} as final? After this, changes need registrar approval.`}
-                  disabled={filled.length === 0 || action.busy}
+                  question={`Submit ${filled.length} ${filled.length === 1 ? "grade" : "grades"} as final? After this, the registrar must approve each change.`}
+                  disabled={filled.length === 0 || busy}
                   onConfirm={submit}
                 />
                 {filled.length < open.length && filled.length > 0 && (
@@ -159,6 +170,18 @@ export function InstructorGrades() {
           </>
         )}
       </PageState>
+      {lastData && (
+        <GradeCsvImport
+          courseId={courseId ?? ""}
+          courseCode={lastData.course.course_code}
+          roster={lastData.roster}
+          disabled={!isOpen || busy}
+          unsavedEdits={changed}
+          onStart={() => setImporting(true)}
+          onAbort={() => setImporting(false)}
+          onImported={reload}
+        />
+      )}
     </section>
   );
 }

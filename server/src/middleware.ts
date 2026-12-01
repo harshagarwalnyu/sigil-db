@@ -44,11 +44,11 @@ export function sameOriginWrites(req: Request, _res: Response, next: NextFunctio
   try {
     from = new URL(origin);
   } catch {
-    return next(new HttpError(403, "Cross-site request blocked"));
+    return next(new HttpError(403, "Cross-site request is blocked"));
   }
   const expectedHost = config.appOrigin ? new URL(config.appOrigin).host : req.get("host");
   // In development the Vite server on another localhost port proxies to the API.
   const devLocal = !config.isProduction && LOCAL_HOSTS.has(from.hostname);
-  if (from.host !== expectedHost && !devLocal) return next(new HttpError(403, "Cross-site request blocked"));
+  if (from.host !== expectedHost && !devLocal) return next(new HttpError(403, "Cross-site request is blocked"));
   next();
 }

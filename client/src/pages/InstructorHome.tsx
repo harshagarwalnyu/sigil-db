@@ -31,7 +31,7 @@ export function InstructorHome() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.courses.length === 0}
-        empty={{ title: "No courses assigned to you yet" }}
+        empty={{ title: "No courses are assigned to you" }}
       >
         {(d) => (
           <DataTable caption="Courses you teach, newest term first" columns={["Term", "Course", "Section", "Graded", "Deadline"]}>

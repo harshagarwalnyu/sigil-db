@@ -18,7 +18,7 @@ export function RegistrarHome() {
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {(d) => (
           <>
-            <ul className="stats" aria-label="To do">
+            <ul className="stats" aria-label="Tasks">
               <li>
                 <strong>{d.pendingCorrections}</strong> <Link to="/registrar/corrections">correction requests waiting</Link>
               </li>
@@ -31,7 +31,7 @@ export function RegistrarHome() {
               </li>
             </ul>
             {d.terms.length === 0 ? (
-              <p className="muted">No terms have grades yet.</p>
+              <p className="muted">No terms have grades.</p>
             ) : (
               <DataTable caption="Grades by term" columns={["Term", "Unpublished grades", "Sealed grades"]}>
                 {d.terms.map((t) => (

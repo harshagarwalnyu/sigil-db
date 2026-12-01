@@ -74,8 +74,13 @@ def main() -> None:
                 f"{user}: my_grades has exactly their current grades")
         allowed(user, rows("proof_id", "FROM my_proofs"), root(rows("proof_id", f"FROM DISCLOSURE_PROOF WHERE student_id = {sid}")),
                 f"{user}: my_proofs has exactly their proof links")
+        allowed(user, rows("phone_number", "FROM my_phones"),
+                root(rows("phone_number", f"FROM STUDENT_PHONE WHERE student_id = {sid}")),
+                f"{user}: my_phones has exactly their phone numbers")
     denied("student1", "SELECT letter_grade FROM GRADE;")
     denied("student1", "SELECT username FROM APP_USER;")
+    denied("student1", "SELECT phone_number FROM STUDENT_PHONE;")
+    denied("dev_harsh", "SELECT phone_number FROM STUDENT_PHONE;")
     denied("student1", "SELECT * FROM university_ledger;")
     denied("student1", "UPDATE GRADE SET letter_grade = 'A' WHERE grade_id = 1;")
 
@@ -109,7 +114,7 @@ def main() -> None:
 
     # No end-user view may expose a secret column.
     leaks = root("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'sigil' AND TABLE_NAME IN "
-                 "('my_grades','my_proofs','my_roster','my_correction_requests','university_ledger',"
+                 "('my_grades','my_proofs','my_phones','my_roster','my_correction_requests','university_ledger',"
                  "'university_pending_corrections','public_checkpoints') AND COLUMN_NAME IN ('salt','password_hash','share_token');")
     if leaks != "0":
         failures.append(f"{leaks} secret column(s) found in end-user views")
@@ -132,6 +137,10 @@ def main() -> None:
             "SELECT student_id, course_id, 'A', NOW() FROM ENROLLMENT WHERE FALSE "
             "ON DUPLICATE KEY UPDATE letter_grade = VALUES(letter_grade), saved_at = NOW(); "
             "DELETE FROM GRADE_DRAFT WHERE student_id = -1;", label="sigil_app: save and clear drafts")
+    allowed("sigil_app", "INSERT INTO STUDENT_PHONE (student_id, phone_number) SELECT student_id, phone_number FROM STUDENT_PHONE WHERE FALSE; "
+            "DELETE FROM STUDENT_PHONE WHERE student_id = -1;", label="sigil_app: add and delete phone numbers")
+    denied("sigil_app", "UPDATE STUDENT_PHONE SET phone_number = '0000000' WHERE student_id = -1;")
+    denied("instructor1", "SELECT phone_number FROM my_phones;")
     allowed("sigil_app", "INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail) "
             "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",

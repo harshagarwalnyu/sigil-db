@@ -46,7 +46,7 @@ function Shell() {
       await logout();
       navigate("/login"); // only leave once the server has really ended the session
     } catch {
-      setSignOutError("Couldn't sign out, try again");
+      setSignOutError("Sign out failed. Try again.");
     }
   }
 
