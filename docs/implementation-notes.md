@@ -1,7 +1,7 @@
 # Implementation decisions
 
-MySQL 8.4 is the implementation target. The submitted Milestone PDFs are
-historical design artifacts; this file records the implementation differences.
+MySQL 8.4 is the implementation target. [Milestone 4](../Milestone4.pdf) is the
+submitted web app report. These notes describe the current app and database.
 
 Courses require an instructor and derive their university through that instructor.
 COURSE does not store university_id, addressing the Milestone 1 redundancy
@@ -9,10 +9,11 @@ feedback. COURSE_CONTEXT is a view joining COURSE to INSTRUCTOR. University addr
 from the earlier overview are outside the implemented schema; UNIVERSITY stores
 the ID, name, and public key. STUDENT_PHONE and DISCLOSED_GRADE are the two
 additional relations supporting the eight core entities. ENROLLMENT, GRADE_DRAFT
-and CORRECTION_REQUEST support the roster, autosave and approval screens, making
+and CORRECTION_REQUEST support the roster, saved drafts and approval screens, making
 13 stored relations in the Milestone 3 model. Milestone 4 added APP_USER, AUDIT_LOG,
-PROOF_VIEW and NOTIFICATION for the web app, so the current schema has 17 tables.
-Each is populated with at least 10 rows.
+PROOF_VIEW and NOTIFICATION for the web app, making 17 tables in the submitted
+schema. [Database setup](../scripts/db-setup.mjs) also creates the runtime
+`sessions` table. A reset drops and recreates it, so users sign in again.
 
 Grade content is append-only: corrections insert a new row, and deletion is
 blocked. There is exactly one permitted metadata update: an unpublished grade
@@ -31,38 +32,52 @@ checkpoint's publication. Checkpoint 11 has two Spring 2026 grades; the other
 seed checkpoints each have one leaf. Proof 1 reveals two current grades while
 withholding another, demonstrating a genuine subset of a multi-course transcript.
 
-The fixed salts, `keyN` public keys, and `DEMO-ONLY-signature-N` values are test
-fixtures, not cryptographically secure credentials. The roots commit to the
-actual seed grade leaves, but these signatures cannot pass real signature
-verification. Production uses random salts and genuine keys/signatures generated
-outside SQL. An application must compute a root from a stable grade batch before
-calling publish_checkpoint; the database accepts that root and signature as
-inputs and does not verify their cryptography. Concurrent publication requires
-application serialization of grade entry and checkpoint publication for a term.
+The raw SQL seed has fixed salts, `keyN` keys, and `DEMO-ONLY` signatures.
+Database setup replaces those keys and signatures with Ed25519 public keys and
+signatures derived from `SIGNING_SECRET`. Seed salts stay fixed. The grade
+submission and correction routines generate random salts for new grades.
+The local app and setup can use the public demo secret. The live app uses a
+configured secret. Production startup and setup require a value of at least 32
+characters and reject the public demo value.
 
-is_proof_valid checks database state: active status, expiration, nonempty
-disclosure, ownership, publication, and current grade version. A true result
-does not prove hash or signature validity. The verifier must independently check
-the leaf hashes, Merkle paths, and signed root against a trusted university key.
-Backend reconstruction uses only ordered leaf hashes, including superseded
-leaves, and exposes only the requested proof paths to a verifier.
+[publish.ts](../server/src/publish.ts) holds a MySQL lock for the term and
+university and shares the grade ID lock with grade writers. It checks the grade
+count and version when the registrar supplies them, signs the root, and checks
+the signature against the university's stored public key.
+[`publish_checkpoint`](../sql/02_advanced/harsh.sql) recomputes the root from the
+grades it seals and rolls back on a mismatch. The application checks the
+signature before it calls the procedure.
 
-An offline proof establishes inclusion in a signed historical checkpoint.
-Current-grade and revocation checks require fresh trusted state; an offline
-file alone cannot establish them. Public lookup uses an opaque 64-character
-sharing token. Seed tokens are predictable fixtures; newly created examples use
-RANDOM_BYTES(32). Student/instructor/registrar IDs must come from authenticated
-server sessions, not untrusted form input. Authentication, signing, file uploads,
-QR encoding, CSV parsing and email delivery belong to the application layer;
-Milestone 3 supplied the supporting queries; the Milestone 4 Express + React app
-(server/, client/) now implements these screens.
+`is_proof_valid` checks active status, expiration, nonempty disclosure,
+ownership, publication, and current grade version. The
+[lookup route](../server/src/routes/public.ts) checks validity again while
+reading the grades and after it builds the Merkle paths. It uses the MySQL
+clock for expiry. It reconstructs each tree from ordered leaf hashes, including
+superseded leaves, and returns the paths for disclosed grades.
+The [browser verifier](../client/src/merkle.ts) checks the leaf hashes, Merkle
+paths, registry roots, and Ed25519 signatures with the keys from Sigil. An
+independent university identity check requires a public key from a trusted
+source.
 
-Draft grades are separate from final grades, so autosave never edits the ledger.
-submit_course_grades validates a complete enrolled roster and commits it
-atomically. review_correction records a pending request's decision and appends a
-new grade only on approval. Example grade IDs are supplied explicitly; a real
-application must allocate unique IDs and retry collisions. Database accounts
-must be restricted before deployment: examples and tests run as an administrator,
-and triggers are not a replacement for application authorization or least-privilege
-GRANTs. Course/instructor university reassignment and concurrent checkpoint
-publication also require controlled administrative/application workflows.
+A proof checked offline can establish inclusion in a signed historical
+checkpoint. Checks for a current grade or revocation require fresh state.
+New links use `/verify#t=<token>`. [student.ts](../server/src/routes/student.ts)
+generates a base64url token from 24 random bytes and stores its 64-character
+SHA-256 hex hash in `DISCLOSURE_PROOF.share_token`. Seed tokens are predictable
+fixtures. [Verify.tsx](../client/src/pages/Verify.tsx) sends the token in the
+body of `POST /api/public/proofs/lookup`. The old GET lookup remains available
+for existing callers. Both methods use the same rate limit and view insert.
+The insert skips a view when the same proof and outcome already have a row
+from the last minute.
+
+Drafts are separate from final grades. The [instructor route](../server/src/routes/instructor.ts)
+calls `submit_course_grades` for a first submission that covers the full roster.
+It uses a transaction for partial submissions and leaves students with no grade
+in the batch open. `review_correction` records the decision on a pending
+request and appends a grade on approval. [db.ts](../server/src/db.ts) supplies
+ID allocation and named locks for writes.
+
+The [security section](../README.md#security) maps the application checks and
+MySQL grants to their source files. The [grant script](../sql/05_security/grants.sql)
+uses scoped views, restricted writes, and individual routine grants on
+self-managed MySQL. The hosted JawsDB account cannot create users and roles.

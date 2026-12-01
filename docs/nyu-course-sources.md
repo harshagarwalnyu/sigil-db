@@ -5,6 +5,10 @@ Engineering**. Its four seeded courses are real courses from the Tandon BS in
 Computer Science degree plan. Codes, titles and credits are copied exactly from
 the NYU Bulletin, 2025-2026 edition (verified 2026-12-01).
 
+The demo instructor `instructor1` is Salim Arfoui. The university, instructor
+and Fall 2025 course are in [1_khalid.sql](../sql/03_seed/1_khalid.sql). The
+other NYU Tandon offerings are in [4_ui_support.sql](../sql/03_seed/4_ui_support.sql).
+
 The live bulletin (bulletins.nyu.edu) refused connections on 2026-12-01, so the
 values were read from Internet Archive captures of the same bulletin pages:
 

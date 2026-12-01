@@ -9,7 +9,7 @@ Live: https://sigil-primary-keys-ea279c830654.herokuapp.com/ (Heroku app `sigil-
 |---|---|---|
 | Harsh | Skeleton, hosting, verifier 13-15 | `server/src/routes/public.ts`, `client/src/pages/Verify.tsx`, `Registry.tsx` |
 | Khalid | Student 2-5 + database security (GRANTs) | `server/src/routes/student.ts`, `client/src/pages/StudentHome.tsx` |
-| Pratyush | Sign in 1, instructor 6-8 + app security | `server/src/auth.ts`, `server/src/routes/instructor.ts`, `client/src/pages/Login.tsx`, `InstructorHome.tsx` |
+| Pratyush | Sign in 1, instructor 6-8, app security and frontend UX | `server/src/auth.ts`, `server/src/routes/instructor.ts`, `client/src/pages/Login.tsx`, `InstructorHome.tsx` |
 | Mohammad | Registrar 9-12 + search/sort/CSV export | `server/src/routes/registrar.ts`, `client/src/pages/RegistrarHome.tsx` |
 
 ### Run it
@@ -25,17 +25,17 @@ Open http://localhost:3000. The first start loads the schema and demo data. Stop
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/harshagarwalnyu/sigil-db)
 
-The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and `SIGNING_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
+The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and `SIGNING_SECRET`, and runs `npm run db:setup -- --if-empty` after deploy. See [app.json](app.json).
 
-**Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
+**Option 3: Without Docker** (Node.js 26.13 or later in the 26.x series and MySQL 8.4 installed):
 1. `npm install`
 2. Copy `.env.example` to `.env` and fill in your MySQL login.
    MySQL 8.4 has binary logging on by default, so first run `SET GLOBAL log_bin_trust_function_creators = 1;` as root (or start mysqld with `--log-bin-trust-function-creators=1`). Without it, the stored functions fail with `ERROR 1418`.
-3. `npm run db:setup` (creates the `sigil` database and loads tables, triggers, procedures and seed data; no `mysql` client needed).
+3. Run `npm run db:setup`. It creates the database if needed, loads the schema and seed data, signs the seed checkpoints, and creates the `sessions` table. The script connects directly to MySQL.
 4. `npm run build`, then `npm start`, and open http://localhost:3000. For live reload while coding, run `npm run dev:server` and `npm run dev:client` in two terminals instead.
 
-Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
-Demo share link for the verifier: `/verify#t=demo-token-1`.
+The demo accounts are `student1` through `student4`, `instructor1` through `instructor3`, and `registrar1` through `registrar3`. The password uses the `<username>-demo` pattern. For example, use `student1-demo` for `student1`.
+The sample proof link is `/verify#t=demo-token-1`. Database setup gives this proof at least 90 days before it expires.
 
 ### Milestone 5 rubric map
 | Requirement | Where in the app |
@@ -44,65 +44,90 @@ Demo share link for the verifier: `/verify#t=demo-token-1`.
 | Add | Instructor drafts and final grades, correction requests, proof links, phone numbers |
 | Update | Save drafts again, approve/reject corrections, revoke proof links, mark notifications read |
 | Delete | Delete a phone number (student home), clear a draft grade (instructor) |
-| Sort / search / filter | Ledger search box and **Sort by**; registry filters |
+| Sort / search / filter | Ledger search, term and entry type filters, and **Sort by**. The transcript, roster and registry also have filters. |
 | Export | Ledger **Download CSV** |
 | Import | Instructor **Import CSV file** (draft grades) |
 | Multiple users | One shared MySQL database; open two browsers and sign in as different users |
 | Returning users | Sign out and sign in again: drafts, proofs and phone numbers are still there |
-| Database-level security | `sql/05_security/grants.sql` (roles, views, GRANT/REVOKE), checked by `scripts/check_security.py` in CI |
-| Application-level security | bcrypt passwords, server sessions, role checks, lockout, rate limit, CSRF check, `?` placeholders |
+| Database-level security | MySQL roles, per-user views, restricted table and column grants, and `EXECUTE` grants for individual routines. See [Security](#security) and [the CI grant checks](scripts/check_security.py). |
+| Application-level security | bcrypt passwords, role and account checks on each protected request, login lockout and rate limits, CSRF checks, SQL parameters, proof lookup controls, and signing key checks. See [Security](#security). |
 
 ### Three-minute demo
-1. Open the site and pick **Try as student** (signs in as `student1`). The transcript shows sealed grades; Notifications lists published grades.
-2. Open **Verify a proof** with `/verify#t=demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
-3. Open **Checkpoint registry** and find the same root (copy button on each row).
-4. Back on the student home, **Proof link activity** now shows that link being opened.
-5. **Share grades** (student): tick grades, pick an organization, get a share link (shown once, then only its fingerprint is kept) with a QR code. **My proof links** lists every link with its status and view count, and can revoke one.
-   Browsers keep the proof token in the URL fragment, so it stays out of request paths and router logs.
-   **Contact phone numbers** (student home): add a number (up to 5) or delete one. This is the app's add/delete on `STUDENT_PHONE`.
-6. Sign in as `instructor1`: open **CS-UY 2124** (Object Oriented Programming) to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
-   **Import grades from a CSV file** (same page): select **Download CSV template**, fill in `letter_grade`, then select **Import CSV file**. The rows are saved as drafts.
-7. Sign in as `registrar1`: approve or reject requests in **Corrections**, seal the term in **Publish** (the new root appears in the registry, signed), and search, sort or export (CSV) every grade version in **Ledger**.
-8. Five wrong passwords lock an account for 15 minutes.
+1. On the landing page, select **Student sign-in** under **Try the demo**. This signs you in as `student1`. The NYU Tandon transcript shows the GPA and sealed grades in **CS-UY 1114** (Intro To Programming & Problem Solving), **CS-UY 1134** (Data Structures and Algorithms), and **MA-UY 2314** (Discrete Mathematics). **Notifications** lists grade updates.
+2. Open `/verify#t=demo-token-1` on the same site. The browser hashes each disclosed grade again, follows its Merkle path to the root, and checks the root against the registry. It uses Ed25519 to check the signature when the browser supports it.
+3. Open **Checkpoint registry** and find the roots from the proof. Use the copy button on a row to copy its root hash.
+4. Return to the student home. **Proof link activity** shows recorded views. Repeated lookups of the same proof with the same outcome within one minute do not add to the count.
+5. Select **Share grades**, tick the grades to share, and pick an organization. Copy the link before leaving the page. This page shows the link and its QR code once. New links use `/verify#t=<token>`. **My proof links** shows each link's status and view count and lets you revoke it. To show an add and delete operation, use **Contact phone numbers** on the student home. You can keep up to five numbers.
+6. Sign out and sign in as `instructor1` (Salim Arfoui). Select **Enter grades** for the Fall 2026 **CS-UY 2124** (Object Oriented Programming) section if it is still open. Save drafts, then confirm the final submission. To import drafts, select **Download CSV template**, fill in `letter_grade`, then select **Import CSV file**. Use **Corrections** to request a change to a sealed grade.
+7. Sign out and sign in as `registrar1`. Approve or reject requests in **Corrections**. In **Publish**, confirm the grade count and version for the term with grades waiting to be sealed. The signed checkpoint appears in the registry. In **Ledger**, search, filter by term or entry type, sort, or select **Download CSV**.
 
 ### Adding your screens (teammates)
 - **Server:** add routes in your file under `server/src/routes/` (the router already checks your role). Take ids from `req.session.user`, never from the request. Validate input with `parse(schema, req.body)`. Run writes through `withActor(req.session.user!.userId, (db) => db.query(...))` so the audit log records who did it. Publish with `publishCheckpoint()` from `server/src/publish.ts`.
 - **Client:** fetch with `useApi("/your/path")` and render with `<PageState loading error data onRetry isEmpty empty>` so loading, empty and error states match. Use `DataTable`, `StatusBanner` and `EmptyState` from `client/src/components/`.
+- **Design:** Pratyush's frontend UX update adds transcript and roster filters, a GPA summary, and in-place refreshes. The shared components and [design tokens](client/src/styles.css) give the light and dark themes the NYU violet palette.
 - **Tests:** add cases to `server/test/` and run `npm test` against a throwaway database.
 
 ### Settings (environment variables)
 | Name | Default | What it does |
 |---|---|---|
-| `SIGNING_SECRET` | public demo value (development only) | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. Required in production: 32 or more random characters, never the demo value. A database first loaded with the demo value keeps demo keys: after setting a real secret, reload it with `npm run db:setup -- --reset` (wipes data). |
-| `TRUST_PROXY` | 1 on Heroku, else 0 | Proxy hops to trust for the client IP used by the rate limits. Set it when the app runs behind your own proxy; without it the HTTPS-only session cookie is not sent behind a TLS-terminating proxy and sign-in fails. |
-| `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
-| `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
-| `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |
-| `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Wrong passwords in a row before an account locks (HTTP 423), and for how long. |
-| `APP_ORIGIN` | unset | Public site origin for the cross-site write check; the Host header is used when unset. |
+| `NODE_ENV` | unset | Set to `production` to require the secrets below and use HTTPS-only session cookies. |
+| `PORT` | `3000` | HTTP port for Express. |
+| `DATABASE_URL`, `JAWSDB_URL` | unset | MySQL connection URL. The app and setup use `DATABASE_URL` first, then `JAWSDB_URL`, then the separate settings below. |
+| `DB_HOST`, `DB_PORT`, `DB_NAME` | `localhost`, `3306`, `sigil` | MySQL host, port, and database when there is no connection URL. |
+| `DB_USER`, `DB_PASSWORD` | app requires `DB_USER` without a URL, setup defaults to `root`; password defaults to empty | MySQL credentials when there is no connection URL. |
+| `DB_SSL` | off | Set to `true` to use TLS and verify the MySQL certificate. |
+| `SESSION_SECRET` | development fallback, required in production | Signs the session cookie. |
+| `SIGNING_SECRET` | public demo value outside production, required in production | Derives each university's Ed25519 key. Use the same random value in the app and setup. Production rejects the demo value and values shorter than 32 characters. |
+| `TRUST_PROXY` | `1` when `DYNO` is set, otherwise `0` | Number of proxy hops Express trusts. This affects the client address used by rate limits and HTTPS detection for secure cookies. |
+| `APP_ORIGIN` | unset | Public URL whose host is used to check the `Origin` header on writes. The check uses the request's `Host` header by default. |
+| `DEMO_MODE` | `true` | Set to `false` to hide one-click demo sign-in. Seeded logins still work through the sign-in form. |
+| `SMTP_URL` | unset | SMTP connection URL for grade notifications. In-app notifications work without SMTP. |
+| `MAIL_FROM` | `Sigil <no-reply@sigil.invalid>` | Sender for grade notification emails. |
+| `LOGIN_RATE_LIMIT` | `20` | Login attempts per client address per 15 minutes. The API returns HTTP 429 after the limit. |
+| `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Number of consecutive failed logins that starts a lockout, and its duration in minutes. The API returns HTTP 423 for locked names. |
 
 ### Tests
-`npm test` runs the API and database tests (Vitest + Supertest) against the MySQL in your `.env`. They change data, so use a throwaway database: `npm run db:setup -- --reset` first. CI runs them on a fresh MySQL 8.4 for every push.
+`npm test` runs 66 Vitest cases in four files. The 48 API and database cases use Supertest and the MySQL connection in your environment or `.env`. The other 18 cases cover CSV grade import (8), phone normalization (6), and proof links (4).
+
+The database cases change data. Run `npm run db:setup -- --reset` on a throwaway database before testing. CI runs the suite on fresh MySQL 8.4. The separate grant checks run on self-managed MySQL in CI.
+
+### Security
+
+| Control | Where it runs |
+|---|---|
+| Session cookies | [app.ts](server/src/app.ts) stores sessions in MySQL and sets `HttpOnly`, `SameSite=Lax`, and `Secure` in production. [auth.ts](server/src/auth.ts) changes the session ID on sign-in. |
+| Account and role checks | [auth.ts](server/src/auth.ts) checks `APP_USER` on each protected request and when `/api/auth/me` restores a session. It ends the session if the account is gone or its role, scope, or password hash changed. The [student](server/src/routes/student.ts), [instructor](server/src/routes/instructor.ts), and [registrar](server/src/routes/registrar.ts) routes use the session IDs to limit access. |
+| Passwords, lockout, and login rate limit | [auth.ts](server/src/auth.ts) checks bcrypt hashes. Known and unknown usernames get the same failure and lockout responses. Known accounts use MySQL counters. Unknown names use bounded in-memory counters keyed by MySQL `WEIGHT_STRING` under the `APP_USER.username` collation. The login limit applies per client address. |
+| CSRF | [middleware.ts](server/src/middleware.ts) blocks disallowed `Sec-Fetch-Site` values and checks the host of any `Origin` header. API writes with a session cookie require an accepted `Origin` or `Sec-Fetch-Site: same-origin`. Localhost origins are allowed in development. |
+| Proxy trust | [config.ts](server/src/config.ts) reads `TRUST_PROXY`. [app.ts](server/src/app.ts) sets the Express proxy hop count for secure cookies and rate limits. |
+| Input and SQL | [http.ts](server/src/http.ts) validates requests with Zod. The [API routes](server/src/routes) pass request values to SQL as parameters. |
+| Proof links | [proofLink.ts](client/src/proofLink.ts) puts the token in the `/verify#t=` fragment. [Verify.tsx](client/src/pages/Verify.tsx) sends it in the body of `POST /api/public/proofs/lookup`. The fragment stays out of the request URL. [student.ts](server/src/routes/student.ts) stores the SHA-256 hash of the token. |
+| Public lookups and view counts | [public.ts](server/src/routes/public.ts) limits proof lookups to 120 per minute per client address and registry lookups to 300. Proof replies use `Cache-Control: no-store`. The lookup skips recording a view when the same proof and outcome already have a row from the last minute. |
+| Signing secrets and publication | [config.ts](server/src/config.ts) and [db-setup.mjs](scripts/db-setup.mjs) refuse the public demo secret in production. [publish.ts](server/src/publish.ts) verifies the new signature against the stored university public key before it calls `publish_checkpoint`. |
+| Database permissions | [grants.sql](sql/05_security/grants.sql) gives end users access through scoped views and restricts app writes. The app role has individual `EXECUTE` grants for `submit_course_grades`, `review_correction`, `publish_checkpoint`, `expire_proofs`, and `is_proof_valid`. [check_security.py](scripts/check_security.py) checks allowed and denied operations in CI. |
+| Session store setup | [db-setup.mjs](scripts/db-setup.mjs) creates the `sessions` table after loading the seed. A reset drops old sessions through [00_reset_tables.sql](sql/00_reset_tables.sql) and creates an empty store. Users then sign in again. |
 
 ### How it fits together
 - **Signatures:** every checkpoint root is signed with Ed25519 (`server/src/signing.ts`). The verifier page checks the signature in the browser with the university's public key. To publish (screen 11), compute the root, sign it with `signCheckpoint()`, then `CALL publish_checkpoint(...)`; the procedure recomputes the root from the sealed grades and refuses a mismatch.
 - **Audit log:** `AUDIT_LOG` is append-only and filled by triggers (grades, corrections, checkpoints, proofs) plus sign-in events. Run user-triggered writes through `withActor(userId, ...)` in `server/src/db.ts` so the log records who did it.
-- **Expiry:** the `expire_proofs_hourly` MySQL event and a 10-minute app timer mark old proofs `expired`.
+- **Expiry:** [jobs.ts](server/src/jobs.ts) calls `expire_proofs()` every 10 minutes to mark past-due proofs `expired`. The [MySQL event](sql/02_advanced/platform.sql) calls the same routine when event scheduling is on.
 - **Validation:** check request input with `parse(schema, req.body)` (zod) from `server/src/http.ts`; bad input becomes a 400 with a readable message.
-- **Logs:** each API call writes one JSON line with a request id; error responses include the same `requestId`.
-- The student, instructor and registrar API routes check the role stored in the server-side session (`requireRole` in `server/src/auth.ts`), so the browser can't fake who it is. The exceptions are public on purpose: `/api/health`, `/api/auth/*`, and the verifier/registry routes under `/api/public/*`.
-- All SQL uses `?` placeholders (no string building), so input can't inject SQL.
+- **Logs:** [middleware.ts](server/src/middleware.ts) gives each request an ID and logs API requests other than health checks. It masks tokens in legacy proof API paths. Error responses include the same `requestId`.
 - Errors raised by our triggers/procedures (SQLSTATE 45000) come back to the UI as readable messages.
 - Passwords are bcrypt hashes in `APP_USER` (new `sql/01_create/6_app_user.sql`); make one with `npm run hash-password -- <password>`.
 - Heroku builds with `npm run build` and starts with the `Procfile`. Pushing to `main` redeploys once GitHub auto-deploy is turned on.
 
 ### Heroku database notes
-JawsDB gives one fixed database, so `npm run db:setup` skips `build.sql`'s `DROP DATABASE`, `CREATE DATABASE` and `USE` lines. To reload the live database (wipes all data):
+The live app uses a configured signing secret. Use one secret for database setup and for the app that reads that database. Changing the app secret alone leaves the stored keys in place and causes publication to fail its key check.
+
+JawsDB gives one fixed database. On this host, `npm run db:setup` uses that database and skips the `DROP DATABASE`, `CREATE DATABASE`, and `USE` lines in `build.sql`. To reload the live database (wipes the app data and signs users out):
 ```bash
 heroku run "npm run db:setup -- --reset" -a sigil-primary-keys
 heroku ps:restart -a sigil-primary-keys
 ```
-The free JawsDB account can't run `CREATE USER`, so the Part 3 GRANT script has to be demonstrated on a local MySQL.
+Setup recreates the session table. The restart clears the app's in-memory registry and Merkle tree caches.
+
+Run the role and grant script on self-managed MySQL 8.4. The JawsDB account lacks the privileges to create MySQL users and roles.
 
 ---
 
@@ -143,7 +168,7 @@ Use these exact names in CREATE TABLE and in every FOREIGN KEY ... REFERENCES.
 ## Columns Harsh's advanced commands rely on
 - `GRADE`: grade_id, student_id, course_id, checkpoint_id (**nullable**, NULL until published), supersedes_grade_id (nullable), letter_grade, salt, leaf_hash, leaf_index (nullable), change_reason, recorded_at
 - `MERKLE_CHECKPOINT.checkpoint_id` must be `AUTO_INCREMENT`
-- `DISCLOSURE_PROOF.status` uses `'active'` / `'revoked'`
+- `DISCLOSURE_PROOF.status` allows `'active'`, `'revoked'`, and `'expired'`.
 - No `ON DELETE CASCADE` on foreign keys pointing into GRADE (cascades skip triggers)
 - Test them: `mysql -u <user> -p --force sigil < sql/tests/harsh_tests.sql`, then rerun build.sql
 
@@ -192,7 +217,7 @@ exception to append-only grades, fixture cryptography, and verification limits.
 
 ## Milestone 4 submission files
 
-- `Milestone4.pdf`: the submitted Milestone 4 report (web app).
+- [Milestone4.pdf](Milestone4.pdf) is the submitted web app report. See [implementation notes](docs/implementation-notes.md) for the current behavior.
 
 ## Milestone 3 submission files
 
@@ -203,7 +228,7 @@ exception to append-only grades, fixture cryptography, and verification limits.
 - `docs/final-erd.pdf` / `docs/final-erd.png` (render with `python scripts/render_erd.py`, needs pymupdf) and `docs/final-erd.mmd`: final ERD for the report, all 17 tables.
 - `docs/final-schema.md`: final schema statements matching the implementation.
 - `report-evidence/`: actual MySQL schema/data/count outputs and test results.
-- `docs/milestone3-review.md`: rubric assessment and remaining submission tasks.
+- `docs/milestone3-review.md` records the rubric assessment and checklist from the Milestone 3 review.
 
 The individual peer evaluation is submitted separately.
 
