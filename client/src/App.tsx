@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
 import type { Role } from "./api";
 import { homeFor, RequireRole, RestoreError, useAuth } from "./auth";
 import { PageHeader } from "./components/PageHeader";
 import { Skeleton } from "./components/Skeleton";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { roleLabel } from "./demo";
+import { proofLink, readProofToken } from "./proofLink";
 
 // Each page is its own chunk, loaded when first visited.
 const Landing = lazy(() => import("./pages/Landing").then((m) => ({ default: m.Landing })));
@@ -120,6 +121,12 @@ function NotFound() {
   );
 }
 
+function LegacyProofLink() {
+  const { token = "" } = useParams<"token">();
+  // Replace the history entry before loading the verifier.
+  return <Navigate to={proofLink(token)} replace />;
+}
+
 // After client-side navigation, move focus to the new page's heading so keyboard and
 // screen reader users start at the top of the new content (not on the first load).
 function useFocusOnRouteChange() {
@@ -145,9 +152,20 @@ function useFocusOnRouteChange() {
 
 export function App() {
   useFocusOnRouteChange();
+  const { hash } = useLocation();
+  const onProofPage = useMatch("/verify");
   return (
     <>
-      <a href="#main" className="skip-link">
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(event) => {
+          if (onProofPage && readProofToken(hash)) {
+            event.preventDefault();
+            document.getElementById("main")?.focus();
+          }
+        }}
+      >
         Skip to content
       </a>
       <Shell />
@@ -157,7 +175,7 @@ export function App() {
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/verify" element={<Verify />} />
-            <Route path="/verify/:token" element={<Verify />} />
+            <Route path="/verify/:token" element={<LegacyProofLink />} />
             <Route path="/registry" element={<Registry />} />
             <Route path="/student" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
             <Route path="/student/courses/:courseId" element={<RequireRole role="student"><StudentHistory /></RequireRole>} />

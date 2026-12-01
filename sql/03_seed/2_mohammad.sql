@@ -1,7 +1,7 @@
 -- INSERT seed data (10+ rows per table): mohammad
 -- Do NOT run until every table is created.
 INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) VALUES
-(1,  1,  'Omar',    'Haddad',   'omar.haddad@mit.edu',        '2004-03-12'),
+(1,  1,  'Omar',    'Haddad',   'omar.haddad@nyu.edu',        '2004-03-12'),
 (2,  2,  'Aisha',   'Rahman',   'aisha.rahman@stanford.edu',  '2003-07-25'),
 (3,  3,  'Daniel',  'Kim',      'daniel.kim@harvard.edu',     '2004-11-02'),
 (4,  4,  'Sofia',   'Martinez', 'sofia.martinez@berkeley.edu','2005-01-18'),

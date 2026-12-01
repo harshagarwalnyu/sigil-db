@@ -2,7 +2,7 @@ SELECT * FROM STUDENT;
 +------------+---------------+------------+-----------+------------------------------+---------------+--------+----------------+
 | student_id | university_id | first_name | last_name | email                        | date_of_birth | netid  | student_number |
 +------------+---------------+------------+-----------+------------------------------+---------------+--------+----------------+
-|          1 |             1 | Omar       | Haddad    | omar.haddad@mit.edu          | 2004-03-12    | oh0001 | N00000001      |
+|          1 |             1 | Omar       | Haddad    | omar.haddad@nyu.edu          | 2004-03-12    | oh0001 | N00000001      |
 |          2 |             2 | Aisha      | Rahman    | aisha.rahman@stanford.edu    | 2003-07-25    | ar0002 | N00000002      |
 |          3 |             3 | Daniel     | Kim       | daniel.kim@harvard.edu       | 2004-11-02    | dk0003 | N00000003      |
 |          4 |             4 | Sofia      | Martinez  | sofia.martinez@berkeley.edu  | 2005-01-18    | sm0004 | N00000004      |

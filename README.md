@@ -25,7 +25,7 @@ Open http://localhost:3000. The first start loads the schema and demo data. Stop
 
 [![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://www.heroku.com/deploy?template=https://github.com/harshagarwalnyu/sigil-db)
 
-The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
+The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and `SIGNING_SECRET` and loads the database (`npm run db:setup` runs as the post-deploy step, see `app.json`).
 
 **Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
 1. `npm install`
@@ -35,7 +35,7 @@ The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and lo
 4. `npm run build`, then `npm start`, and open http://localhost:3000. For live reload while coding, run `npm run dev:server` and `npm run dev:client` in two terminals instead.
 
 Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
-Demo share link for the verifier: `/verify/demo-token-1`.
+Demo share link for the verifier: `/verify#t=demo-token-1`.
 
 ### Milestone 5 rubric map
 | Requirement | Where in the app |
@@ -54,12 +54,13 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 
 ### Three-minute demo
 1. Open the site and pick **Try as student** (signs in as `student1`). The transcript shows sealed grades; Notifications lists published grades.
-2. Open **Verify a proof** with `/verify/demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
+2. Open **Verify a proof** with `/verify#t=demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
 3. Open **Checkpoint registry** and find the same root (copy button on each row).
 4. Back on the student home, **Proof link activity** now shows that link being opened.
 5. **Share grades** (student): tick grades, pick an organization, get a share link (shown once, then only its fingerprint is kept) with a QR code. **My proof links** lists every link with its status and view count, and can revoke one.
+   Browsers keep the proof token in the URL fragment, so it stays out of request paths and router logs.
    **Contact phone numbers** (student home): add a number (up to 5) or delete one. This is the app's add/delete on `STUDENT_PHONE`.
-6. Sign in as `instructor1`: open **CS101-II** to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
+6. Sign in as `instructor1`: open **CS-UY 2124** (Object Oriented Programming) to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
    **Import grades from a CSV file** (same page): select **Download CSV template**, fill in `letter_grade`, then select **Import CSV file**. The rows are saved as drafts.
 7. Sign in as `registrar1`: approve or reject requests in **Corrections**, seal the term in **Publish** (the new root appears in the registry, signed), and search, sort or export (CSV) every grade version in **Ledger**.
 8. Five wrong passwords lock an account for 15 minutes.
@@ -72,7 +73,8 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 ### Settings (environment variables)
 | Name | Default | What it does |
 |---|---|---|
-| `SIGNING_SECRET` | public demo value | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. |
+| `SIGNING_SECRET` | public demo value (development only) | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. Required in production: 32 or more random characters, never the demo value. A database first loaded with the demo value keeps demo keys: after setting a real secret, reload it with `npm run db:setup -- --reset` (wipes data). |
+| `TRUST_PROXY` | 1 on Heroku, else 0 | Proxy hops to trust for the client IP used by the rate limits. Set it when the app runs behind your own proxy; without it the HTTPS-only session cookie is not sent behind a TLS-terminating proxy and sign-in fails. |
 | `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
 | `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
 | `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |
@@ -187,6 +189,10 @@ constraints or stored routines.
 
 See [implementation notes](docs/implementation-notes.md) for the publication
 exception to append-only grades, fixture cryptography, and verification limits.
+
+## Milestone 4 submission files
+
+- `Milestone4.pdf`: the submitted Milestone 4 report (web app).
 
 ## Milestone 3 submission files
 

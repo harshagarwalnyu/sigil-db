@@ -4,8 +4,8 @@
 // Layout: one plain-language verdict first (what a verifier came for), then the grades,
 // then the technical detail behind disclosure widgets. Cards, not a table, so it reads
 // well on a phone (screen 16).
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner } from "../components/PageState";
@@ -14,6 +14,7 @@ import { Skeleton } from "../components/Skeleton";
 import { useDocumentTitle } from "../components/useDocumentTitle";
 import { copyText, formatUtc } from "../format";
 import { checkGrade, type DisclosedGrade, type GradeCheck } from "../merkle";
+import { parseProofInput, proofLink, readProofToken } from "../proofLink";
 import { useApi } from "../useApi";
 
 interface Grade extends DisclosedGrade {
@@ -50,24 +51,6 @@ interface Verdict {
 }
 
 const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…", revoked: "−" };
-
-// Accepts a full share link (https://…/verify/<token>, with or without ?query, #hash
-// or a trailing slash) or just the token itself.
-function parseToken(raw: string): string {
-  const text = raw.trim();
-  let pathname = text;
-  try {
-    pathname = new URL(text).pathname;
-  } catch {
-    pathname = text.split(/[?#]/)[0];
-  }
-  const last = pathname.split("/").filter(Boolean).pop() ?? "";
-  try {
-    return decodeURIComponent(last);
-  } catch {
-    return last;
-  }
-}
 
 // Only the checkpoints this proof needs (server caps ?ids at 50); falls back to the
 // full registry if the answer doesn't include them (e.g. an older server).
@@ -137,21 +120,21 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const parsed = parseToken(input);
+    const parsed = parseProofInput(input);
     if (!parsed) {
       setInputError("Paste the proof link that you received, or the last part of it.");
       return;
     }
     setInputError(null);
     // The state makes re-checking the same link ask the server again (it may have been revoked since).
-    navigate(`/verify/${encodeURIComponent(parsed)}`, { state: { at: Date.now() } });
+    navigate(proofLink(parsed), { state: { at: Date.now() } });
   }
 
   return (
     <form className="card field proof-form" onSubmit={onSubmit} noValidate>
       <label htmlFor="proof-input">Proof link</label>
       <p id="proof-hint" className="muted small">
-        Paste the proof link that the student sent to you. For example: {window.location.origin}/verify/demo-token-1
+        Paste the proof link that the student sent to you. For example: {window.location.origin}{proofLink("demo-token-1")}
       </p>
       <div className="row">
         <input
@@ -187,17 +170,21 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
 
 export function Verify() {
   useDocumentTitle("Verify a proof");
-  const { token } = useParams();
+  // The token is in the URL fragment (#t=...), which browsers never send to a server.
+  const location = useLocation();
+  const token = readProofToken(location.hash);
   // Each "Check proof" click navigates with a fresh timestamp, so re-checking the same
   // link asks the server again (it may have been revoked or expired since).
-  const location = useLocation();
   const navState = location.state as { at?: number } | null;
   const navigateTo = useNavigate();
   // "Try again" is a new check: a fresh key drops the old verdict while the new lookup runs.
-  const checkAgain = () => navigateTo(location.pathname, { replace: true, state: { at: Date.now() } });
+  const checkAgain = () =>
+    navigateTo(location.pathname + location.hash, { replace: true, state: { at: Date.now() } });
+  const lookup = useMemo(() => ({ method: "POST", body: { token } }), [token]);
   const { data, apiError, loading } = useApi<Result>(
-    token ? `/public/proofs/${encodeURIComponent(token)}` : null,
+    token ? "/public/proofs/lookup" : null,
     navState?.at ?? 0,
+    lookup,
   );
 
   const [checkState, setCheckState] = useState<CheckState | null>(null);
@@ -222,7 +209,7 @@ export function Verify() {
   const checks = current?.checks ?? null;
   const checkError = current?.error ?? null;
 
-  const shareUrl = token ? `${window.location.origin}/verify/${encodeURIComponent(token)}` : "";
+  const shareUrl = token ? `${window.location.origin}${proofLink(token)}` : "";
 
   function flash(text: string) {
     setCopied(text);
@@ -327,7 +314,7 @@ export function Verify() {
         <>
           <ProofForm initial="" autoFocus />
           <p className="muted">
-            No proof link? <Link to="/verify/demo-token-1">Open the sample proof</Link> to see an example of a check.
+            No proof link? <Link to={proofLink("demo-token-1")}>Open the sample proof</Link> to see an example of a check.
           </p>
         </>
       )}

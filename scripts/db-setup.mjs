@@ -83,8 +83,16 @@ function universityKey(id, secret) {
   return { privateKey, publicKeyHex: Buffer.from(spki).subarray(-32).toString("hex") };
 }
 
-async function signSeedCheckpoints(db) {
+// Same rule as the app: production keys must not come from the public demo secret.
+function signingSecret() {
   const secret = process.env.SIGNING_SECRET || "sigil-demo-signing-secret";
+  if (process.env.NODE_ENV === "production" && (secret === "sigil-demo-signing-secret" || secret.length < 32))
+    throw new Error("SIGNING_SECRET must be your own random value of 32 or more characters in production");
+  return secret;
+}
+
+async function signSeedCheckpoints(db) {
+  const secret = signingSecret();
   const [universities] = await db.query("SELECT university_id FROM UNIVERSITY");
   const keys = new Map();
   for (const { university_id: id } of universities) {
@@ -141,6 +149,7 @@ async function main() {
     console.log(`Parsed ${build.length} statements from build.sql`);
     return;
   }
+  signingSecret(); // refuse before changing anything
   const cfg = dbConfig();
   const db = await connect(cfg);
   try {
@@ -183,6 +192,12 @@ async function main() {
     // The landing page links to demo proof 1; keep it valid for 90 days from setup.
     await db.query(
       "UPDATE DISCLOSURE_PROOF SET expires_at = GREATEST(expires_at, NOW() + INTERVAL 90 DAY) WHERE proof_id = 1 AND status = 'active'",
+    );
+    // The reset dropped the login sessions; recreate the table now so an app that is
+    // already running can sign people in without a restart (same schema as express-mysql-session).
+    await db.query(
+      "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, " +
+        "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB",
     );
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
     await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);

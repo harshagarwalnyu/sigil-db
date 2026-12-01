@@ -1,7 +1,7 @@
 -- INSERT seed data (10+ rows per table): khalid
 -- Do NOT run until every table is created.
 INSERT INTO UNIVERSITY VALUES
-(1, 'Massachusetts Institute of Technology', 'key1'),
+(1, 'NYU Tandon School of Engineering', 'key1'),
 (2, 'Stanford University', 'key2'),
 (3, 'Harvard University', 'key3'),
 (4, 'University of California, Berkeley', 'key4'),
@@ -13,7 +13,7 @@ INSERT INTO UNIVERSITY VALUES
 (10, 'Carnegie Mellon University', 'key10');
 
 INSERT INTO INSTRUCTOR VALUES
-(1, 1, 'John', 'Smith', 'john.smith@mit.edu', 'Computer Science'),
+(1, 1, 'Salim', 'Arfoui', 'salim.arfoui@nyu.edu', 'Computer Science'),
 (2, 2, 'Sarah', 'Johnson', 'sarah.johnson@stanford.edu', 'Mathematics'),
 (3, 3, 'Michael', 'Brown', 'michael.brown@harvard.edu', 'Economics'),
 (4, 4, 'Emily', 'Davis', 'emily.davis@berkeley.edu', 'Physics'),
@@ -25,7 +25,7 @@ INSERT INTO INSTRUCTOR VALUES
 (10, 10, 'Linda', 'Moore', 'linda.moore@cmu.edu', 'Software Engineering');
 
 INSERT INTO COURSE (course_id, instructor_id, course_code, title, credit_hours, term) VALUES
-(1, 1, 'CS101', 'Intro to Programming', 3, 'Fall 2025'),
+(1, 1, 'CS-UY 1114', 'Intro To Programming & Problem Solving', 4, 'Fall 2025'),
 (2, 2, 'MATH201', 'Calculus II', 3, 'Fall 2025'),
 (3, 3, 'ECON101', 'Microeconomics', 3, 'Fall 2025'),
 (4, 4, 'PHYS101', 'General Physics', 4, 'Fall 2025'),

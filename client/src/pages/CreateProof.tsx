@@ -10,6 +10,7 @@ import { QrCode } from "../components/QrCode";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
 import { compareTerms, copyText } from "../format";
+import { proofLink } from "../proofLink";
 import { useApi } from "../useApi";
 
 interface Options {
@@ -117,7 +118,7 @@ export function CreateProof() {
         : { grade_ids: [...picked], verifier_id: Number(verifier), expires_in_days: days };
     await action.run(async () => {
       const r = await api<{ token: string }>("/student/proofs", { method: "POST", body });
-      setLink(`${window.location.origin}/verify/${encodeURIComponent(r.token)}`);
+      setLink(`${window.location.origin}${proofLink(r.token)}`);
     });
   }
 

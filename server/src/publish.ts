@@ -4,7 +4,7 @@
 // set can't change between reading and sealing. The procedure re-checks the root too.
 import { withActor, withLock } from "./db.js";
 import { buildTree } from "./merkle.js";
-import { signCheckpoint } from "./signing.js";
+import { signCheckpoint, verifyCheckpoint } from "./signing.js";
 import { HttpError } from "./http.js";
 
 export async function publishCheckpoint(actorUserId: number | null, universityId: number, term: string, expectedCount?: number, expectedVersion?: number) {
@@ -44,7 +44,15 @@ export async function publishCheckpoint(actorUserId: number | null, universityId
         root_hash: tree[tree.length - 1]![0]!.toString("hex"),
         leaf_count: leaves.length,
       };
-      await db.query("CALL publish_checkpoint(?, ?, ?, ?)", [universityId, term, fields.root_hash, signCheckpoint(fields)]);
+      // The signature must check out against the public key verifiers already have. If
+      // SIGNING_SECRET changed after setup, sealing would make a checkpoint nobody can verify.
+      const signature = signCheckpoint(fields);
+      const [[uni]] = (await db.query("SELECT public_key FROM UNIVERSITY WHERE university_id = ?", [
+        universityId,
+      ])) as unknown as [{ public_key: string | null }[]];
+      if (!uni?.public_key || !verifyCheckpoint(fields, uni.public_key, signature))
+        throw new HttpError(409, "The signing key does not match the university's published key. Nothing was published.");
+      await db.query("CALL publish_checkpoint(?, ?, ?, ?)", [universityId, term, fields.root_hash, signature]);
       return fields;
       });
     } finally {

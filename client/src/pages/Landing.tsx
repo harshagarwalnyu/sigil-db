@@ -4,6 +4,7 @@ import type { Role } from "../api";
 import { StatusBanner } from "../components/StatusBanner";
 import { useDocumentTitle } from "../components/useDocumentTitle";
 import { roleLabel, useDemoAccounts, useDemoLogin } from "../demo";
+import { proofLink } from "../proofLink";
 
 const roles: Role[] = ["student", "instructor", "registrar"];
 
@@ -20,7 +21,7 @@ export function Landing() {
           <h1 tabIndex={-1}>Grades anyone can verify</h1>
           <p>Share a grade proof that anyone can check in their browser.</p>
           <div className="share-buttons">
-            <Link className="btn-secondary" to="/verify/demo-token-1">Open sample proof</Link>
+            <Link className="btn-secondary" to={proofLink("demo-token-1")}>Open sample proof</Link>
             <Link className="btn-link" to="/registry">Browse registry</Link>
           </div>
         </div>

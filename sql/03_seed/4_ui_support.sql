@@ -1,10 +1,14 @@
 -- Each of the ten universities has a past graded offering and a current
 -- offering with an enrolled student and a saved draft: 20 enrollment rows.
+-- NYU Tandon's current offering is the next course in the CS BS sample plan.
+INSERT INTO COURSE
+    (course_id,instructor_id,course_code,title,credit_hours,term,section,submission_deadline)
+VALUES (11,1,'CS-UY 2124','Object Oriented Programming',4,'Fall 2026','001','2026-12-20 23:59:59');
 INSERT INTO COURSE
     (course_id,instructor_id,course_code,title,credit_hours,term,section,submission_deadline)
 SELECT course_id+10,instructor_id,CONCAT(course_code,'-II'),
        CONCAT(title,' II'),credit_hours,'Fall 2026','001','2026-12-20 23:59:59'
-FROM COURSE WHERE course_id<=10;
+FROM COURSE WHERE course_id BETWEEN 2 AND 10;
 UPDATE COURSE SET submission_deadline='2025-12-20 23:59:59' WHERE course_id<=10;
 UPDATE STUDENT SET netid=LOWER(CONCAT(SUBSTR(first_name,1,1),SUBSTR(last_name,1,1),LPAD(student_id,4,'0'))),
     student_number=CONCAT('N',LPAD(student_id,8,'0'));
@@ -38,8 +42,8 @@ VALUES
 -- A multi-course transcript and selective disclosure: grade 14 stays hidden.
 INSERT INTO COURSE
     (course_id,instructor_id,course_code,title,credit_hours,term,submission_deadline)
-VALUES (21,1,'CS205','Data Structures',4,'Spring 2026','2026-05-20 23:59:59'),
-       (22,1,'CS230','Discrete Mathematics',3,'Spring 2026','2026-05-20 23:59:59');
+VALUES (21,1,'CS-UY 1134','Data Structures and Algorithms',4,'Spring 2026','2026-05-20 23:59:59'),
+       (22,1,'MA-UY 2314','Discrete Mathematics',4,'Spring 2026','2026-05-20 23:59:59');
 INSERT INTO ENROLLMENT VALUES (1,21,'2026-01-20 09:00:00'),(1,22,'2026-01-20 09:00:00');
 INSERT INTO MERKLE_CHECKPOINT VALUES
     (11,1,'Spring 2026',1,

@@ -273,7 +273,8 @@ studentRouter.post(
               body.contact_email,
             ])) as unknown as [{ verifier_id: number; organization_name: string }[]];
             if (found[0] && found[0].organization_name.trim().toLowerCase() !== body.organization_name!.toLowerCase())
-              throw new HttpError(409, `That email is registered to ${found[0].organization_name} already. Select it from the list.`);
+              // Do not name the other organization: that would tell anyone who owns an email.
+              throw new HttpError(409, "That contact email cannot be used with this organization name. Select the organization from the list, or use another email.");
             if (found[0]) verifierId = found[0].verifier_id;
             else {
               [verifierId] = await nextIds(db, "VERIFIER");

@@ -33,22 +33,37 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-// CSRF defence for cookie-authenticated writes: a browser always sends Origin on a
-// cross-site POST, so any write whose Origin is not this site is refused. Requests
-// without Origin (curl, server-to-server) carry no browser cookies to abuse.
+// CSRF defence for cookie-authenticated writes, in three layers on top of the
+// SameSite=Lax cookie:
+//   1. Sec-Fetch-Site (sent by every current browser) must not say cross-site or same-site.
+//   2. An Origin header, when present, must be this site.
+//   3. A write that carries the session cookie must say where it came from (Origin, or
+//      Sec-Fetch-Site same-origin). Browsers always send Origin on fetch POST/PUT/DELETE,
+//      so only a non-browser client or an old browser hits this, and those cannot be
+//      tricked into sending the user's cookie by another site anyway.
+// Requests with no session cookie (curl, server-to-server, the first sign-in) carry
+// nothing to abuse, so they pass when they send neither header.
+const crossSite = () => new HttpError(403, "Cross-site request is blocked");
+
 export function sameOriginWrites(req: Request, _res: Response, next: NextFunction): void {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return next();
+  const fetchSite = req.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return next(crossSite());
   const origin = req.get("origin");
-  if (!origin) return next();
+  if (!origin) {
+    const hasSession = /(?:^|;\s*)sigil\.sid=/.test(req.get("cookie") ?? "");
+    if (hasSession && fetchSite !== "same-origin") return next(new HttpError(403, "Cross-site request is blocked: missing Origin"));
+    return next();
+  }
   let from: URL;
   try {
     from = new URL(origin);
   } catch {
-    return next(new HttpError(403, "Cross-site request is blocked"));
+    return next(crossSite());
   }
   const expectedHost = config.appOrigin ? new URL(config.appOrigin).host : req.get("host");
   // In development the Vite server on another localhost port proxies to the API.
   const devLocal = !config.isProduction && LOCAL_HOSTS.has(from.hostname);
-  if (from.host !== expectedHost && !devLocal) return next(new HttpError(403, "Cross-site request is blocked"));
+  if (from.host !== expectedHost && !devLocal) return next(crossSite());
   next();
 }
