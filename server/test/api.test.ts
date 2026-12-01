@@ -410,15 +410,15 @@ describe("role screens", () => {
 
   it("registrar: ledger search covers every version at their own university", async () => {
     const registrar = await signIn("registrar1");
-    const res = await registrar.get("/api/registrar/ledger?q=CS205");
+    const res = await registrar.get(`/api/registrar/ledger?q=${encodeURIComponent("CS-UY 1134")}`);
     expect(res.status).toBe(200);
     const types = new Set(res.body.rows.map((r: { entry_type: string }) => r.entry_type));
     expect(types.has("Superseded") && types.has("Correction")).toBe(true);
-    expect(res.body.rows.every((r: { course_code: string }) => r.course_code === "CS205")).toBe(true);
+    expect(res.body.rows.every((r: { course_code: string }) => r.course_code === "CS-UY 1134")).toBe(true);
     const fullName = res.body.rows[0].student as string;
     expect((await registrar.get(`/api/registrar/ledger?q=${encodeURIComponent(fullName)}`)).body.rows.length).toBeGreaterThan(0);
     const other = await signIn("registrar2");
-    expect((await other.get("/api/registrar/ledger?q=CS205")).body.rows.length).toBe(0);
+    expect((await other.get(`/api/registrar/ledger?q=${encodeURIComponent("CS-UY 1134")}`)).body.rows.length).toBe(0);
   });
 });
 

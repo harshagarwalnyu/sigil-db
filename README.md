@@ -59,7 +59,7 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 4. Back on the student home, **Proof link activity** now shows that link being opened.
 5. **Share grades** (student): tick grades, pick an organization, get a share link (shown once, then only its fingerprint is kept) with a QR code. **My proof links** lists every link with its status and view count, and can revoke one.
    **Contact phone numbers** (student home): add a number (up to 5) or delete one. This is the app's add/delete on `STUDENT_PHONE`.
-6. Sign in as `instructor1`: open **CS101-II** to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
+6. Sign in as `instructor1`: open **CS-UY 2124** (Object Oriented Programming) to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
    **Import grades from a CSV file** (same page): select **Download CSV template**, fill in `letter_grade`, then select **Import CSV file**. The rows are saved as drafts.
 7. Sign in as `registrar1`: approve or reject requests in **Corrections**, seal the term in **Publish** (the new root appears in the registry, signed), and search, sort or export (CSV) every grade version in **Ledger**.
 8. Five wrong passwords lock an account for 15 minutes.
