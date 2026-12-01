@@ -44,12 +44,12 @@ export function StudentHistory() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.versions.length === 0}
-        empty={{ title: "No grade yet", hint: "Your instructor hasn't submitted a grade for this course." }}
+        empty={{ title: "No grade", hint: "Your instructor did not submit a grade for this course." }}
       >
         {(d) => (
           <>
             <p className="muted">
-              Grades are never edited. A correction adds a new version, approved by the registrar, and the old one stays
+              Grades are never edited. A correction adds a new version that the registrar approves. The old version stays
               in the record.
             </p>
             <ol className="timeline">
@@ -75,7 +75,7 @@ export function StudentHistory() {
                         </Link>
                       </>
                     ) : (
-                      "Not sealed yet: the registrar publishes it with the next checkpoint."
+                      "Not sealed. The registrar publishes it with the next checkpoint."
                     )}
                   </p>
                 </li>

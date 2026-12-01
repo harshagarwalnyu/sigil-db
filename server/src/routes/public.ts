@@ -38,14 +38,14 @@ export const publicRouter = Router();
 const CheckpointQuery = z.object({
   university_id: z
     .string()
-    .regex(/^[1-9]\d{0,9}$/, "must be a positive whole number")
-    .refine((v) => Number(v) <= 2147483647, "must be a positive whole number") // MySQL INT max
+    .regex(/^[1-9]\d{0,9}$/, "Must be a positive whole number")
+    .refine((v) => Number(v) <= 2147483647, "Must be a positive whole number") // MySQL INT max
     .optional(),
-  term: z.string().trim().max(50, "is too long").optional(),
+  term: z.string().trim().max(50, "Is too long").optional(),
   // Comma list of checkpoint ids: the verifier asks only for the roots it needs.
   ids: z
     .string()
-    .regex(/^[1-9]\d{0,9}(,[1-9]\d{0,9}){0,49}$/, "must be up to 50 comma-separated checkpoint ids")
+    .regex(/^[1-9]\d{0,9}(,[1-9]\d{0,9}){0,49}$/, "Must be up to 50 checkpoint IDs, separated by commas")
     .optional(),
 });
 
@@ -125,7 +125,7 @@ async function treeFor(checkpointId: number, leafCount: number) {
   return tree;
 }
 
-const TokenParams = z.object({ token: z.string().min(1).max(200, "Share token is too long") });
+const TokenParams = z.object({ token: z.string().min(1).max(200, "Proof link token is too long") });
 
 // The database only stores the SHA-256 of the token, so a leaked database can't be
 // turned back into share links. is_proof_valid() (our stored function) decides
@@ -156,7 +156,7 @@ publicRouter.get(
        WHERE dp.share_token = ?`,
       [tokenHash],
     );
-    if (!proof) throw new HttpError(404, "No proof found for this link");
+    if (!proof) throw new HttpError(404, "No proof found for this proof link");
 
     let status =
       proof.status === "revoked"

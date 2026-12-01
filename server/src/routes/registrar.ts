@@ -75,7 +75,7 @@ const Decision = z
   .object({ approve: z.boolean(), comment: z.string().trim().max(500).optional() })
   .strict()
   .refine((d) => d.approve || (d.comment && d.comment.length > 0), {
-    message: "Say why you're rejecting it",
+    message: "Give the reason for the rejection",
     path: ["comment"],
   });
 

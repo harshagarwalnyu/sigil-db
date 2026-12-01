@@ -40,11 +40,11 @@ export function CreateProof() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (picked.size === 0) return setFormError("Pick at least one grade to share.");
-    if (picked.size > MAX_GRADES) return setFormError(`A proof can hold up to ${MAX_GRADES} grades.`);
-    if (!verifier) return setFormError("Choose who you're sharing with.");
+    if (picked.size === 0) return setFormError("Select at least one grade to share.");
+    if (picked.size > MAX_GRADES) return setFormError(`A proof can have a maximum of ${MAX_GRADES} grades.`);
+    if (!verifier) return setFormError("Select the organization that gets the proof link.");
     if (verifier === NEW && (!orgName.trim() || !orgEmail.trim()))
-      return setFormError("Enter the organization's name and contact email.");
+      return setFormError("Enter the name and contact email of the organization.");
     setFormError(null);
     const body =
       verifier === NEW
@@ -61,17 +61,17 @@ export function CreateProof() {
       <section>
         <PageHeader title="Your proof link is ready" />
         <StatusBanner kind="success">
-          Copy it now: Sigil keeps only a fingerprint of the link, so it can't be shown again. Anyone you give it to can
-          open it until it expires or you revoke it.
+          Copy the proof link now. Sigil keeps only a fingerprint of the proof link, so it cannot show the proof link
+          again. Each person who has the proof link can open it until it expires or you revoke it.
         </StatusBanner>
         <div className="link-box">
           <code className="hash">{link}</code>
           <div className="share-buttons">
-            <button type="button" onClick={async () => setCopied((await copyText(link)) ? "Link copied" : "Select the link and copy it")}>
-              Copy link
+            <button type="button" onClick={async () => setCopied((await copyText(link)) ? "Proof link copied" : "Select the proof link and copy it")}>
+              Copy proof link
             </button>
             <a className="btn btn-secondary" href={link} target="_blank" rel="noreferrer">
-              Open it as a verifier
+              Open as a verifier
             </a>
             <span className="muted" role="status">
               {copied ?? ""}
@@ -91,14 +91,14 @@ export function CreateProof() {
       <p className="breadcrumb">
         <Link to="/student/proofs">← My proof links</Link>
       </p>
-      <PageHeader title="Share grades" subtitle="The link reveals only the grades you tick. You can revoke it at any time." />
+      <PageHeader title="Share grades" subtitle="The proof link shows only the grades that you select. You can revoke it at any time." />
       <PageState
         loading={loading}
         error={apiError}
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.grades.length === 0}
-        empty={{ title: "Nothing to share yet", hint: "Only sealed grades can go in a proof. They appear once the registrar publishes the term." }}
+        empty={{ title: "Nothing to share yet", hint: "A proof can have only sealed grades. Sealed grades show after the registrar publishes the term." }}
       >
         {(d) => (
           <form onSubmit={onSubmit} noValidate className="stack">
@@ -115,7 +115,7 @@ export function CreateProof() {
                 )}
                 <span className="muted">{picked.size} selected</span>
                 {d.grades.length > MAX_GRADES && (
-                  <span className="muted">A link holds up to {MAX_GRADES} grades; Select all picks the first {MAX_GRADES}.</span>
+                  <span className="muted">A proof link can have a maximum of {MAX_GRADES} grades. Select all selects the first {MAX_GRADES}.</span>
                 )}
               </div>
               <ul className="pick-list">
@@ -139,17 +139,17 @@ export function CreateProof() {
             </fieldset>
 
             <fieldset>
-              <legend>2. Who it's for</legend>
+              <legend>2. Organization that gets the proof link</legend>
               <label>
                 Organization
                 <select value={verifier} onChange={(e) => setVerifier(e.target.value)}>
-                  <option value="">Choose…</option>
+                  <option value="">Select…</option>
                   {d.verifiers.map((v) => (
                     <option key={v.verifier_id} value={String(v.verifier_id)}>
                       {v.organization_name}
                     </option>
                   ))}
-                  <option value={NEW}>Someone else…</option>
+                  <option value={NEW}>Other organization…</option>
                 </select>
               </label>
               {verifier === NEW && (
@@ -167,7 +167,7 @@ export function CreateProof() {
             </fieldset>
 
             <fieldset>
-              <legend>3. How long it works</legend>
+              <legend>3. Time before the proof link expires</legend>
               <div className="radio-row">
                 {[7, 30, 90, 365].map((n) => (
                   <label key={n} className="radio">
@@ -182,7 +182,7 @@ export function CreateProof() {
             {action.error && <ErrorBanner error={action.error} />}
             <div>
               <button type="submit" disabled={action.busy}>
-                {action.busy ? "Creating link…" : "Create link"}
+                {action.busy ? "Creating proof link…" : "Create proof link"}
               </button>
             </div>
           </form>

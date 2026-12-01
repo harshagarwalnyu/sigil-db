@@ -241,7 +241,7 @@ describe("database rules", () => {
     const fields = await publishCheckpoint(null, 3, "Fall 2025");
     expect(fields.root_hash).toBe(g!.leaf_hash); // one leaf: the root is the leaf
     expect(fields.leaf_count).toBe(1);
-    await expect(publishCheckpoint(null, 3, "Fall 2025")).rejects.toThrow(/No unpublished grades/);
+    await expect(publishCheckpoint(null, 3, "Fall 2025")).rejects.toThrow(/no unpublished grades/i);
     const [cp] = await query<{ signature: string; public_key: string }>(
       `SELECT mc.signature, u.public_key FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u USING (university_id)
        WHERE mc.university_id = 3 AND mc.term = 'Fall 2025' AND mc.version_no = ?`,
@@ -442,7 +442,7 @@ describe("student phone numbers", () => {
     // 16 characters would be truncated by VARCHAR(15), so it is refused instead.
     expect((await student.post("/api/student/phones").send({ phone_number: "+123456789012345" })).status).toBe(400);
     expect((await student.post("/api/student/phones").send({ phone_number: "+12345678901234" })).status).toBe(201);
-    expect((await student.delete(`/api/student/phones/${encodeURIComponent("+12345678901234")}`)).status).toBe(200);
+    expect((await student.post("/api/student/phones/delete").send({ phone_number: "+12345678901234" })).status).toBe(200);
     expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0198", student_id: 1 })).status).toBe(400);
     const listed = await student.get("/api/student/phones");
     expect(listed.body.phones.map((p: { phone_number: string }) => p.phone_number)).toContain("917-555-0199");
@@ -452,11 +452,11 @@ describe("student phone numbers", () => {
       "SELECT phone_number FROM STUDENT_PHONE WHERE student_id <> ? LIMIT 1",
       [me!.student_id],
     );
-    expect((await student.delete(`/api/student/phones/${encodeURIComponent(other!.phone_number)}`)).status).toBe(404);
+    expect((await student.post("/api/student/phones/delete").send({ phone_number: other!.phone_number })).status).toBe(404);
     const [still] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE phone_number = ?", [other!.phone_number]);
     expect(Number(still!.n)).toBeGreaterThan(0);
 
-    const deleted = await student.delete(`/api/student/phones/${encodeURIComponent("917-555-0199")}`);
+    const deleted = await student.post("/api/student/phones/delete").send({ phone_number: "917-555-0199" });
     expect(deleted.status).toBe(200);
     const after = await student.get("/api/student/phones");
     expect(after.body.phones).toEqual(own);
@@ -472,7 +472,7 @@ describe("student phone numbers", () => {
       extra.push(n);
     }
     expect((await student.post("/api/student/phones").send({ phone_number: "646-555-0199" })).status).toBe(409);
-    for (const n of extra) expect((await student.delete(`/api/student/phones/${encodeURIComponent(n)}`)).status).toBe(200);
+    for (const n of extra) expect((await student.post("/api/student/phones/delete").send({ phone_number: n })).status).toBe(200);
   });
 
   it("keeps instructors and anonymous users out", async () => {

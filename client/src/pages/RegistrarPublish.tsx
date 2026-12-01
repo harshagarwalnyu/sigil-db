@@ -43,7 +43,7 @@ export function RegistrarPublish() {
     <section>
       <PageHeader
         title="Publish a checkpoint"
-        subtitle="Sealing a term hashes its new grades into a Merkle tree, signs the root and adds it to the public registry. It can't be undone."
+        subtitle="When you seal a term, the system hashes the new grades into a Merkle tree. It signs the root and adds the root to the public registry. You cannot undo this action."
       />
       {result && (
         <StatusBanner
@@ -61,7 +61,7 @@ export function RegistrarPublish() {
             reload();
           }}
         />}
-      <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades recorded yet" }}>
+      <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades are recorded" }}>
         {(d) => (
           <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]}>
             {d.terms.map((t) => (
@@ -69,14 +69,14 @@ export function RegistrarPublish() {
                 <td>{t.term}</td>
                 <td>{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
                 <td>{t.sealed}</td>
-                <td>{t.latest_version ? `v${t.latest_version}, ${formatUtc(t.last_published)}` : "None yet"}</td>
+                <td>{t.latest_version ? `v${t.latest_version}, ${formatUtc(t.last_published)}` : "None"}</td>
                 <td>
                   {Number(t.unpublished) > 0 ? (
                     <ConfirmButton
                       label={`Publish v${(t.latest_version ?? 0) + 1}`}
                       confirmLabel="Yes, seal and publish"
                       busyLabel="Publishing…"
-                      question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? Sealed grades can't be changed.`}
+                      question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? You cannot change sealed grades.`}
                       disabled={action.busy}
                       onConfirm={() => publish(t.term, Number(t.unpublished), (t.latest_version ?? 0) + 1)}
                     />

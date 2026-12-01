@@ -53,7 +53,7 @@ studentRouter.get(
   }),
 );
 
-const MarkRead = z.object({ ids: z.array(z.number().int().positive()).min(1, "list at least one id, or leave ids out to mark all").max(100).optional() }).strict();
+const MarkRead = z.object({ ids: z.array(z.number().int().positive()).min(1, "Give at least one ID, or give no IDs to mark all").max(100).optional() }).strict();
 
 // Marks the student's notifications as read (all of them, or just the given ids).
 studentRouter.post(
@@ -105,9 +105,9 @@ const NewPhone = z
     phone_number: z
       .string()
       .trim()
-      .max(15, "can be at most 15 characters")
-      .regex(/^\+?[0-9][0-9 ()-]*[0-9]$/, "should be digits, with optional +, spaces, dashes or brackets")
-      .refine((v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")), "should have 7 to 15 digits"),
+      .max(15, "Must be 15 characters or fewer")
+      .regex(/^\+?[0-9][0-9 ()-]*[0-9]$/, "Use digits. You can add +, spaces, dashes, or brackets")
+      .refine((v) => /^\d{7,15}$/.test(v.replace(/\D/g, "")), "Must have 7 to 15 digits"),
   })
   .strict();
 
@@ -124,12 +124,12 @@ studentRouter.post(
         const [[count]] = (await db.query("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE student_id = ?", [
           studentId,
         ])) as unknown as [{ n: number }[]];
-        if (Number(count?.n) >= MAX_PHONES) throw new HttpError(409, `You can keep up to ${MAX_PHONES} phone numbers. Delete one first.`);
+        if (Number(count?.n) >= MAX_PHONES) throw new HttpError(409, `You can keep a maximum of ${MAX_PHONES} phone numbers. Delete one first.`);
         const [added] = await db.query("INSERT IGNORE INTO STUDENT_PHONE (student_id, phone_number) VALUES (?, ?)", [
           studentId,
           phone_number,
         ]);
-        if ((added as { affectedRows: number }).affectedRows !== 1) throw new HttpError(409, "That number is already on your list");
+        if ((added as { affectedRows: number }).affectedRows !== 1) throw new HttpError(409, "That number is on your list already");
         await db.query("COMMIT");
       } catch (err) {
         await db.query("ROLLBACK");
@@ -140,16 +140,17 @@ studentRouter.post(
   }),
 );
 
-const PhoneParams = z.object({ phone: z.string().min(1).max(15) });
+const DeletePhone = z.object({ phone_number: z.string().trim().min(1).max(15) }).strict();
 
-studentRouter.delete(
-  "/phones/:phone",
+// The number goes in the body, not the URL, so it is not written to request logs.
+studentRouter.post(
+  "/phones/delete",
   asyncHandler(async (req, res) => {
-    const { phone } = parse(PhoneParams, req.params);
+    const { phone_number: phone } = parse(DeletePhone, req.body ?? {});
     const [result] = await withActor(req.session.user!.userId, (db) =>
       db.query("DELETE FROM STUDENT_PHONE WHERE student_id = ? AND phone_number = ?", [req.session.user!.studentId, phone]),
     );
-    if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "That number isn't on your list");
+    if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "That number is not on your list");
     res.json({ ok: true });
   }),
 );
@@ -170,7 +171,7 @@ studentRouter.get(
        WHERE e.student_id = ? AND e.course_id = ?`,
       [studentId, courseId],
     );
-    if (!course) throw new HttpError(404, "You're not enrolled in this course");
+    if (!course) throw new HttpError(404, "You are not enrolled in this course");
     const versions = await query(
       `SELECT g.grade_id, g.letter_grade, g.recorded_at, g.supersedes_grade_id, g.change_reason,
               g.checkpoint_id, mc.version_no, mc.published_at, mc.term AS checkpoint_term, mc.university_id,
@@ -205,15 +206,15 @@ studentRouter.get(
 
 const NewProof = z
   .object({
-    grade_ids: z.array(z.number().int().positive()).min(1, "pick at least one grade").max(100, "a proof can hold up to 100 grades"),
+    grade_ids: z.array(z.number().int().positive()).min(1, "Select at least one grade").max(100, "A proof can have a maximum of 100 grades"),
     verifier_id: z.number().int().positive().optional(),
-    organization_name: z.string().trim().min(1, "is required").max(100).optional(),
-    contact_email: z.string().trim().toLowerCase().email("is not an email address").max(50).optional(),
+    organization_name: z.string().trim().min(1, "Is required").max(100).optional(),
+    contact_email: z.string().trim().toLowerCase().email("Is not an email address").max(50).optional(),
     expires_in_days: z.number().int().min(1).max(365),
   })
   .strict()
   .refine((b) => b.verifier_id !== undefined || (b.organization_name && b.contact_email), {
-    message: "Pick an organization, or enter a new one with its contact email",
+    message: "Select an organization, or enter a new organization with its contact email",
   });
 
 // Screen 4: create a proof link. The link token is shown once; only its SHA-256 is stored,
@@ -235,13 +236,13 @@ studentRouter.post(
             const [found] = (await db.query("SELECT verifier_id FROM VERIFIER WHERE verifier_id = ?", [verifierId])) as unknown as [
               unknown[],
             ];
-            if (found.length === 0) throw new HttpError(400, "That organization doesn't exist");
+            if (found.length === 0) throw new HttpError(400, "That organization does not exist");
           } else {
             const [found] = (await db.query("SELECT verifier_id, organization_name FROM VERIFIER WHERE contact_email = ?", [
               body.contact_email,
             ])) as unknown as [{ verifier_id: number; organization_name: string }[]];
             if (found[0] && found[0].organization_name.trim().toLowerCase() !== body.organization_name!.toLowerCase())
-              throw new HttpError(409, `That email is already registered to ${found[0].organization_name}. Pick it from the list.`);
+              throw new HttpError(409, `That email is registered to ${found[0].organization_name} already. Select it from the list.`);
             if (found[0]) verifierId = found[0].verifier_id;
             else {
               [verifierId] = await nextIds(db, "VERIFIER");
@@ -267,9 +268,9 @@ studentRouter.post(
             [id, gradeIds, studentId],
           );
           if ((added as { affectedRows: number }).affectedRows !== gradeIds.length)
-            throw new HttpError(400, "Only your current, sealed grades can go in a proof. Reload and pick again.");
+            throw new HttpError(400, "A proof can have only your current sealed grades. Reload and select again.");
           const [[ok]] = (await db.query("SELECT is_proof_valid(?) AS ok", [id])) as unknown as [{ ok: number }[]];
-          if (!ok?.ok) throw new HttpError(400, "This proof wouldn't verify. Reload and try again.");
+          if (!ok?.ok) throw new HttpError(400, "This proof does not verify. Reload and try again.");
           await db.query("COMMIT");
           return id!;
         } catch (err) {
@@ -322,7 +323,7 @@ studentRouter.post(
         req.session.user!.studentId,
       ]),
     );
-    if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "No link of yours to revoke here");
+    if ((result as { affectedRows: number }).affectedRows !== 1) throw new HttpError(404, "You have no proof link to revoke here");
     res.json({ ok: true });
   }),
 );

@@ -73,7 +73,7 @@ export function Notifications() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.notifications.length === 0}
-        empty={{ title: "No notifications", hint: "You'll see a note here when a grade is published or corrected." }}
+        empty={{ title: "No notifications", hint: "A note shows here when a grade is published or corrected." }}
       >
         {(d) => (
           <ul className="list">
@@ -98,7 +98,7 @@ export function ProofViews() {
     <section className="section" aria-labelledby="proof-views-heading">
       <h2 id="proof-views-heading">Proof link activity</h2>
       <p className="muted small">
-        Anyone with a link can open it, so each row shows who the link was made for, not proof of who opened it.
+        Each person who has a proof link can open it. Each row shows the organization that the proof link is for. It does not show who opened it.
       </p>
       <PageState
         loading={loading}
@@ -106,10 +106,10 @@ export function ProofViews() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.views.length === 0}
-        empty={{ title: "None of your proof links have been opened yet" }}
+        empty={{ title: "No person opened your proof links" }}
       >
         {(d) => (
-          <DataTable caption="Views of your shared proofs" columns={["Link made for", "Opened", "Result shown"]}>
+          <DataTable caption="Views of your shared proofs" columns={["Proof link for", "Opened", "Result shown"]}>
             {d.views.map((v, i) => (
               <tr key={`${v.proof_id}-${v.viewed_at}-${i}`}>
                 <td>{v.organization}</td>
@@ -143,7 +143,7 @@ export function Phones() {
 
   async function remove(number: string) {
     const ok = await action.run(
-      () => api(`/student/phones/${encodeURIComponent(number)}`, { method: "DELETE" }),
+      () => api("/student/phones/delete", { method: "POST", body: { phone_number: number } }),
       `Deleted ${number}.`,
     );
     if (ok) reload();
@@ -152,7 +152,7 @@ export function Phones() {
   return (
     <section className="section" aria-labelledby="phones-heading">
       <h2 id="phones-heading">Contact phone numbers</h2>
-      <p className="muted small">Phone numbers on your student record. Only you can see and change them here. Up to 5.</p>
+      <p className="muted small">Phone numbers on your student record. You can keep a maximum of 5. Demo accounts are shared, so do not enter a real phone number.</p>
       <form className="row" onSubmit={add}>
         <label htmlFor="new-phone" className="sr-only">
           New phone number
@@ -162,10 +162,10 @@ export function Phones() {
           type="tel"
           inputMode="tel"
           autoComplete="tel"
-          maxLength={15}
-          placeholder="e.g. 917-555-0123"
+          placeholder="Example: 917-555-0123"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
+          disabled={action.busy}
           required
         />
         <button type="submit" disabled={action.busy || phone.trim() === ""}>
@@ -180,7 +180,7 @@ export function Phones() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.phones.length === 0}
-        empty={{ title: "No phone numbers on file" }}
+        empty={{ title: "No phone numbers are saved" }}
       >
         {(d) => (
           <ul className="list">

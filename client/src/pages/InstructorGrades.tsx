@@ -12,6 +12,7 @@ import { LETTERS, useAction } from "../components/useAction";
 import { formatUtc } from "../format";
 import { useApi } from "../useApi";
 import { useNow } from "../useNow";
+import { GradeCsvImport } from "./GradeCsvImport";
 
 interface Student {
   student_id: number;
@@ -33,6 +34,8 @@ export function InstructorGrades() {
   const path = `/instructor/courses/${encodeURIComponent(courseId ?? "")}/roster`;
   const { data, apiError, loading, reload } = useApi<Roster>(path);
   const [entries, setEntries] = useState<Record<number, string>>({});
+  // Last loaded roster: keeps the CSV import (and its result message) on screen while the roster reloads.
+  const [lastData, setLastData] = useState<Roster | null>(null);
   const action = useAction();
   const now = useNow();
   // The server rejects late saves too; this makes an open page read-only once the deadline passes.
@@ -43,6 +46,7 @@ export function InstructorGrades() {
   // Start from the saved drafts each time the roster loads.
   useEffect(() => {
     if (!data) return;
+    setLastData(data);
     const left = data.course.seconds_left;
     setClosesAt(left === null || left === undefined ? null : Date.now() + Number(left) * 1000);
     setEntries(Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])));
@@ -57,7 +61,7 @@ export function InstructorGrades() {
     const grades = open
       .filter((s) => (entries[s.student_id] ?? null) !== s.draft_grade)
       .map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id] ?? null }));
-    if (await action.run(() => api(`/instructor/courses/${courseId}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students can't see them."))
+    if (await action.run(() => api(`/instructor/courses/${courseId}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students cannot see them."))
       reload();
   }
 
@@ -66,7 +70,7 @@ export function InstructorGrades() {
     if (
       await action.run(
         () => api(`/instructor/courses/${courseId}/submit`, { method: "POST", body: { grades } }),
-        `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the term is published.`,
+        `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the registrar publishes the term.`,
       )
     )
       reload();
@@ -91,11 +95,11 @@ export function InstructorGrades() {
         {(d) => (
           <>
             {!isOpen && (
-              <StatusBanner kind="info">The grade deadline has passed. To change a grade, send a correction request.</StatusBanner>
+              <StatusBanner kind="info">The grade deadline is past. To change a grade, send a correction request.</StatusBanner>
             )}
             <p className="muted">
-              {d.roster.length - open.length} of {d.roster.length} submitted. Drafts are private until you submit; submitted
-              grades are final and can only be changed through a{" "}
+              {d.roster.length - open.length} of {d.roster.length} submitted. Drafts are private until you submit them.
+              Submitted grades are final. To change a submitted grade, send a{" "}
               <Link to="/instructor/corrections">correction request</Link>.
             </p>
             <DataTable caption={`Roster for ${d.course.course_code}`} columns={["Student", "NetID", "Grade", "Status"]}>
@@ -147,7 +151,7 @@ export function InstructorGrades() {
                   label={`Submit ${filled.length} final ${filled.length === 1 ? "grade" : "grades"}`}
                   confirmLabel="Yes, submit"
                   busyLabel="Submitting…"
-                  question={`Submit ${filled.length} ${filled.length === 1 ? "grade" : "grades"} as final? After this, changes need registrar approval.`}
+                  question={`Submit ${filled.length} ${filled.length === 1 ? "grade" : "grades"} as final? After this, the registrar must approve each change.`}
                   disabled={filled.length === 0 || action.busy}
                   onConfirm={submit}
                 />
@@ -159,6 +163,15 @@ export function InstructorGrades() {
           </>
         )}
       </PageState>
+      {lastData && (
+        <GradeCsvImport
+          courseId={courseId ?? ""}
+          courseCode={lastData.course.course_code}
+          roster={lastData.roster}
+          disabled={!isOpen}
+          onImported={reload}
+        />
+      )}
     </section>
   );
 }

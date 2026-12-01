@@ -28,7 +28,7 @@ const sortLabels: Record<SortKey, string> = {
   student: "Student",
   course_code: "Course",
   term: "Term (newest first)",
-  grade_id: "Grade id",
+  grade_id: "Grade ID",
 };
 
 function toCsv(rows: Row[]): string {
@@ -83,7 +83,7 @@ export function RegistrarLedger() {
 
   return (
     <section>
-      <PageHeader title="Grade ledger" subtitle="Every grade version at your university, including replaced ones." />
+      <PageHeader title="Grade ledger" subtitle="Each grade version at your university, with replaced versions." />
       <div className="filters">
         <label>
           Search
@@ -91,7 +91,7 @@ export function RegistrarLedger() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="NetID, name, course or grade id"
+            placeholder="NetID, name, course, or grade ID"
           />
         </label>
         <label>
@@ -112,7 +112,7 @@ export function RegistrarLedger() {
         <p className="muted" role="status">
           {rows.length} {rows.length === 1 ? "entry" : "entries"}
           {q ? ` matching “${q}”` : ""}
-          {rows.length === 5000 ? " (the newest 5000; narrow the search to see older ones)" : ""}
+          {rows.length === 5000 ? " (the newest 5000 entries. Make the search narrower to see older entries.)" : ""}
         </p>
       )}
       <PageState
@@ -121,10 +121,10 @@ export function RegistrarLedger() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.rows.length === 0}
-        empty={{ title: q ? "Nothing matches that search" : "No grades yet", hint: q ? "Try a NetID, a last name or a course code." : undefined }}
+        empty={{ title: q ? "No entries match the search" : "No grades", hint: q ? "Search for a NetID, a last name, or a course code." : undefined }}
       >
         {() => (
-          <DataTable caption="Grade ledger" columns={["Id", "Recorded", "Student", "Course", "Grade", "Type", "Sealed in"]}>
+          <DataTable caption="Grade ledger" columns={["ID", "Recorded", "Student", "Course", "Grade", "Type", "Sealed in"]}>
             {rows.map((r) => (
               <tr key={r.grade_id}>
                 <td>{r.grade_id}</td>
@@ -146,7 +146,7 @@ export function RegistrarLedger() {
                   </span>
                   {r.supersedes_grade_id && <div className="muted small">replaces #{r.supersedes_grade_id}</div>}
                 </td>
-                <td>{r.version_no ? `v${r.version_no}` : <span className="muted">Not yet</span>}</td>
+                <td>{r.version_no ? `v${r.version_no}` : <span className="muted">Not sealed</span>}</td>
               </tr>
             ))}
           </DataTable>

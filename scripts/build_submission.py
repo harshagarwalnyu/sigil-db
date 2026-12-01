@@ -100,15 +100,14 @@ def main():
         '--set-gtid-purged=OFF','--add-drop-database','--databases','sigil'],check=True,capture_output=True,text=True,encoding='utf-8')
     exported = re.sub(r'/\*!\d+ DEFINER=`[^`]+`@`[^`]+`\*/', '', result.stdout)
     exported = re.sub(r'DEFINER=`[^`]+`@`[^`]+`\s*', '', exported)
-    # Drop db-setup's "already loaded" marker: an imported export must still let
-    # `db:setup --if-empty` re-sign checkpoints with the operator's SIGNING_SECRET.
-    exported = re.sub(r" COMMENT='sigil-setup-v\d+'", '', exported)
     # Windows folds table names to lower case. Preserve the team's upper-case
     # identifiers so this export also imports on case-sensitive Linux MySQL.
     names = {name.lower():name for name in tables + ['COURSE_CONTEXT']}
     exported = re.sub(r'`([^`]+)`', lambda m:'`'+names.get(m[1].lower(),m[1])+'`',exported)
     bundle = ['-- Sigil: actual MySQL export plus tested application queries.',
-              '-- WARNING: importing recreates the disposable sigil database.', exported]
+              '-- WARNING: importing recreates the disposable sigil database.',
+              '-- Checkpoints in this snapshot are signed with the public demo SIGNING_SECRET.',
+              '-- To use your own SIGNING_SECRET, load with `npm run db:setup -- --reset` instead.', exported]
     for path in sorted((ROOT / 'sql/04_queries').glob('*.sql')):
         bundle += [f'\n-- Application queries: {path.name}\n',path.read_text(encoding='utf-8')]
     (ROOT / 'COMMANDS.sql').write_text('\n'.join(line.rstrip() for line in '\n'.join(bundle).splitlines())+'\n',encoding='utf-8')
