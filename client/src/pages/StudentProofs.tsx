@@ -33,7 +33,8 @@ const statusClass: Record<Proof["link_status"], string> = {
   Outdated: "status-waiting",
 };
 
-const MAX_RECHECKS = 10; // about 5 minutes of 30-second clock ticks after the expiry time
+const MAX_RECHECKS = 10;
+const RECHECK_SPACING_MS = 30_000; // a failed recheck waits this long, so a short outage cannot use up every retry
 
 const TABS: ("All" | Proof["link_status"])[] = ["All", "Active", "Outdated", "Expired", "Revoked"];
 
@@ -62,7 +63,7 @@ export function StudentProofs() {
       if (p.link_status !== "Active" && p.link_status !== "Outdated") return false;
       if (p.seconds_left === null || receivedAt + Number(p.seconds_left) * 1000 > t) return false;
       const seen = rechecks.current.get(p.proof_id);
-      return !seen || (seen.count < MAX_RECHECKS && seen.at < t);
+      return !seen || (seen.count < MAX_RECHECKS && t - seen.at >= RECHECK_SPACING_MS);
     });
     if (due.length === 0) return;
     for (const p of due) {
