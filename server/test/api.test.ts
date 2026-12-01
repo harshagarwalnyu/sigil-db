@@ -425,12 +425,16 @@ describe("role screens", () => {
 
   it("registrar: ledger filters by term and entry type on the server", async () => {
     const registrar = await signIn("registrar1");
-    const all = (await registrar.get("/api/registrar/ledger?q=CS205")).body.rows as { term: string; entry_type: string }[];
-    const term = all[0].term;
-    const byTerm = await registrar.get(`/api/registrar/ledger?q=CS205&term=${encodeURIComponent(term)}`);
+    // The whole ledger (seed data is far below the 5000-row limit) has more than one term.
+    const everything = (await registrar.get("/api/registrar/ledger")).body.rows as { grade_id: number; term: string }[];
+    const termsSeen = [...new Set(everything.map((r) => r.term))];
+    expect(termsSeen.length).toBeGreaterThan(1);
+    const term = termsSeen[0];
+    const byTerm = await registrar.get(`/api/registrar/ledger?term=${encodeURIComponent(term)}`);
     expect(byTerm.status).toBe(200);
-    expect(byTerm.body.rows.length).toBeGreaterThan(0);
-    expect(byTerm.body.rows.every((r: { term: string }) => r.term === term)).toBe(true);
+    const ids = (rows: { grade_id: number }[]) => rows.map((r) => r.grade_id).sort((a, b) => a - b);
+    expect(ids(byTerm.body.rows)).toEqual(ids(everything.filter((r) => r.term === term)));
+    const all = (await registrar.get("/api/registrar/ledger?q=CS205")).body.rows as { term: string; entry_type: string }[];
     for (const type of ["Original", "Correction", "Superseded"]) {
       const res = await registrar.get(`/api/registrar/ledger?q=CS205&type=${type}`);
       expect(res.status).toBe(200);

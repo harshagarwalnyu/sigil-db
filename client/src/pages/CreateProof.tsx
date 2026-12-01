@@ -73,7 +73,11 @@ export function CreateProof() {
   function toggle(id: number) {
     const next = new Set(picked);
     if (next.has(id)) next.delete(id);
-    else next.add(id);
+    else if (next.size >= MAX_GRADES) {
+      setSelectNote(`A link holds up to ${MAX_GRADES} grades. Clear a grade before you add one.`);
+      return;
+    } else next.add(id);
+    setSelectNote(null);
     setPicked(next);
   }
 
@@ -217,9 +221,11 @@ export function CreateProof() {
                   type="button"
                   className="btn-link"
                   onClick={() => {
-                    const all = [...new Set([...picked, ...visibleGrades.map((g) => g.grade_id)])];
-                    const skipped = Math.max(0, all.length - MAX_GRADES);
-                    setPicked(new Set(all.slice(0, MAX_GRADES)));
+                    // Keep every grade that is already selected; add shown grades only into free slots.
+                    const toAdd = visibleGrades.map((g) => g.grade_id).filter((id) => !picked.has(id));
+                    const free = Math.max(0, MAX_GRADES - picked.size);
+                    const skipped = Math.max(0, toAdd.length - free);
+                    setPicked(new Set([...picked, ...toAdd.slice(0, free)]));
                     setSelectNote(
                       skipped > 0
                         ? `${skipped} shown ${skipped === 1 ? "grade is" : "grades are"} not selected. A link holds up to ${MAX_GRADES} grades.`
@@ -313,7 +319,7 @@ export function CreateProof() {
                   </label>
                 ))}
               </div>
-              <p className="muted small">Expires on {expiryPreview} (UTC).</p>
+              <p className="muted small">Expires on about {expiryPreview} (UTC). Sigil sets the exact time when it creates the link.</p>
             </fieldset>
 
             {formError && (
@@ -328,7 +334,7 @@ export function CreateProof() {
                   "Select one or more sealed grades and an organization."
                 ) : (
                   <>
-                    {`Sharing ${picked.size} ${picked.size === 1 ? "grade" : "grades"}${chosenOrgName ? ` with ${chosenOrgName}` : ""} · expires ${expiryPreview}`}
+                    {`Sharing ${picked.size} ${picked.size === 1 ? "grade" : "grades"}${chosenOrgName ? ` with ${chosenOrgName}` : ""} · expires about ${expiryPreview}`}
                     {/* Every selected grade is listed, also the ones the filter hides. */}
                     <ul className="list" aria-label="Grades in this proof link">
                       {pickedGrades.map((g) => (
