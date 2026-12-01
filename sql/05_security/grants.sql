@@ -128,6 +128,12 @@ GRANT EXECUTE ON PROCEDURE sigil.submit_course_grades TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.review_correction TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.expire_proofs TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_student_account TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_instructor_account TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_student_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_instructor_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.reset_account_password TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.unlock_account TO role_app;
 GRANT EXECUTE ON FUNCTION sigil.is_proof_valid TO role_app;
 GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
 GRANT INSERT (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) ON sigil.GRADE TO role_app;
@@ -146,10 +152,7 @@ GRANT INSERT (instructor_id, course_code, title, credit_hours, term, section, su
 GRANT INSERT (student_id, course_id, enrolled_at), UPDATE (dropped_at, enrolled_at)
   ON sigil.ENROLLMENT TO role_app;
 GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/delete their own numbers
-GRANT INSERT (username, password_hash, role, student_id, instructor_id) ON sigil.APP_USER TO role_app;
-GRANT INSERT (student_id, university_id, first_name, last_name, email, date_of_birth) ON sigil.STUDENT TO role_app;
-GRANT INSERT (university_id, first_name, last_name, email) ON sigil.INSTRUCTOR TO role_app;
-GRANT UPDATE (password_hash, last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
+GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
 GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
 GRANT UPDATE (read_at, sent_at, channel) ON sigil.NOTIFICATION TO role_app;
 GRANT CREATE, SELECT, INSERT, UPDATE, DELETE ON sigil.sessions TO role_app;  -- login session store

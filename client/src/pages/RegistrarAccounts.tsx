@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
@@ -64,7 +64,7 @@ function PasswordInput({ label, disabled }: { label: string; disabled?: boolean 
   return (
     <label>
       {label}
-      <input name="password" type="password" autoComplete="new-password" required maxLength={72} disabled={disabled} />
+      <input name="password" type="password" autoComplete="new-password" required disabled={disabled} />
       <span className="small muted">Use 12 to 72 bytes. Some characters use more than one byte.</span>
     </label>
   );
@@ -73,6 +73,8 @@ function PasswordInput({ label, disabled }: { label: string; disabled?: boolean 
 function takePassword(form: HTMLFormElement) {
   const input = form.elements.namedItem("password") as HTMLInputElement;
   const password = input.value;
+  const bytes = new TextEncoder().encode(password).length;
+  if (bytes < 12 || bytes > 72) throw new ApiError(400, "Enter a password of 12 to 72 bytes.");
   input.value = "";
   return password;
 }
@@ -86,19 +88,26 @@ function CreateAccount({ onChange }: { onChange: () => void }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const password = takePassword(form);
     const fields = new FormData(form);
+    fields.delete("password");
     const username = fields.get("username");
+    const netid = fields.get("netid");
     const profile = source === "existing"
       ? { id: Number(fields.get("profileId")) }
       : { create: {
           firstName: fields.get("firstName"),
           lastName: fields.get("lastName"),
           email: fields.get("email"),
-          ...(role === "student" ? { dateOfBirth: fields.get("dateOfBirth") } : {}),
+          ...(role === "student" ? {
+            dateOfBirth: fields.get("dateOfBirth"),
+            ...(netid ? { netid } : {}),
+          } : {}),
         } };
     const saved = await action.run(
-      () => api(accountsPath, { method: "POST", body: { username, password, role, profile } }),
+      () => {
+        const password = takePassword(form);
+        return api(accountsPath, { method: "POST", body: { username, password, role, profile } });
+      },
       `Created the account for ${username}.`,
     );
     if (saved) {
@@ -135,7 +144,16 @@ function CreateAccount({ onChange }: { onChange: () => void }) {
               <label>First name<input name="firstName" required maxLength={maxName} /></label>
               <label>Last name<input name="lastName" required maxLength={maxName} /></label>
               <label>Email<input name="email" type="email" required maxLength={role === "student" ? 50 : 255} /></label>
-              {role === "student" && <label>Date of birth<input name="dateOfBirth" type="date" required /></label>}
+              {role === "student" && (
+                <>
+                  <label>Date of birth<input name="dateOfBirth" type="date" required /></label>
+                  <label>
+                    NetID (optional)
+                    <input name="netid" autoCapitalize="none" spellCheck={false} pattern="[a-z]{2}[0-9]{4}" />
+                    <span className="small muted">Use two lowercase letters followed by four digits.</span>
+                  </label>
+                </>
+              )}
             </>
           )}
           <label>
@@ -175,9 +193,12 @@ export function RegistrarAccounts() {
   async function saveReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!reset) return;
-    const password = takePassword(event.currentTarget);
+    const form = event.currentTarget;
     const saved = await action.run(
-      () => api(`${accountsPath}/${reset.user_id}/password`, { method: "POST", body: { password } }),
+      () => {
+        const password = takePassword(form);
+        return api(`${accountsPath}/${reset.user_id}/password`, { method: "POST", body: { password } });
+      },
       `Changed the password for ${reset.username}. The user must sign in again.`,
     );
     if (saved) {

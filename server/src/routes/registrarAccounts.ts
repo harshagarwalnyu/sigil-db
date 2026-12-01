@@ -1,8 +1,8 @@
 import bcrypt from "bcryptjs";
 import { Router, type Request } from "express";
-import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type { PoolConnection, ProcedureCallPacket, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
-import { audit, nextIds, query, withActor, withLock } from "../db.js";
+import { query, withActor } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 
 export const accountsRouter = Router();
@@ -25,6 +25,7 @@ const student = z.object({
   firstName: text(25),
   lastName: text(25),
   email: z.string().trim().email().max(50),
+  netid: z.string().length(6).regex(/^[a-z]{2}[0-9]{4}$/, "Use two lowercase letters followed by four digits.").optional(),
   dateOfBirth: z.iso.date().refine(
     (value) => value >= "1000-01-01" && value <= new Date().toISOString().slice(0, 10),
     "Enter a valid date of birth that is today or earlier.",
@@ -61,7 +62,7 @@ function registrar(req: Request) {
   return { userId, universityId };
 }
 
-async function accountTransaction<T>(db: PoolConnection, write: () => Promise<T>): Promise<T> {
+async function accountTransaction<T>(db: PoolConnection, missing: string, write: () => Promise<T>): Promise<T> {
   try {
     await db.beginTransaction();
     const result = await write();
@@ -70,10 +71,14 @@ async function accountTransaction<T>(db: PoolConnection, write: () => Promise<T>
   } catch (error) {
     await db.rollback().catch(() => db.destroy());
     if (error instanceof HttpError) throw error;
-    const code = (error as { code?: string }).code;
-    if (code === "ER_DUP_ENTRY") throw new HttpError(409, "Account or profile is already in use.");
-    // MySQL errors can include bound values. Keep the error code for diagnosis.
-    throw Object.assign(new Error("Account write failed"), { code });
+    const { code, errno, sqlState } = error as { code?: string; errno?: number; sqlState?: string };
+    if (sqlState === "45000") {
+      if (errno === 51003) throw new HttpError(403, "You do not have access to this page");
+      if (errno === 51004) throw new HttpError(404, missing);
+      if (errno === 51009) throw new HttpError(409, "Account or profile is already in use.");
+    }
+    // MySQL errors can include bound values. Keep only diagnostic codes.
+    throw Object.assign(new Error("Account write failed"), { code, errno });
   }
 }
 
@@ -94,8 +99,8 @@ accountsRouter.get("/", asyncHandler(async (req, res) => {
 }));
 
 const profiles = {
-  student: { table: "STUDENT", key: "student_id" },
-  instructor: { table: "INSTRUCTOR", key: "instructor_id" },
+  student: { table: "STUDENT", key: "student_id", createAccount: "CALL create_student_account(?, ?, ?, ?)" },
+  instructor: { table: "INSTRUCTOR", key: "instructor_id", createAccount: "CALL create_instructor_account(?, ?, ?, ?)" },
 } as const;
 
 accountsRouter.get("/profiles", asyncHandler(async (req, res) => {
@@ -115,69 +120,49 @@ accountsRouter.get("/profiles", asyncHandler(async (req, res) => {
 }));
 
 accountsRouter.post("/", asyncHandler(async (req, res) => {
-  const actor = registrar(req);
+  const { userId: actorId } = registrar(req);
   const body = parse(CreateBody, req.body ?? {});
   const hash = await bcrypt.hash(body.password, 10);
-  const { table, key } = profiles[body.role];
-  const userId = await withActor(actor.userId, (db) => {
-    const createAccount = () => accountTransaction(db, async () => {
+  const userId = await withActor(actorId, (db) =>
+    accountTransaction(db, "Profile not found.", async () => {
       let profileId: number;
       if ("id" in body.profile) {
-        const [rows] = await db.query<RowDataPacket[]>(
-          `SELECT ${key} FROM ${table} WHERE ${key} = ? AND university_id = ? FOR UPDATE`,
-          [body.profile.id, actor.universityId],
-        );
-        if (!rows.length) throw new HttpError(404, "Profile not found.");
         profileId = body.profile.id;
       } else {
         const { firstName, lastName, email } = body.profile.create;
         if (body.role === "student") {
-          [profileId] = await nextIds(db, "STUDENT");
           await db.query(
-            "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) VALUES (?, ?, ?, ?, ?, ?)",
-            [profileId, actor.universityId, firstName, lastName, email, body.profile.create.dateOfBirth],
+            "CALL create_student_profile(?, ?, ?, ?, ?, ?, @account_profile_id)",
+            [actorId, firstName, lastName, email, body.profile.create.dateOfBirth, body.profile.create.netid ?? null],
           );
         } else {
-          const [result] = await db.query<ResultSetHeader>(
-            "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) VALUES (?, ?, ?, ?)",
-            [actor.universityId, firstName, lastName, email],
+          await db.query(
+            "CALL create_instructor_profile(?, ?, ?, ?, @account_profile_id)",
+            [actorId, firstName, lastName, email],
           );
-          profileId = result.insertId;
         }
-        await audit(actor.userId, `${body.role}_created`, table, profileId, { universityId: actor.universityId }, db);
+        const [[created]] = await db.query<(RowDataPacket & { id: number })[]>("SELECT @account_profile_id AS id");
+        profileId = created!.id;
       }
-      const [result] = await db.query<ResultSetHeader>(
-        "INSERT INTO APP_USER (username, password_hash, role, student_id, instructor_id) VALUES (?, ?, ?, ?, ?)",
-        [body.username, hash, body.role, body.role === "student" ? profileId : null, body.role === "instructor" ? profileId : null],
+      const [[rows]] = await db.query<ProcedureCallPacket<(RowDataPacket & { user_id: number })[]>>(
+        profiles[body.role].createAccount,
+        [actorId, body.username, hash, profileId],
       );
-      await audit(actor.userId, "account_created", "APP_USER", result.insertId, { universityId: actor.universityId, profileId, role: body.role }, db);
-      return result.insertId;
-    });
-    // Keep the ID lock until the transaction commits, so the next allocation sees the new student.
-    return body.role === "student" && "create" in body.profile
-      ? withLock(db, "sigil-ids:student", createAccount)
-      : createAccount();
-  });
+      return rows[0]!.user_id;
+    }),
+  );
   res.status(201).json({ userId, username: body.username });
 }));
 
 async function updateAccount(req: Request, hash?: string) {
-  const actor = registrar(req);
+  const { userId: actorId } = registrar(req);
   const { userId } = parse(UserParams, req.params);
-  await withActor(actor.userId, (db) => accountTransaction(db, async () => {
-    const [rows] = await db.query<RowDataPacket[]>(
-      `SELECT a.user_id, a.failed_logins, a.locked_until ${scopedAccounts} AND a.user_id = ? FOR UPDATE`,
-      [actor.universityId, actor.universityId, userId],
-    );
-    const target = rows[0];
-    if (!target) throw new HttpError(404, "Account not found.");
-    if (hash) {
-      await db.query("UPDATE APP_USER SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE user_id = ?", [hash, target.user_id]);
+  await withActor(actorId, (db) => accountTransaction(db, "Account not found.", async () => {
+    if (hash !== undefined) {
+      await db.query("CALL reset_account_password(?, ?, ?)", [actorId, userId, hash]);
     } else {
-      if (target.failed_logins === 0 && target.locked_until === null) return;
-      await db.query("UPDATE APP_USER SET failed_logins = 0, locked_until = NULL WHERE user_id = ?", [target.user_id]);
+      await db.query("CALL unlock_account(?, ?)", [actorId, userId]);
     }
-    await audit(actor.userId, hash ? "account_password_reset" : "account_unlocked", "APP_USER", target.user_id, { universityId: actor.universityId }, db);
   }));
 }
 

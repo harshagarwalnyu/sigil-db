@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
+import type { ResultSetHeader } from "mysql2/promise";
 import { z } from "zod";
 import { config } from "./config.js";
 import { audit, pool, query } from "./db.js";
@@ -182,17 +183,20 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
         if (row) {
           // Count the miss; on the Nth miss in a row, lock the account and reset the count.
           // (MySQL applies SET left to right, so locked_until reads the old count.)
-          await query(
+          const [missed] = await pool.query<ResultSetHeader>(
             `UPDATE APP_USER
              SET locked_until = IF(failed_logins + 1 >= ?, NOW() + INTERVAL ? MINUTE, locked_until),
                  failed_logins = IF(failed_logins + 1 >= ?, 0, failed_logins + 1)
-             WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= NOW())`,
-            [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id],
+             WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY)
+               AND (locked_until IS NULL OR locked_until <= NOW())`,
+            [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id, row.password_hash],
           );
+          if (missed.affectedRows === 0) throw new HttpError(401, "Wrong username or password");
           const [now] = await query<{ locked: number }>(
-            "SELECT locked_until > NOW() AS locked FROM APP_USER WHERE user_id = ?",
-            [row.user_id],
+            "SELECT locked_until > NOW() AS locked FROM APP_USER WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY)",
+            [row.user_id, row.password_hash],
           );
+          if (!now) throw new HttpError(401, "Wrong username or password");
           await audit(null, now?.locked ? "login_locked" : "login_failed", "APP_USER", row.user_id);
           if (now?.locked) throw lockedError(config.lockoutMinutes * 60);
         } else if (ghostMiss(ghost!)) throw lockedError(config.lockoutMinutes * 60);
@@ -212,12 +216,13 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       // Record the login first: if this fails, the request fails before any
       // signed-in session exists, so a failed login never leaves a valid cookie.
       // Only if no parallel request locked the account while bcrypt was running.
-      const [cleared] = await pool.query(
+      const [cleared] = await pool.query<ResultSetHeader>(
         `UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL
-         WHERE user_id = ? AND (locked_until IS NULL OR locked_until <= NOW())`,
-        [user.userId],
+         WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY)
+           AND (locked_until IS NULL OR locked_until <= NOW())`,
+        [user.userId, row.password_hash],
       );
-      if ((cleared as { affectedRows: number }).affectedRows !== 1) throw lockedError(config.lockoutMinutes * 60);
+      if (cleared.affectedRows === 0) throw new HttpError(401, "Wrong username or password");
       await audit(user.userId, "login_succeeded", "APP_USER", user.userId);
       // New session id on login (prevents session fixation).
       await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));

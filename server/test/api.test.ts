@@ -1,7 +1,9 @@
 // API + database tests. Needs a MySQL loaded with `npm run db:setup` and DB_* env vars.
 // They change data (lockouts, a publication), so run them on a throwaway database.
+import bcrypt from "bcryptjs";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { gradeCsvTemplate } from "../../client/src/pages/GradeCsvImport";
 import { createApp } from "../src/app.js";
 import { pool, query } from "../src/db.js";
 import { deliverNotifications, expireProofs } from "../src/jobs.js";
@@ -65,6 +67,42 @@ describe("sign-in", () => {
     expect(res.status).toBe(401);
     const [row] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'login_failed'");
     expect(Number(row!.n)).toBeGreaterThan(0);
+  });
+
+  it.each(["correct", "incorrect"])("rejects an in-flight %s password after the hash changes", async (attempt) => {
+    const username = "student4";
+    const [original] = await query<{ user_id: number; password_hash: string; failed_logins: number; last_login_at: string | null }>(
+      "SELECT user_id, password_hash, failed_logins, last_login_at FROM APP_USER WHERE username = ?",
+      [username],
+    );
+    const { user_id, password_hash, failed_logins, last_login_at } = original!;
+    const loginAudits = () => query(
+      "SELECT audit_id FROM AUDIT_LOG WHERE entity = 'APP_USER' AND entity_id = ? AND action LIKE 'login_%' ORDER BY audit_id",
+      [user_id],
+    );
+    const before = await loginAudits();
+    const compare = bcrypt.compare.bind(bcrypt);
+    const paused = vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (candidate, hash) => {
+      expect(hash).toBe(password_hash);
+      // Change only the case of one bcrypt character to catch collation-insensitive comparisons.
+      const changedHash = hash.slice(0, 7) + hash.slice(7).replace(/[A-Za-z]/, (letter) =>
+        letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase(),
+      );
+      await query("UPDATE APP_USER SET password_hash = ? WHERE user_id = ?", [changedHash, user_id]);
+      return compare(candidate, hash);
+    });
+    try {
+      const password = attempt === "correct" ? demoPassword(username) : "wrong-password";
+      const res = await request(app).post("/api/auth/login").send({ username, password }).expect(401);
+      expect(paused).toHaveBeenCalledOnce();
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(await loginAudits()).toEqual(before);
+      expect(await query("SELECT failed_logins, last_login_at FROM APP_USER WHERE user_id = ?", [user_id]))
+        .toEqual([{ failed_logins, last_login_at }]);
+    } finally {
+      paused.mockRestore();
+      await query("UPDATE APP_USER SET password_hash = ? WHERE user_id = ?", [password_hash, user_id]);
+    }
   });
 
   it("validates the body with a clear 400", async () => {
@@ -201,6 +239,29 @@ describe("registrar accounts", () => {
     ]);
     expect(JSON.stringify(events)).not.toContain(password);
     expect(JSON.stringify(events)).not.toContain(stored!.password_hash);
+  });
+
+  it("includes a newly created student's NetID in the CSV template for their course", async () => {
+    const registrar = await signIn("registrar1");
+    const make = (username: string, netid: string) => {
+      const body = newStudent(username);
+      return registrar.post(path).send({ ...body, profile: { create: { ...body.profile.create, netid } } });
+    };
+    await make("invalid_netid", "CL9876").expect(400);
+    const netid = "cl9876";
+    const { body } = await make("student_with_netid", netid).expect(201);
+    const duplicate = await make("duplicate_netid", netid).expect(409);
+    expect(duplicate.body.error).toBe("Account or profile is already in use.");
+    const [profile] = await query<{ student_id: number }>("SELECT student_id FROM APP_USER WHERE user_id = ?", [body.userId]);
+    const courseId = 11;
+    await query("INSERT INTO ENROLLMENT (student_id, course_id, enrolled_at) VALUES (?, ?, NOW())", [profile!.student_id, courseId]);
+    try {
+      const instructor = await signIn("instructor1");
+      const roster = await instructor.get(`/api/instructor/courses/${courseId}/roster`).expect(200);
+      expect(gradeCsvTemplate(roster.body.roster).split("\r\n")).toContain(`${netid},`);
+    } finally {
+      await query("DELETE FROM ENROLLMENT WHERE student_id = ? AND course_id = ?", [profile!.student_id, courseId]);
+    }
   });
 
   it("links an existing student profile and creates a new instructor profile", async () => {

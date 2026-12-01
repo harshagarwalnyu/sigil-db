@@ -58,7 +58,7 @@ export async function withLock<T>(db: PoolConnection, name: string, fn: () => Pr
   }
 }
 
-const idColumns = { GRADE: "grade_id", DISCLOSURE_PROOF: "proof_id", VERIFIER: "verifier_id", STUDENT: "student_id" };
+const idColumns = { GRADE: "grade_id", DISCLOSURE_PROOF: "proof_id", VERIFIER: "verifier_id" };
 
 // Next unused ids for a table whose ids the app assigns. Call inside withLock.
 export async function nextIds(db: PoolConnection, table: keyof typeof idColumns, count = 1): Promise<number[]> {

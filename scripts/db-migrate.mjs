@@ -67,7 +67,19 @@ export async function migrateDatabase(cfg = dbConfig()) {
     }
     await db.query("DROP VIEW IF EXISTS my_roster");
     await db.query(roster);
-    console.log("Course catalog and roster schema are current.");
+    // Registrar account routines (PR #30). Each one is DROP IF EXISTS + CREATE, so this is idempotent.
+    // DROP PROCEDURE revokes EXECUTE, so re-grant role_app where the optional SQL roles are installed.
+    const accountStatements = schemaStatements("sql/02_advanced/accounts.sql");
+    const accountRoutines = new Set(accountStatements.map((s) => /^CREATE PROCEDURE (\w+)/i.exec(sqlCode(s))?.[1]).filter(Boolean));
+    for (const statement of accountStatements) await db.query(statement);
+    if (submissionGrant) {
+      const grants = schemaStatements("sql/05_security/grants.sql").map(sqlCode).filter((s) => {
+        const name = /^GRANT EXECUTE ON PROCEDURE sigil\.(\w+) TO role_app$/i.exec(s)?.[1];
+        return name && accountRoutines.has(name);
+      });
+      for (const grant of grants) await db.query(grant);
+    }
+    console.log("Course catalog, roster and account routines are current.");
   } finally {
     // Closing the connection also releases the named lock, including on failure.
     await db.end();
