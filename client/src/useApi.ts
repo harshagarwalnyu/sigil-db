@@ -4,6 +4,7 @@ import { api, toApiError, type ApiError } from "./api";
 interface Result<T> {
   path: string;
   key: number; // the reloadKey of the request that produced this result
+  tick: number; // the reload() generation that produced this result
 
   data: T | null;
   error: ApiError | null;
@@ -19,7 +20,6 @@ interface Result<T> {
 export function useApi<T>(path: string | null, reloadKey = 0) {
   const [result, setResult] = useState<Result<T> | null>(null);
   const [tick, setTick] = useState(0);
-  const [fetchingPath, setFetchingPath] = useState<string | null>(null);
   // Keep the old result only for reload() of the same request; forget it on any other change.
   // This runs during render (not in an effect), so no frame ever shows the old answer.
   const [request, setRequest] = useState({ path, key: reloadKey });
@@ -29,21 +29,14 @@ export function useApi<T>(path: string | null, reloadKey = 0) {
   }
 
   useEffect(() => {
-    if (!path) {
-      setFetchingPath(null);
-      return;
-    }
+    if (!path) return;
     let cancelled = false;
-    setFetchingPath(path);
     api<T>(path)
       .then((data) => {
-        if (!cancelled) setResult({ path, key: reloadKey, data, error: null });
+        if (!cancelled) setResult({ path, key: reloadKey, tick, data, error: null });
       })
       .catch((e: unknown) => {
-        if (!cancelled) setResult({ path, key: reloadKey, data: null, error: toApiError(e) });
-      })
-      .finally(() => {
-        if (!cancelled) setFetchingPath((cur) => (cur === path ? null : cur));
+        if (!cancelled) setResult({ path, key: reloadKey, tick, data: null, error: toApiError(e) });
       });
     return () => {
       cancelled = true;
@@ -63,7 +56,9 @@ export function useApi<T>(path: string | null, reloadKey = 0) {
     error: current?.error?.message ?? null,
     apiError: current?.error ?? null,
     loading: path !== null && current === null,
-    refreshing: path !== null && current !== null && fetchingPath === path,
+    // True from the reload() call (same render) until the newer result arrives, so write
+    // controls that check it never re-enable against the old rows.
+    refreshing: current !== null && current.tick !== tick,
     reload,
   };
 }

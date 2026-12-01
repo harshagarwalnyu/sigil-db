@@ -131,6 +131,9 @@ export function CreateProof() {
     );
   }
 
+  const pickedGrades = (data?.grades ?? []).filter((g) => picked.has(g.grade_id));
+  const visibleIds = new Set(visibleGrades.map((g) => g.grade_id));
+  const hiddenPicked = pickedGrades.filter((g) => !visibleIds.has(g.grade_id)).length;
   const chosenOrgName =
     verifier === NEW
       ? orgName.trim() || "new organization"
@@ -279,11 +282,38 @@ export function CreateProof() {
             )}
             {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
             <div className="summary-box">
-              <span className="muted small">
-                {picked.size === 0
-                  ? "Select one or more sealed grades and an organization."
-                  : `Sharing ${picked.size} ${picked.size === 1 ? "grade" : "grades"}${chosenOrgName ? ` with ${chosenOrgName}` : ""} · expires ${expiryPreview}`}
-              </span>
+              <div className="muted small">
+                {picked.size === 0 ? (
+                  "Select one or more sealed grades and an organization."
+                ) : (
+                  <>
+                    {`Sharing ${picked.size} ${picked.size === 1 ? "grade" : "grades"}${chosenOrgName ? ` with ${chosenOrgName}` : ""} · expires ${expiryPreview}`}
+                    {/* Every selected grade is listed, also the ones the filter hides. */}
+                    <ul className="list" aria-label="Grades in this proof link">
+                      {pickedGrades.map((g) => (
+                        <li key={g.grade_id}>
+                          {g.course_code}: {g.title} ({g.term}) <strong>{g.letter_grade}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                    {hiddenPicked > 0 && (
+                      <p>
+                        {hiddenPicked} selected {hiddenPicked === 1 ? "grade is" : "grades are"} not shown by the filter.{" "}
+                        <button
+                          type="button"
+                          className="btn-link"
+                          onClick={() => {
+                            setGradeSearch("");
+                            setTermFilter("");
+                          }}
+                        >
+                          Show all grades
+                        </button>
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
               <button type="submit" disabled={action.busy}>
                 {action.busy ? "Creating proof link…" : "Create proof link"}
               </button>

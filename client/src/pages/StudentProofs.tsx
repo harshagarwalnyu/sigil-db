@@ -32,6 +32,8 @@ const statusClass: Record<Proof["link_status"], string> = {
   Outdated: "status-waiting",
 };
 
+const MAX_RECHECKS = 10; // about 5 minutes of 30-second clock ticks
+
 const TABS: ("All" | Proof["link_status"])[] = ["All", "Active", "Outdated", "Expired", "Revoked"];
 
 export function StudentProofs() {
@@ -41,18 +43,23 @@ export function StudentProofs() {
   const action = useAction();
   const now = useNow();
   // The server owns the link status. When a link's expiry time passes on this page, ask the
-  // server again (one time per link), so it moves to Expired without trusting the browser clock.
-  const recheckedIds = useRef(new Set<number>());
+  // server again, so the link moves to Expired without trusting the browser clock. If the
+  // server still says it is live (the clocks differ a little), ask again at the next clock
+  // tick (30 s), at most MAX_RECHECKS times per link.
+  const rechecks = useRef(new Map<number, { count: number; at: number }>());
   useEffect(() => {
     if (!data || refreshing) return;
-    const due = data.proofs.filter(
-      (p) =>
-        (p.link_status === "Active" || p.link_status === "Outdated") &&
-        !recheckedIds.current.has(p.proof_id) &&
-        (parseUtcMs(p.expires_at) ?? Infinity) <= now,
-    );
+    const due = data.proofs.filter((p) => {
+      if (p.link_status !== "Active" && p.link_status !== "Outdated") return false;
+      if ((parseUtcMs(p.expires_at) ?? Infinity) > now) return false;
+      const seen = rechecks.current.get(p.proof_id);
+      return !seen || (seen.count < MAX_RECHECKS && seen.at < now);
+    });
     if (due.length === 0) return;
-    for (const p of due) recheckedIds.current.add(p.proof_id);
+    for (const p of due) {
+      const seen = rechecks.current.get(p.proof_id);
+      rechecks.current.set(p.proof_id, { count: (seen?.count ?? 0) + 1, at: now });
+    }
     reload();
   }, [data, now, refreshing, reload]);
 
