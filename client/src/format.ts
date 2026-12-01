@@ -85,7 +85,7 @@ export function computeGpa(rows: { letter_grade: string | null; credit_hours: nu
   let credits = 0;
   for (const r of rows) {
     if (!r.letter_grade) continue;
-    const pts = GRADE_POINTS_X100[r.letter_grade];
+    const pts = GRADE_POINTS_X100[r.letter_grade.trim().toUpperCase()]; // MySQL compares grades case-insensitively
     if (pts === undefined) continue;
     const ch = Number(r.credit_hours);
     if (!Number.isInteger(ch) || ch <= 0) continue; // credit_hours is a positive INT

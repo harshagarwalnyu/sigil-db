@@ -35,7 +35,7 @@ const statusClass: Record<Proof["link_status"], string> = {
 const TABS: ("All" | Proof["link_status"])[] = ["All", "Active", "Outdated", "Expired", "Revoked"];
 
 export function StudentProofs() {
-  const { data, apiError, loading, reload } = useApi<{ proofs: Proof[] }>("/student/proofs");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ proofs: Proof[] }>("/student/proofs");
   const [tab, setTab] = useState<"All" | Proof["link_status"]>("All");
   const [search, setSearch] = useState("");
   const action = useAction();
@@ -191,7 +191,7 @@ export function StudentProofs() {
                               busyLabel="Revoking…"
                               question="Stop this proof link? You cannot undo this action."
                               danger
-                              disabled={action.busy}
+                              disabled={action.busy || refreshing}
                               onConfirm={() => revoke(p.proof_id)}
                             />
                           )}

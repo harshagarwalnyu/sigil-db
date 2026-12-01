@@ -28,7 +28,7 @@ interface Published {
 }
 
 export function RegistrarPublish() {
-  const { data, apiError, loading, reload } = useApi<{ terms: Term[] }>("/registrar/publish");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ terms: Term[] }>("/registrar/publish");
   const [result, setResult] = useState<Published | null>(null);
   const action = useAction();
 
@@ -93,7 +93,7 @@ export function RegistrarPublish() {
                           confirmLabel="Yes, seal and publish"
                           busyLabel="Publishing…"
                           question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? You cannot change sealed grades.`}
-                          disabled={action.busy}
+                          disabled={action.busy || refreshing}
                           onConfirm={() => publish(t.term, Number(t.unpublished), (t.latest_version ?? 0) + 1)}
                         />
                       ) : (

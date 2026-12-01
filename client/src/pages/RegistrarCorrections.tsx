@@ -107,7 +107,7 @@ function Review({
 }
 
 export function RegistrarCorrections() {
-  const { data, apiError, loading, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ pending: Req[]; decided: Req[] }>("/registrar/corrections");
   const [message, setMessage] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<number, string>>({});
   const [decisionFilter, setDecisionFilter] = useState("");
@@ -154,7 +154,7 @@ export function RegistrarCorrections() {
                     r={r}
                     comment={comments[r.request_id] ?? ""}
                     setComment={(text) => setComments((all) => ({ ...all, [r.request_id]: text }))}
-                    locked={deciding || loading}
+                    locked={deciding || loading || refreshing}
                     setDeciding={setDeciding}
                     onDone={(m) => {
                       setMessage(m);

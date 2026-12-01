@@ -75,6 +75,7 @@ export function CreateProof() {
     setLink(null);
     setCopied(null);
     action.clear();
+    reload(); // a new organization from the last link is now in the list
   }
 
   async function onSubmit(e: FormEvent) {

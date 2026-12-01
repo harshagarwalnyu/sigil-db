@@ -33,7 +33,7 @@ const kindLabel: Record<Notification["kind"], string> = {
 };
 
 export function Notifications() {
-  const { data, apiError, loading, reload } = useApi<{ notifications: Notification[] }>("/student/notifications");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ notifications: Notification[] }>("/student/notifications");
   const [busy, setBusy] = useState(false);
   const [markError, setMarkError] = useState<ApiError | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -75,7 +75,7 @@ export function Notifications() {
             </button>
           )}
           {unread > 0 && (
-            <button type="button" className="btn-secondary" onClick={markAllRead} disabled={busy}>
+            <button type="button" className="btn-secondary" onClick={markAllRead} disabled={busy || refreshing}>
               {busy ? "Marking…" : "Mark all read"}
             </button>
           )}
@@ -168,10 +168,12 @@ export function ProofViews() {
 
 // Contact phone numbers (STUDENT_PHONE): list, add and delete the student's own numbers.
 export function Phones() {
-  const { data, apiError, loading, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ phones: { phone_number: string }[] }>("/student/phones");
   const [phone, setPhone] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
   const action = useAction();
+  // Locked until the list reloads, so a deleted number cannot be deleted again.
+  const locked = action.busy || refreshing;
   if (apiError?.status === 404) return null;
 
   async function add(e: FormEvent) {
@@ -216,10 +218,10 @@ export function Phones() {
           placeholder="Example: 917-555-0123"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
-          disabled={action.busy || !data}
+          disabled={locked || !data}
           required
         />
-        <button type="submit" disabled={action.busy || !data || phone.trim() === ""}>
+        <button type="submit" disabled={locked || !data || phone.trim() === ""}>
           {action.busy ? "Saving…" : "Add number"}
         </button>
       </form>
@@ -245,7 +247,7 @@ export function Phones() {
                   busyLabel="Deleting…"
                   question={`Delete ${p.phone_number}?`}
                   danger
-                  disabled={action.busy}
+                  disabled={locked}
                   onConfirm={() => remove(p.phone_number)}
                 />
               </li>

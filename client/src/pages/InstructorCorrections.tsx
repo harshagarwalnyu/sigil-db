@@ -45,7 +45,7 @@ const statusClass: Record<Request["status"], string> = {
 const statusWord: Record<Request["status"], string> = { draft: "Draft", pending: "Waiting for registrar", approved: "Approved", rejected: "Rejected" };
 
 export function InstructorCorrections() {
-  const { data, apiError, loading, reload } = useApi<{ grades: SealedGrade[]; requests: Request[] }>("/instructor/corrections");
+  const { data, apiError, loading, refreshing, reload } = useApi<{ grades: SealedGrade[]; requests: Request[] }>("/instructor/corrections");
   const [gradeId, setGradeId] = useState("");
   const [letter, setLetter] = useState("");
   const [reason, setReason] = useState("");
@@ -53,6 +53,8 @@ export function InstructorCorrections() {
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const action = useAction();
+  // Keep the form locked until the list reloads, so a grade that now has a pending request is not sent again.
+  const locked = action.busy || refreshing;
 
   const selected = data?.grades.find((g) => String(g.grade_id) === gradeId);
 
@@ -109,7 +111,7 @@ export function InstructorCorrections() {
                     Grade to correct
                     <select
                       value={gradeId}
-                      disabled={action.busy}
+                      disabled={locked}
                       onChange={(e) => {
                         setGradeId(e.target.value);
                         setLetter(""); // the old choice may equal the new current grade
@@ -131,7 +133,7 @@ export function InstructorCorrections() {
                     </label>
                     <label>
                       Corrected grade
-                      <select value={letter} disabled={action.busy} onChange={(e) => setLetter(e.target.value)}>
+                      <select value={letter} disabled={locked} onChange={(e) => setLetter(e.target.value)}>
                         <option value="">Select…</option>
                         {LETTERS.filter((l) => l !== selected?.letter_grade).map((l) => (
                           <option key={l} value={l}>
@@ -143,7 +145,7 @@ export function InstructorCorrections() {
                   </div>
                   <label>
                     Reason (the student sees the reason in the grade history)
-                    <textarea value={reason} disabled={action.busy} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
+                    <textarea value={reason} disabled={locked} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
                   </label>
                   {formError && (
                     <StatusBanner kind="error" onDismiss={() => setFormError(null)}>
@@ -152,14 +154,14 @@ export function InstructorCorrections() {
                   )}
                   {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
                   <div className="share-buttons">
-                    <button type="submit" disabled={action.busy}>
+                    <button type="submit" disabled={locked}>
                       {action.busy ? "Sending…" : "Send request"}
                     </button>
                     {(gradeId || letter || reason) && (
                       <button
                         type="button"
                         className="btn-secondary"
-                        disabled={action.busy}
+                        disabled={locked}
                         onClick={() => {
                           setGradeId("");
                           setLetter("");

@@ -14,12 +14,19 @@ interface Result<T> {
 // (e.g. a new registry filter or proof token) an older answer is never shown.
 // When reload() runs for the same path, existing data stays visible while refreshing
 // so lists and tables update in place without flashing a skeleton.
-// A new `reloadKey` is a new request (e.g. checking a proof again): the old answer is
-// hidden until the new one arrives, so a stale verdict is never shown as current.
+// A new path or `reloadKey` is a new request (e.g. checking a proof again, or going Back
+// to an earlier proof): the old answer is dropped, so a stale verdict is never shown.
 export function useApi<T>(path: string | null, reloadKey = 0) {
   const [result, setResult] = useState<Result<T> | null>(null);
   const [tick, setTick] = useState(0);
   const [fetchingPath, setFetchingPath] = useState<string | null>(null);
+  // Keep the old result only for reload() of the same request; forget it on any other change.
+  // This runs during render (not in an effect), so no frame ever shows the old answer.
+  const [request, setRequest] = useState({ path, key: reloadKey });
+  if (request.path !== path || request.key !== reloadKey) {
+    setRequest({ path, key: reloadKey });
+    setResult(null);
+  }
 
   useEffect(() => {
     if (!path) {
