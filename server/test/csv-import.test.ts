@@ -40,14 +40,6 @@ describe("parseGradeCsv", () => {
     expect(r.errors[0]).toMatch(/Row 2: has 3 cells/);
   });
 
-  it("skips template rows that are left without a grade", () => {
-    expect(parseGradeCsv("netid,letter_grade\noh0001,\nlk0002, \n", roster)).toEqual({ grades: [], errors: [] });
-    expect(parseGradeCsv("netid,letter_grade\noh0001,b+\nlk0002,", roster)).toEqual({
-      grades: [{ student_id: 1, letter_grade: "B+" }],
-      errors: [],
-    });
-  });
-
   it("refuses more rows than the drafts API accepts", () => {
     const rows = Array.from({ length: MAX_ROWS + 1 }, () => "oh0001,A").join("\n");
     expect(parseGradeCsv(`netid,letter_grade\n${rows}`, roster).errors[0]).toMatch(/limit is 500/);

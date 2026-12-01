@@ -159,7 +159,6 @@ export function Phones() {
   }
 
   async function remove(number: string) {
-    setInputError(null);
     const ok = await action.run(
       () => api("/student/phones/delete", { method: "POST", body: { phone_number: number } }),
       `Deleted ${formatPhone(number)}.`,

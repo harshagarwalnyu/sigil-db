@@ -94,9 +94,7 @@ export function parseGradeCsv(text: string, roster: RosterRow[]) {
     // A row with more or fewer cells than the header could put a grade in the wrong column.
     if (cells.length !== header.length) return errors.push(`Row ${row}: has ${cells.length} cells, but the first row has ${header.length}.`);
     const netid = (cells[netidCol] ?? "").toLowerCase();
-    const letter = (cells[gradeCol] ?? "").trim().toUpperCase();
-    // The template lists every student with an empty grade; skip the rows left empty.
-    if (letter === "") return;
+    const letter = (cells[gradeCol] ?? "").toUpperCase();
     const student = byNetid.get(netid);
     if (!student) return errors.push(`Row ${row}: NetID "${cells[netidCol] ?? ""}" is not on this roster.`);
     if (student.entry_state === "Submitted") return errors.push(`Row ${row}: ${netid} already has a final grade.`);
@@ -146,7 +144,7 @@ export function GradeCsvImport({ courseId, courseCode, roster, disabled, unsaved
     const { grades, errors } = parseGradeCsv(text, roster);
     if (errors.length > 0 || grades.length === 0) {
       onAbort();
-      setRowErrors(errors.length > 0 ? errors : ["The file has no rows with a letter grade."]);
+      setRowErrors(errors.length > 0 ? errors : ["The file has no grade rows."]);
       return;
     }
     const ok = await action.run(

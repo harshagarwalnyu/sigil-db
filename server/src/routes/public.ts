@@ -50,7 +50,7 @@ const CheckpointQuery = z.object({
     .regex(/^[1-9]\d{0,9}$/, "Must be a positive whole number")
     .refine((v) => Number(v) <= 2147483647, "Must be a positive whole number") // MySQL INT max
     .optional(),
-  term: z.string().trim().max(50, "is too long").optional(),
+  term: z.string().trim().max(50, "Is too long").optional(),
   // Comma list of checkpoint ids: the verifier asks only for the roots it needs.
   ids: z
     .string()
