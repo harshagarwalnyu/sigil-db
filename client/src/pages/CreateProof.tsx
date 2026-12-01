@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
 import { QrCode } from "../components/QrCode";
@@ -35,9 +36,10 @@ export function CreateProof() {
 
   // "Share this grade" on the grade history page links here with ?grade=<id>.
   // Preselect that grade once, if it is still one the student can share.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const wantedGrade = Number(params.get("grade"));
   const [preselected, setPreselected] = useState(false);
+  const [selectNote, setSelectNote] = useState<string | null>(null);
   useEffect(() => {
     if (!data || preselected) return;
     setPreselected(true);
@@ -79,6 +81,13 @@ export function CreateProof() {
     setPicked(new Set());
     setGradeSearch("");
     setTermFilter("");
+    setSelectNote(null);
+    // A new proof starts blank, also after a page reload.
+    if (params.has("grade")) {
+      const next = new URLSearchParams(params);
+      next.delete("grade");
+      setParams(next, { replace: true });
+    }
     setVerifier("");
     setOrgName("");
     setOrgEmail("");
@@ -125,9 +134,12 @@ export function CreateProof() {
             <a className="btn btn-secondary" href={link} target="_blank" rel="noreferrer">
               Open as a verifier
             </a>
-            <button type="button" className="btn-secondary" onClick={resetForm}>
-              Create another link
-            </button>
+            <ConfirmButton
+              label="Create another link"
+              confirmLabel="Yes, create another"
+              question="Sigil shows this link only one time. Copy it before you continue. You cannot see it again."
+              onConfirm={resetForm}
+            />
             <span className="muted" role="status">
               {copied ?? ""}
             </span>
@@ -204,18 +216,37 @@ export function CreateProof() {
                 <button
                   type="button"
                   className="btn-link"
-                  onClick={() =>
-                    setPicked(new Set([...new Set([...picked, ...visibleGrades.map((g) => g.grade_id)])].slice(0, MAX_GRADES)))
-                  }
+                  onClick={() => {
+                    const all = [...new Set([...picked, ...visibleGrades.map((g) => g.grade_id)])];
+                    const skipped = Math.max(0, all.length - MAX_GRADES);
+                    setPicked(new Set(all.slice(0, MAX_GRADES)));
+                    setSelectNote(
+                      skipped > 0
+                        ? `${skipped} shown ${skipped === 1 ? "grade is" : "grades are"} not selected. A link holds up to ${MAX_GRADES} grades.`
+                        : null,
+                    );
+                  }}
                 >
                   Select shown
                 </button>
                 {picked.size > 0 && (
-                  <button type="button" className="btn-link" onClick={() => setPicked(new Set())}>
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => {
+                      setPicked(new Set());
+                      setSelectNote(null);
+                    }}
+                  >
                     Clear
                   </button>
                 )}
                 <span className="muted">{picked.size} selected</span>
+                {selectNote && (
+                  <span className="error" role="alert">
+                    {selectNote}
+                  </span>
+                )}
                 {d.grades.length > MAX_GRADES && (
                   <span className="muted">A link holds up to {MAX_GRADES} grades.</span>
                 )}
