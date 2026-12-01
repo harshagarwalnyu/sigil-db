@@ -35,7 +35,7 @@ The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and `S
 4. `npm run build`, then `npm start`, and open http://localhost:3000. For live reload while coding, run `npm run dev:server` and `npm run dev:client` in two terminals instead.
 
 Demo accounts (password is `<username>-demo`, e.g. `student1-demo`): `student1`-`student4`, `instructor1`-`instructor3`, `registrar1`-`registrar3`.
-Demo share link for the verifier: `/verify/demo-token-1`.
+Demo share link for the verifier: `/verify#t=demo-token-1`.
 
 ### Milestone 5 rubric map
 | Requirement | Where in the app |
@@ -54,10 +54,11 @@ Demo share link for the verifier: `/verify/demo-token-1`.
 
 ### Three-minute demo
 1. Open the site and pick **Try as student** (signs in as `student1`). The transcript shows sealed grades; Notifications lists published grades.
-2. Open **Verify a proof** with `/verify/demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
+2. Open **Verify a proof** with `/verify#t=demo-token-1`. The browser re-hashes each disclosed grade, walks the Merkle path to the root, finds that root in the registry and checks its Ed25519 signature. Only the grades in the proof are revealed.
 3. Open **Checkpoint registry** and find the same root (copy button on each row).
 4. Back on the student home, **Proof link activity** now shows that link being opened.
 5. **Share grades** (student): tick grades, pick an organization, get a share link (shown once, then only its fingerprint is kept) with a QR code. **My proof links** lists every link with its status and view count, and can revoke one.
+   Browsers keep the proof token in the URL fragment, so it stays out of request paths and router logs.
    **Contact phone numbers** (student home): add a number (up to 5) or delete one. This is the app's add/delete on `STUDENT_PHONE`.
 6. Sign in as `instructor1`: open **CS101-II** to enter grades (save drafts, then submit final), or use **Corrections** to ask for a corrected grade on a sealed one.
    **Import grades from a CSV file** (same page): select **Download CSV template**, fill in `letter_grade`, then select **Import CSV file**. The rows are saved as drafts.

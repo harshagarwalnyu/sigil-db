@@ -182,6 +182,41 @@ describe("proof verification", () => {
     expect(await count()).toBe(before + 1);
   });
 
+  it("returns the same proof by POST as by GET", async () => {
+    const legacy = await request(app).get("/api/public/proofs/demo-token-1");
+    const lookup = await request(app).post("/api/public/proofs/lookup").send({ token: "demo-token-1" });
+    expect(legacy.status).toBe(200);
+    expect(lookup.status).toBe(200);
+    expect(lookup.body).toEqual(legacy.body);
+    expect(lookup.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("accepts a signed-in browser's same-origin proof lookup", async () => {
+    const agent = await signIn("student1");
+    const lookup = await agent.post("/api/public/proofs/lookup")
+      .set("Host", "127.0.0.1")
+      .set("Sec-Fetch-Site", "same-origin")
+      .send({ token: "demo-token-1" });
+    expect(lookup.status).toBe(200);
+    expect(lookup.body.proof.status).toBe("Valid");
+  });
+
+  it("rejects missing, empty, and long proof lookup tokens", async () => {
+    const lookup = () => request(app).post("/api/public/proofs/lookup");
+    expect((await lookup()).status).toBe(400);
+    for (const body of [{}, { token: "" }, { token: "a".repeat(201) }]) {
+      const res = await lookup().send(body);
+      expect(res.status).toBe(400);
+      expect(res.headers["cache-control"]).toBe("no-store");
+    }
+  });
+
+  it("returns 404 for an unknown proof lookup token", async () => {
+    const res = await request(app).post("/api/public/proofs/lookup").send({ token: "not-a-real-token" });
+    expect(res.status).toBe(404);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
   it("returns a valid proof whose checkpoints carry real Ed25519 signatures", async () => {
     const res = await request(app).get("/api/public/proofs/demo-token-1");
     expect(res.status).toBe(200);

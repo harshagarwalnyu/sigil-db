@@ -4,6 +4,7 @@ import type { Role } from "../api";
 import { StatusBanner } from "../components/StatusBanner";
 import { useDocumentTitle } from "../components/useDocumentTitle";
 import { roleLabel, useDemoAccounts, useDemoLogin } from "../demo";
+import { proofLink } from "../proofLink";
 
 const roleBlurb: Record<Role, string> = {
   student: "See your transcript. Create a proof link for an employer.",
@@ -64,7 +65,7 @@ export function Landing() {
         <article className="role-card">
           <h3>Verify a sample proof</h3>
           <p className="muted">No account is necessary. This is what an employer sees.</p>
-          <Link className="btn btn-secondary" to="/verify/demo-token-1">
+          <Link className="btn btn-secondary" to={proofLink("demo-token-1")}>
             Open sample proof
           </Link>
         </article>
