@@ -30,6 +30,7 @@ The button creates the app, adds JawsDB MySQL, generates `SESSION_SECRET` and lo
 **Option 3: Without Docker** (Node.js 26 LTS and MySQL 8.4 installed):
 1. `npm install`
 2. Copy `.env.example` to `.env` and fill in your MySQL login.
+   MySQL 8.4 has binary logging on by default, so first run `SET GLOBAL log_bin_trust_function_creators = 1;` as root (or start mysqld with `--log-bin-trust-function-creators=1`). Without it, the stored functions fail with `ERROR 1418`.
 3. `npm run db:setup` (creates the `sigil` database and loads tables, triggers, procedures and seed data; no `mysql` client needed).
 4. `npm run build`, then `npm start`, and open http://localhost:3000. For live reload while coding, run `npm run dev:server` and `npm run dev:client` in two terminals instead.
 

@@ -189,22 +189,24 @@ REVOKE IF EXISTS UPDATE, DELETE ON sigil.PROOF_VIEW FROM role_app, role_develope
 CREATE USER IF NOT EXISTS 'sigil_admin'@'localhost' ACCOUNT LOCK;   -- DBA: local connections only
 CREATE USER IF NOT EXISTS 'sigil_app'@'%' ACCOUNT LOCK;             -- the Express server
 CREATE USER IF NOT EXISTS 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%' ACCOUNT LOCK;
-CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
-  'registrar1'@'%', 'registrar2'@'%', 'verifier1'@'%' ACCOUNT LOCK;
+CREATE USER IF NOT EXISTS 'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%',
+  'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%',
+  'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%', 'verifier1'@'%' ACCOUNT LOCK;
 
 GRANT role_dba TO 'sigil_admin'@'localhost';
 GRANT role_app TO 'sigil_app'@'%';
 GRANT role_developer TO 'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%';
-GRANT role_student TO 'student1'@'%', 'student2'@'%';
-GRANT role_instructor TO 'instructor1'@'%', 'instructor2'@'%';
-GRANT role_registrar TO 'registrar1'@'%', 'registrar2'@'%';
+GRANT role_student TO 'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%';
+GRANT role_instructor TO 'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%';
+GRANT role_registrar TO 'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%';
 GRANT role_verifier TO 'verifier1'@'%';
 
 -- Turn each account's role on automatically when it logs in.
 SET DEFAULT ROLE ALL TO 'sigil_admin'@'localhost', 'sigil_app'@'%',
   'dev_harsh'@'%', 'dev_khalid'@'%', 'dev_mohammad'@'%', 'dev_pratyush'@'%',
-  'student1'@'%', 'student2'@'%', 'instructor1'@'%', 'instructor2'@'%',
-  'registrar1'@'%', 'registrar2'@'%', 'verifier1'@'%';
+  'student1'@'%', 'student2'@'%', 'student3'@'%', 'student4'@'%',
+  'instructor1'@'%', 'instructor2'@'%', 'instructor3'@'%',
+  'registrar1'@'%', 'registrar2'@'%', 'registrar3'@'%', 'verifier1'@'%';
 
 -- Review what each role can do.
 SHOW GRANTS FOR role_app;

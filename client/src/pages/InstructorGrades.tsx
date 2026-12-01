@@ -68,7 +68,7 @@ export function InstructorGrades() {
     const grades = open
       .filter((s) => (entries[s.student_id] ?? null) !== s.draft_grade)
       .map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id] ?? null }));
-    if (await action.run(() => api(`/instructor/courses/${courseId}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students cannot see them."))
+    if (await action.run(() => api(`/instructor/courses/${encodeURIComponent(courseId ?? "")}/drafts`, { method: "PUT", body: { grades } }), "Drafts saved. Students cannot see them."))
       reload();
   }
 
@@ -76,7 +76,7 @@ export function InstructorGrades() {
     const grades = filled.map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id]! }));
     if (
       await action.run(
-        () => api(`/instructor/courses/${courseId}/submit`, { method: "POST", body: { grades } }),
+        () => api(`/instructor/courses/${encodeURIComponent(courseId ?? "")}/submit`, { method: "POST", body: { grades } }),
         `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the registrar publishes the term.`,
       )
     )

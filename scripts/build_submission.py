@@ -21,6 +21,8 @@ def main():
     parser.add_argument('--port', type=int, default=3306)
     parser.add_argument('--user', default='root')
     parser.add_argument('--ask-password', action='store_true')
+    parser.add_argument('--write-docs', action='store_true',
+        help='also regenerate docs/final-schema.md and docs/final-erd.mmd (off by default: the Milestone 4 versions are edited by hand)')
     args = parser.parse_args()
     if args.ask_password:
         os.environ['MYSQL_PWD'] = getpass.getpass('MySQL password: ')
@@ -90,8 +92,9 @@ def main():
         schema += [f'**{table}**('+', '.join(attrs)+')','']
     schema += ['The checkpoint and proof minimum-one-child relationships express valid published business objects. A proof may temporarily have zero selected grades during a transaction; is_proof_valid rejects an empty proof.','',
         'Normalization: ENROLLMENT and GRADE_DRAFT depend on their complete (student_id, course_id) key; phone numbers and disclosed grades use separate relations. University membership is derived through INSTRUCTOR rather than duplicated on COURSE. GPA and current-grade status remain derived.','']
-    (docs / 'final-schema.md').write_text('\n'.join(schema),encoding='utf-8')
-    (docs / 'final-erd.mmd').write_text('\n'.join(mermaid)+'\n',encoding='utf-8')
+    if args.write_docs:
+        (docs / 'final-schema.md').write_text('\n'.join(schema),encoding='utf-8')
+        (docs / 'final-erd.mmd').write_text('\n'.join(mermaid)+'\n',encoding='utf-8')
 
     # This is a real server export, including data, routines and triggers.
     mysql_path = Path(args.mysql)
