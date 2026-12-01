@@ -96,7 +96,8 @@ def main() -> None:
     inst = "(SELECT instructor_id FROM APP_USER WHERE username = 'instructor1')"
     allowed("instructor1", rows("CONCAT_WS('|', course_code, term, first_name, last_name)", "FROM my_roster"),
             root(rows("CONCAT_WS('|', c.course_code, c.term, s.first_name, s.last_name)",
-                      f"FROM ENROLLMENT e JOIN COURSE c ON c.course_id = e.course_id JOIN STUDENT s ON s.student_id = e.student_id WHERE c.instructor_id = {inst}")),
+                      f"FROM ENROLLMENT e JOIN COURSE c ON c.course_id = e.course_id JOIN STUDENT s ON s.student_id = e.student_id "
+                      f"WHERE c.instructor_id = {inst} AND e.dropped_at IS NULL")),
             "instructor1: my_roster has exactly their students")
     allowed("instructor1", rows("request_id", "FROM my_correction_requests"),
             root(rows("request_id", f"FROM CORRECTION_REQUEST WHERE instructor_id = {inst}")),
@@ -136,6 +137,11 @@ def main() -> None:
     allowed("sigil_app", "CALL expire_proofs();", label="sigil_app: call expire_proofs()")
     denied("sigil_app", "SELECT merkle_root_of(1);")
     denied("sigil_app", "CALL submit_original_grade(1, -1, 1, 1, 'A');")
+    invalid_batch = run(args, "sigil_app", pw["sigil_app"], "CALL submit_course_grades(1, -1, JSON_ARRAY());")
+    if invalid_batch.returncode and invalid_batch.stderr.startswith("ERROR 1644"):
+        print("ok   constraint  sigil_app: submit_course_grades rejects an invalid course")
+    else:
+        failures.append("sigil_app: submit_course_grades should run and reject an invalid course")
     allowed("sigil_app", "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, "
             "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB; "
             "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "
@@ -162,6 +168,38 @@ def main() -> None:
     allowed("sigil_app", "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
             "SELECT university_id, first_name, last_name, email FROM INSTRUCTOR WHERE FALSE;",
             label="sigil_app: create an instructor profile")
+    course_columns = "instructor_id, course_code, title, credit_hours, term, section, submission_deadline"
+    allowed("sigil_app", f"INSERT INTO COURSE ({course_columns}) SELECT {course_columns} FROM COURSE WHERE FALSE;",
+            label="sigil_app: create a course")
+    course_updates = course_columns.split(", ") + ["archived_at"]
+    allowed("sigil_app", "UPDATE COURSE SET " + ", ".join(f"{column}={column}" for column in course_updates)
+            + " WHERE course_id = -1;", label="sigil_app: edit and archive a course")
+    enrollment_columns = "student_id, course_id, enrolled_at"
+    allowed("sigil_app", f"INSERT INTO ENROLLMENT ({enrollment_columns}) "
+            f"SELECT {enrollment_columns} FROM ENROLLMENT WHERE FALSE;", label="sigil_app: enroll a student")
+    allowed("sigil_app", "UPDATE ENROLLMENT SET dropped_at=NOW() WHERE student_id=-1 AND course_id=-1; "
+            "UPDATE ENROLLMENT SET dropped_at=NULL, enrolled_at=NOW() WHERE student_id=-1 AND course_id=-1;",
+            label="sigil_app: drop and re-enroll a student")
+    allowed("sigil_app", "START TRANSACTION; "
+            f"INSERT INTO COURSE ({course_columns}) VALUES (1, UUID(), 'Security check', 1, 'Fall 2099', '001', NULL); "
+            "SET @course = LAST_INSERT_ID(); "
+            "SELECT c.course_id FROM COURSE c JOIN INSTRUCTOR i ON i.instructor_id=c.instructor_id "
+            "WHERE c.course_id=@course AND i.university_id=1 FOR UPDATE OF c; "
+            f"INSERT INTO ENROLLMENT ({enrollment_columns}) VALUES (1, @course, NOW()); "
+            "UPDATE ENROLLMENT SET dropped_at=NOW() WHERE student_id=1 AND course_id=@course; "
+            "UPDATE ENROLLMENT SET dropped_at=NULL, enrolled_at=NOW() WHERE student_id=1 AND course_id=@course; "
+            "ROLLBACK;", label="sigil_app: create, lock, enroll, drop and re-enroll with database guards")
+    denied("sigil_app", f"INSERT INTO COURSE (course_id, {course_columns}) "
+           f"SELECT course_id, {course_columns} FROM COURSE WHERE FALSE;")
+    denied("sigil_app", f"INSERT INTO COURSE (archived_at, {course_columns}) "
+           f"SELECT archived_at, {course_columns} FROM COURSE WHERE FALSE;")
+    denied("sigil_app", f"INSERT INTO ENROLLMENT ({enrollment_columns}, dropped_at) "
+           f"SELECT {enrollment_columns}, dropped_at FROM ENROLLMENT WHERE FALSE;")
+    denied("sigil_app", "UPDATE COURSE SET course_id=course_id WHERE course_id=-1;")
+    for column in ("student_id", "course_id"):
+        denied("sigil_app", f"UPDATE ENROLLMENT SET {column}={column} WHERE course_id=-1;")
+    for table in ("COURSE", "ENROLLMENT"):
+        denied("sigil_app", f"DELETE FROM {table} WHERE course_id=-1;")
     account_columns = "username, password_hash, role, student_id, instructor_id"
     allowed("sigil_app", f"INSERT INTO APP_USER ({account_columns}) SELECT {account_columns} FROM APP_USER WHERE FALSE;",
             label="sigil_app: create an account")
@@ -199,6 +237,13 @@ def main() -> None:
                "VALUES (-1, 1, 'Check', 'User', 'check@example.test', '2000-01-01');")
         denied(user, "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
                "VALUES (1, 'Check', 'User', 'check@example.test');")
+        denied(user, f"INSERT INTO COURSE ({course_columns}) SELECT {course_columns} FROM COURSE WHERE FALSE;")
+        denied(user, "UPDATE COURSE SET archived_at=NOW() WHERE course_id=-1;")
+        denied(user, f"INSERT INTO ENROLLMENT ({enrollment_columns}) "
+               f"SELECT {enrollment_columns} FROM ENROLLMENT WHERE FALSE;")
+        denied(user, "UPDATE ENROLLMENT SET dropped_at=NOW() WHERE course_id=-1;")
+        for table in ("COURSE", "ENROLLMENT"):
+            denied(user, f"DELETE FROM {table} WHERE course_id=-1;")
     allowed("sigil_app", "UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = -1;", label="sigil_app: revoke a proof")
     allowed("sigil_app", "UPDATE NOTIFICATION SET read_at = NOW(), sent_at = NULL, channel = NULL WHERE notification_id = -1;",
             label="sigil_app: mark notifications")
@@ -208,6 +253,7 @@ def main() -> None:
     denied("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash, supersedes_grade_id, change_reason) "
            "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash, grade_id, 'x' FROM GRADE WHERE FALSE;")
     denied("sigil_app", "DELETE FROM AUDIT_LOG WHERE audit_id = -1;")
+    denied("sigil_app", "UPDATE AUDIT_LOG SET action = 'check' WHERE audit_id = -1;")
     denied("sigil_app", "UPDATE DISCLOSURE_PROOF SET revoked_at = NULL WHERE proof_id = -1;")
     denied("sigil_app", "DROP TABLE GRADE;")
     denied("sigil_app", "DROP TABLE sessions;")

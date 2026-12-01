@@ -3,11 +3,11 @@
 -- NYU Tandon's current offering is the next course in the CS BS sample plan.
 INSERT INTO COURSE
     (course_id,instructor_id,course_code,title,credit_hours,term,section,submission_deadline)
-VALUES (11,1,'CS-UY 2124','Object Oriented Programming',4,'Fall 2026','001','2026-12-20 23:59:59');
+VALUES (11,1,'CS-UY 2124','Object Oriented Programming',4,'Fall 2026','001',NULL);
 INSERT INTO COURSE
     (course_id,instructor_id,course_code,title,credit_hours,term,section,submission_deadline)
 SELECT course_id+10,instructor_id,CONCAT(course_code,'-II'),
-       CONCAT(title,' II'),credit_hours,'Fall 2026','001','2026-12-20 23:59:59'
+       CONCAT(title,' II'),credit_hours,'Fall 2026','001',NULL
 FROM COURSE WHERE course_id BETWEEN 2 AND 10;
 UPDATE COURSE SET submission_deadline='2025-12-20 23:59:59' WHERE course_id<=10;
 UPDATE STUDENT SET netid=LOWER(CONCAT(SUBSTR(first_name,1,1),SUBSTR(last_name,1,1),LPAD(student_id,4,'0'))),
@@ -16,13 +16,12 @@ UPDATE DISCLOSURE_PROOF SET share_token=SHA2(CONCAT('demo-token-',proof_id),256)
     revoked_at=CASE WHEN status='revoked' THEN created_at ELSE NULL END;
 
 INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at)
-SELECT student_id,student_id,'2025-09-01 09:00:00' FROM STUDENT
-UNION ALL
 SELECT student_id,student_id+10,'2026-09-01 09:00:00' FROM STUDENT;
 INSERT INTO GRADE_DRAFT (student_id,course_id,letter_grade,saved_at)
 SELECT student_id,student_id+10,
        CASE WHEN student_id IN (1,2,6,10) THEN 'A' ELSE 'B+' END,
        '2026-11-08 15:00:00' FROM STUDENT;
+UPDATE COURSE SET submission_deadline='2026-12-20 23:59:59' WHERE course_id BETWEEN 11 AND 20;
 
 INSERT INTO CORRECTION_REQUEST
     (request_id,grade_id,instructor_id,proposed_letter_grade,change_reason,evidence_uri,
@@ -42,9 +41,11 @@ VALUES
 -- A multi-course transcript and selective disclosure: grade 14 stays hidden.
 INSERT INTO COURSE
     (course_id,instructor_id,course_code,title,credit_hours,term,submission_deadline)
-VALUES (21,1,'CS-UY 1134','Data Structures and Algorithms',4,'Spring 2026','2026-05-20 23:59:59'),
-       (22,1,'MA-UY 2314','Discrete Mathematics',4,'Spring 2026','2026-05-20 23:59:59');
-INSERT INTO ENROLLMENT VALUES (1,21,'2026-01-20 09:00:00'),(1,22,'2026-01-20 09:00:00');
+VALUES (21,1,'CS-UY 1134','Data Structures and Algorithms',4,'Spring 2026',NULL),
+       (22,1,'MA-UY 2314','Discrete Mathematics',4,'Spring 2026',NULL);
+INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at)
+VALUES (1,21,'2026-01-20 09:00:00'),(1,22,'2026-01-20 09:00:00');
+UPDATE COURSE SET submission_deadline='2026-05-20 23:59:59' WHERE course_id IN (21,22);
 INSERT INTO MERKLE_CHECKPOINT VALUES
     (11,1,'Spring 2026',1,
      SHA2(CONCAT(UNHEX(SHA2('13|1|21|A-|salt13',256)),UNHEX(SHA2('14|1|22|B+|salt14',256))),256),

@@ -28,7 +28,7 @@ studentRouter.get(
        JOIN COURSE_CONTEXT c ON c.course_id = e.course_id
        LEFT JOIN GRADE g ON g.student_id = e.student_id AND g.course_id = e.course_id
          AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)
-       WHERE e.student_id = ?
+       WHERE e.student_id = ? AND e.dropped_at IS NULL
        ORDER BY ${termOrder("c.term")}, c.course_code`,
       [studentId],
     );
@@ -199,7 +199,7 @@ studentRouter.get(
               CONCAT_WS(' ', i.first_name, i.last_name) AS instructor
        FROM ENROLLMENT e JOIN COURSE_CONTEXT c ON c.course_id = e.course_id
        JOIN INSTRUCTOR i ON i.instructor_id = c.instructor_id
-       WHERE e.student_id = ? AND e.course_id = ?`,
+       WHERE e.student_id = ? AND e.course_id = ? AND e.dropped_at IS NULL`,
       [studentId, courseId],
     );
     if (!course) throw new HttpError(404, "You are not enrolled in this course");

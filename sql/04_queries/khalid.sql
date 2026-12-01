@@ -14,7 +14,7 @@ FROM ENROLLMENT e JOIN COURSE_CONTEXT c ON c.course_id=e.course_id
 LEFT JOIN GRADE g ON g.student_id=e.student_id AND g.course_id=e.course_id
   AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id=g.grade_id)
 LEFT JOIN MERKLE_CHECKPOINT mc ON mc.checkpoint_id=g.checkpoint_id
-WHERE e.student_id=@student_id AND (@term IS NULL OR c.term=@term)
+WHERE e.student_id=@student_id AND e.dropped_at IS NULL AND (@term IS NULL OR c.term=@term)
 ORDER BY c.term,c.course_code;
 
 -- S2b. Credit-weighted GPA: current versions only; no grade means no GPA credit.
@@ -36,7 +36,7 @@ FROM current_grades;
 -- S2c. Credits in progress (enrolled but not yet submitted).
 SELECT COALESCE(SUM(c.credit_hours),0) AS in_progress_credits
 FROM ENROLLMENT e JOIN COURSE_CONTEXT c ON c.course_id=e.course_id
-WHERE e.student_id=@student_id AND NOT EXISTS
+WHERE e.student_id=@student_id AND e.dropped_at IS NULL AND NOT EXISTS
     (SELECT 1 FROM GRADE g WHERE g.student_id=e.student_id AND g.course_id=e.course_id);
 
 -- S3. Complete history; never expose a salt in the history UI.

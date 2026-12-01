@@ -7,10 +7,12 @@ import { publishCheckpoint } from "../publish.js";
 import { clearRegistryCache } from "./public.js";
 import { asyncHandler, parse } from "../http.js";
 import { accountsRouter } from "./registrarAccounts.js";
+import { coursesRouter } from "./registrarCourses.js";
 
 export const registrarRouter = Router();
 registrarRouter.use(requireRole("registrar"));
 registrarRouter.use("/accounts", accountsRouter);
+registrarRouter.use("/courses", coursesRouter);
 
 // Screen 9: dashboard. Unpublished grades per term and pending correction requests.
 registrarRouter.get(

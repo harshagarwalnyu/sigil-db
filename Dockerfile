@@ -15,7 +15,7 @@ COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/client/dist ./client/dist
 COPY build.sql ./
 COPY sql ./sql
-COPY scripts/db-setup.mjs ./scripts/
+COPY scripts/db-setup.mjs scripts/db-schema.mjs scripts/db-migrate.mjs ./scripts/
 USER node
 EXPOSE 3000
 # Load the schema and seed data the first time, then start the server.

@@ -10,68 +10,14 @@
 // It expands build.sql's SOURCE lines and skips DROP DATABASE / CREATE DATABASE / USE,
 // so it works on hosts that give you one fixed database (JawsDB on Heroku).
 import { createPrivateKey, createPublicKey, hkdfSync, sign } from "node:crypto";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import mysql from "mysql2/promise";
+import { connect, dbConfig, rosterView, schemaStatements, sqlCode } from "./db-schema.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
 // Written to APP_USER's table comment only after every statement has succeeded.
-// Bump the version when the schema changes, so an older database is not mistaken for current.
+// This marks a complete seed load. Schema upgrades are handled by db:migrate.
 const DONE_MARK = "sigil-setup-v2";
-
-function dbConfig() {
-  const url = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
-  if (url) {
-    const u = new URL(url);
-    return {
-      host: u.hostname,
-      port: Number(u.port || 3306),
-      user: decodeURIComponent(u.username),
-      password: decodeURIComponent(u.password),
-      database: u.pathname.replace(/^\//, ""),
-    };
-  }
-  return {
-    host: process.env.DB_HOST ?? "localhost",
-    port: Number(process.env.DB_PORT ?? 3306),
-    user: process.env.DB_USER ?? "root",
-    password: process.env.DB_PASSWORD ?? "",
-    database: process.env.DB_NAME ?? "sigil",
-  };
-}
-
-// Inline every "SOURCE file;" line, like the mysql client does.
-function expand(file) {
-  return readFileSync(path.join(ROOT, file), "utf8").replace(/^SOURCE\s+([^;\r\n]+);\s*$/gim, (_m, f) =>
-    expand(f.trim()),
-  );
-}
-
-// Split a script into statements, honouring DELIMITER changes (used by triggers and procedures).
-export function splitStatements(sql) {
-  const statements = [];
-  let delimiter = ";";
-  let buffer = [];
-  for (const line of sql.split(/\r?\n/)) {
-    const d = line.match(/^\s*DELIMITER\s+(\S+)\s*$/i);
-    if (d) {
-      delimiter = d[1];
-      continue;
-    }
-    buffer.push(line);
-    if (line.trimEnd().endsWith(delimiter)) {
-      const text = buffer.join("\n").trimEnd().slice(0, -delimiter.length).trim();
-      const code = text.replace(/^\s*--.*$/gm, "").trim();
-      // Skip comment-only chunks and database-level statements (the target database is fixed).
-      if (code && !/^(DROP DATABASE|CREATE DATABASE|USE)\b/i.test(code)) statements.push(text);
-      buffer = [];
-    }
-  }
-  if (buffer.join("").replace(/^\s*--.*$/gm, "").trim()) throw new Error("SQL ends without a delimiter");
-  return statements;
-}
 
 // Same key derivation and signed message as server/src/signing.ts (keep in step).
 // Replaces the seed's DEMO-ONLY placeholders with real Ed25519 signatures.
@@ -120,7 +66,7 @@ async function run(db, statement) {
   try {
     await db.query(statement);
   } catch (err) {
-    const code = statement.replace(/^\s*--.*$/gm, "").trim();
+    const code = sqlCode(statement);
     if (/^(CREATE|DROP) EVENT\b/i.test(code) && EVENT_DENIED.has(err.code)) {
       console.warn("This MySQL user can't manage events; the app's timer will expire proofs instead.");
       return;
@@ -129,28 +75,13 @@ async function run(db, statement) {
   }
 }
 
-async function connect(cfg) {
-  const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
-  try {
-    return await mysql.createConnection({ ...cfg, ssl });
-  } catch (err) {
-    if (err.code !== "ER_BAD_DB_ERROR") throw err;
-    // Local MySQL without the database yet: create it, then connect to it.
-    const admin = await mysql.createConnection({ ...cfg, database: undefined, ssl });
-    await admin.query(`CREATE DATABASE \`${cfg.database.replace(/`/g, "")}\``);
-    await admin.end();
-    return mysql.createConnection({ ...cfg, ssl });
-  }
-}
-
-async function main() {
-  const build = splitStatements(expand("build.sql"));
+export async function setupDatabase(cfg = dbConfig()) {
+  const build = [...schemaStatements("build.sql"), rosterView()];
   if (args.has("--dry-run")) {
     console.log(`Parsed ${build.length} statements from build.sql`);
     return;
   }
   signingSecret(); // refuse before changing anything
-  const cfg = dbConfig();
   const db = await connect(cfg);
   try {
     if (args.has("--if-empty") && !args.has("--reset")) {
@@ -177,7 +108,7 @@ async function main() {
     }
     if (args.has("--reset")) {
       console.log("Dropping existing Sigil tables...");
-      for (const s of splitStatements(expand("sql/00_reset_tables.sql"))) await run(db, s);
+      for (const s of schemaStatements("sql/00_reset_tables.sql")) await run(db, s);
     }
     console.log(`Loading ${build.length} statements into ${cfg.database} on ${cfg.host}...`);
     for (const [i, s] of build.entries()) {
@@ -208,7 +139,7 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((err) => {
+  setupDatabase().catch((err) => {
     console.error(err.message);
     process.exit(1);
   });

@@ -13,6 +13,8 @@
     "build": "tsc -p server/tsconfig.json && vite build --config client/vite.config.ts",
     "start": "node --env-file-if-exists=.env server/dist/index.js",
     "db:setup": "node --env-file-if-exists=.env scripts/db-setup.mjs",
+    "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.mjs",
+    "db:check-migration": "node --env-file-if-exists=.env scripts/check-db-migration.mjs",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
     "hash-password": "tsx server/src/scripts/hashPassword.ts",
     "test": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run"

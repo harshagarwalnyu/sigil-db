@@ -61,7 +61,8 @@ FROM ENROLLMENT e
 JOIN COURSE c ON c.course_id = e.course_id
 JOIN STUDENT s ON s.student_id = e.student_id
 JOIN APP_USER a ON a.instructor_id = c.instructor_id
-WHERE a.role = 'instructor' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+WHERE a.role = 'instructor' AND a.username = SUBSTRING_INDEX(USER(), '@', 1)
+  AND e.dropped_at IS NULL;
 
 -- Instructor: the correction requests I sent.
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW my_correction_requests AS
@@ -139,6 +140,11 @@ GRANT INSERT (grade_id, instructor_id, proposed_letter_grade, change_reason, evi
 GRANT INSERT (actor_user_id, action, entity, entity_id, detail) ON sigil.AUDIT_LOG TO role_app;  -- append only
 GRANT INSERT (proof_id, outcome) ON sigil.PROOF_VIEW TO role_app;                                -- append only
 GRANT INSERT, DELETE, UPDATE (letter_grade, saved_at) ON sigil.GRADE_DRAFT TO role_app;
+GRANT INSERT (instructor_id, course_code, title, credit_hours, term, section, submission_deadline),
+      UPDATE (instructor_id, course_code, title, credit_hours, term, section, submission_deadline, archived_at)
+  ON sigil.COURSE TO role_app;
+GRANT INSERT (student_id, course_id, enrolled_at), UPDATE (dropped_at, enrolled_at)
+  ON sigil.ENROLLMENT TO role_app;
 GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/delete their own numbers
 GRANT INSERT (username, password_hash, role, student_id, instructor_id) ON sigil.APP_USER TO role_app;
 GRANT INSERT (student_id, university_id, first_name, last_name, email, date_of_birth) ON sigil.STUDENT TO role_app;
