@@ -1,6 +1,6 @@
 // Screen 7 (Pratyush's area): enter grades for a course. Drafts can be saved, imported from CSV,
 // and changed; submitting makes them final (changes then need a correction request).
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { ConfirmButton } from "../components/ConfirmButton";
@@ -10,10 +10,10 @@ import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
 import { StatusBanner } from "../components/StatusBanner";
 import { LETTERS, useAction } from "../components/useAction";
-import { buildRosterCsvTemplate, parseGradesCsv } from "../csv";
 import { formatRelative, formatUtc } from "../format";
 import { useApi } from "../useApi";
 import { useNow } from "../useNow";
+import { GradeCsvImport } from "./GradeCsvImport";
 
 interface Student {
   student_id: number;
@@ -38,8 +38,13 @@ export function InstructorGrades() {
   const [entries, setEntries] = useState<Record<number, string>>({});
   const [search, setSearch] = useState("");
   const [stateFilter, setStateFilter] = useState<"" | "Missing" | "Draft" | "Submitted">("");
-  const [csvMessage, setCsvMessage] = useState<{ kind: "success" | "warning" | "error"; text: string } | null>(null);
+  // Last loaded roster: keeps the CSV import (and its result message) on screen while the roster reloads.
+  const [lastData, setLastData] = useState<Roster | null>(null);
   const action = useAction();
+  // True from CSV file selection, save or submit until the refreshed roster is applied, so no edit
+  // or write uses stale entries while the roster reloads.
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = action.busy || refreshing;
   const now = useNow();
   // The server rejects late saves too; this makes an open page read-only once the deadline passes.
   // seconds_left comes from the database clock, so the browser's time zone doesn't matter.
@@ -49,10 +54,15 @@ export function InstructorGrades() {
   // Start from the saved drafts each time the roster loads.
   useEffect(() => {
     if (!data) return;
+    setRefreshing(false);
+    setLastData(data);
     const left = data.course.seconds_left;
     setClosesAt(left === null || left === undefined ? null : Date.now() + Number(left) * 1000);
     setEntries(Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])));
   }, [data]);
+  useEffect(() => {
+    if (apiError) setRefreshing(false);
+  }, [apiError]);
 
   const open = data?.roster.filter((s) => s.entry_state !== "Submitted") ?? [];
   const filled = open.filter((s) => entries[s.student_id]);
@@ -82,6 +92,19 @@ export function InstructorGrades() {
     );
   }, [data, search, stateFilter]);
 
+  // The submit covers the whole roster, not only the rows the search and status filter show.
+  const hiddenFilled = useMemo(() => {
+    const shown = new Set(filteredRoster.map((s) => s.student_id));
+    return filled.filter((s) => !shown.has(s.student_id)).length;
+  }, [filteredRoster, filled]);
+  const gradeWord = (n: number) => `${n} ${n === 1 ? "grade" : "grades"}`;
+  const submitQuestion =
+    `Submit ${gradeWord(filled.length)} for the whole roster as final?` +
+    (hiddenFilled > 0
+      ? ` ${gradeWord(hiddenFilled)} with a grade ${hiddenFilled === 1 ? "is" : "are"} hidden by the search or status filter and will also be submitted.`
+      : "") +
+    " After this, the registrar must approve each change.";
+
   const distribution = useMemo(() => {
     const counts = new Map<string, number>();
     for (const s of data?.roster ?? []) {
@@ -96,71 +119,29 @@ export function InstructorGrades() {
     const grades = open
       .filter((s) => (entries[s.student_id] ?? null) !== s.draft_grade)
       .map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id] ?? null }));
-    if (
-      await action.run(
-        () => api(`/instructor/courses/${encodedId}/drafts`, { method: "PUT", body: { grades } }),
-        "Drafts saved. Students can't see them.",
-      )
-    )
-      reload();
+    setRefreshing(true);
+    const ok = await action.run(
+      () => api(`/instructor/courses/${encodedId}/drafts`, { method: "PUT", body: { grades } }),
+      "Drafts saved. Students cannot see them.",
+    );
+    if (ok) reload();
+    else setRefreshing(false);
   }
 
   async function submit() {
     const grades = filled.map((s) => ({ student_id: s.student_id, letter_grade: entries[s.student_id]! }));
-    if (
-      await action.run(
-        () => api(`/instructor/courses/${encodedId}/submit`, { method: "POST", body: { grades } }),
-        `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the term is published.`,
-      )
-    )
-      reload();
+    setRefreshing(true);
+    const ok = await action.run(
+      () => api(`/instructor/courses/${encodedId}/submit`, { method: "POST", body: { grades } }),
+      `${grades.length} ${grades.length === 1 ? "grade" : "grades"} submitted. The registrar seals them when the registrar publishes the term.`,
+    );
+    if (ok) reload();
+    else setRefreshing(false);
   }
 
   function discardEdits() {
     if (!data) return;
     setEntries(Object.fromEntries(data.roster.filter((s) => s.draft_grade).map((s) => [s.student_id, s.draft_grade!])));
-    setCsvMessage(null);
-  }
-
-  function downloadTemplate() {
-    if (!data) return;
-    const csv = buildRosterCsvTemplate(data.roster);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${data.course.course_code.replace(/[^\w-]+/g, "_")}-roster.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function onImportCsv(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-uploading the same filename after edits
-    if (!file || !data) return;
-    if (file.size > 1_000_000) {
-      setCsvMessage({ kind: "error", text: "CSV file is too large (max 1 MB)." });
-      return;
-    }
-    const text = await file.text();
-    const res = parseGradesCsv(text, data.roster, LETTERS);
-    if (res.matched > 0) {
-      setEntries((prev) => ({ ...prev, ...res.updates }));
-    }
-    if (res.errors.length > 0) {
-      const preview = res.errors.slice(0, 3).join(" ");
-      const more = res.errors.length > 3 ? ` (+${res.errors.length - 3} more)` : "";
-      setCsvMessage({
-        kind: res.matched > 0 ? "warning" : "error",
-        text: `${res.matched > 0 ? `Loaded ${res.matched} grades into drafts. ` : ""}${preview}${more}`,
-      });
-      return;
-    }
-    const note = res.skippedSubmitted > 0 ? ` (${res.skippedSubmitted} already submitted skipped)` : "";
-    setCsvMessage({
-      kind: "success",
-      text: `Loaded ${res.matched} ${res.matched === 1 ? "grade" : "grades"} from CSV${note}. Review below, then click Save drafts or Submit final grades.`,
-    });
   }
 
   const deadlineRel = data?.course.submission_deadline ? formatRelative(data.course.submission_deadline, now) : null;
@@ -184,16 +165,11 @@ export function InstructorGrades() {
         </StatusBanner>
       )}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
-      {csvMessage && (
-        <StatusBanner kind={csvMessage.kind} onDismiss={() => setCsvMessage(null)}>
-          {csvMessage.text}
-        </StatusBanner>
-      )}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.roster.length === 0} empty={{ title: "No students enrolled" }}>
         {(d) => (
           <>
             {!isOpen && (
-              <StatusBanner kind="info">The grade deadline has passed. To change a grade, send a correction request.</StatusBanner>
+              <StatusBanner kind="info">The grade deadline is past. To change a grade, send a correction request.</StatusBanner>
             )}
             <ul className="stats" aria-label="Roster summary">
               <li>
@@ -213,28 +189,6 @@ export function InstructorGrades() {
                     <strong>{letter}</strong>: {count}
                   </span>
                 ))}
-              </div>
-            )}
-
-            {isOpen && open.length > 0 && (
-              <div className="csv-box">
-                <div className="csv-box-head">
-                  <div>
-                    <strong>Import grades from CSV</strong>
-                    <div className="muted small">
-                      Columns: <code>student_id</code> (or <code>netid</code>) and <code>letter_grade</code>. Imported rows fill unsaved drafts for review.
-                    </div>
-                  </div>
-                  <div className="share-buttons">
-                    <button type="button" className="btn-secondary btn-small" onClick={downloadTemplate} disabled={action.busy}>
-                      Download CSV template
-                    </button>
-                    <label className="btn btn-secondary btn-small btn-file">
-                      Import CSV
-                      <input type="file" accept=".csv,text/csv" onChange={onImportCsv} disabled={action.busy} />
-                    </label>
-                  </div>
-                </div>
               </div>
             )}
 
@@ -274,7 +228,7 @@ export function InstructorGrades() {
             </div>
 
             <p className="muted small">
-              Drafts are private until you submit; submitted grades are final and can only be changed through a{" "}
+              Drafts are private until you submit them. Submitted grades are final. To change a submitted grade, send a{" "}
               <Link to="/instructor/corrections">correction request</Link>.
             </p>
 
@@ -318,7 +272,7 @@ export function InstructorGrades() {
                           <select
                             aria-label={`Grade for ${s.first_name} ${s.last_name}`}
                             value={entries[s.student_id] ?? ""}
-                            disabled={!isOpen || action.busy}
+                            disabled={!isOpen || busy}
                             onChange={(e) => {
                               // The blank choice clears the grade (no entry), never an empty string.
                               const next = { ...entries };
@@ -346,11 +300,11 @@ export function InstructorGrades() {
             )}
             {isOpen && open.length > 0 && (
               <div className="form-actions">
-                <button type="button" className="btn-secondary" onClick={saveDrafts} disabled={action.busy || !changed}>
+                <button type="button" className="btn-secondary" onClick={saveDrafts} disabled={busy || !changed}>
                   {changed ? "Save drafts" : "Drafts saved"}
                 </button>
                 {changed && (
-                  <button type="button" className="btn-link" onClick={discardEdits} disabled={action.busy}>
+                  <button type="button" className="btn-link" onClick={discardEdits} disabled={busy}>
                     Discard unsaved edits
                   </button>
                 )}
@@ -358,8 +312,8 @@ export function InstructorGrades() {
                   label={`Submit ${filled.length} final ${filled.length === 1 ? "grade" : "grades"}`}
                   confirmLabel="Yes, submit"
                   busyLabel="Submitting…"
-                  question={`Submit ${filled.length} ${filled.length === 1 ? "grade" : "grades"} as final? After this, changes need registrar approval.`}
-                  disabled={filled.length === 0 || action.busy}
+                  question={submitQuestion}
+                  disabled={filled.length === 0 || busy}
                   onConfirm={submit}
                 />
                 {filled.length < open.length && filled.length > 0 && (
@@ -370,6 +324,18 @@ export function InstructorGrades() {
           </>
         )}
       </PageState>
+      {lastData && (
+        <GradeCsvImport
+          courseId={courseId ?? ""}
+          courseCode={lastData.course.course_code}
+          roster={lastData.roster}
+          disabled={!isOpen || busy}
+          unsavedEdits={changed}
+          onStart={() => setRefreshing(true)}
+          onAbort={() => setRefreshing(false)}
+          onImported={reload}
+        />
+      )}
     </section>
   );
 }

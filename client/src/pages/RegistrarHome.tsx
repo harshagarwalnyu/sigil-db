@@ -16,14 +16,14 @@ export function RegistrarHome() {
     <section>
       <PageHeader
         title="Registrar dashboard"
-        subtitle="Review grade correction requests, publish signed checkpoints, and inspect the university ledger."
+        subtitle="Approve or reject correction requests, publish signed checkpoints, and search the grade ledger."
       />
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {(d) => {
           const totalUnpublished = d.terms.reduce((n, t) => n + Number(t.unpublished), 0);
           return (
             <>
-              <ul className="stats" aria-label="To do">
+              <ul className="stats" aria-label="Tasks">
                 <li>
                   <strong>{d.pendingCorrections}</strong>{" "}
                   <Link to="/registrar/corrections">
@@ -37,11 +37,11 @@ export function RegistrarHome() {
                   </Link>
                 </li>
                 <li>
-                  <Link to="/registrar/ledger">Search & export ledger →</Link>
+                  <Link to="/registrar/ledger">Search and export the ledger</Link>
                 </li>
               </ul>
               {d.terms.length === 0 ? (
-                <p className="muted">No terms have grades yet.</p>
+                <p className="muted">No terms have grades.</p>
               ) : (
                 <DataTable caption="Grades by term" columns={["Term", "Unpublished grades", "Sealed grades", ""]}>
                   {d.terms.map((t) => (
@@ -57,7 +57,7 @@ export function RegistrarHome() {
                             </Link>
                           )}
                           <Link className="btn-secondary btn-small" to={`/registrar/ledger?term=${encodeURIComponent(t.term)}`}>
-                            View ledger →
+                            View ledger
                           </Link>
                         </div>
                       </td>

@@ -29,7 +29,7 @@ export function StudentHistory() {
   const { courseId } = useParams();
   const { data, apiError, loading, reload } = useApi<History>(`/student/courses/${encodeURIComponent(courseId ?? "")}/history`);
   const title = data ? `${data.course.course_code} grade history` : "Grade history";
-  const hasCurrentSealed = data?.versions.some((v) => v.is_current && v.checkpoint_id !== null);
+  const currentSealed = data?.versions.find((v) => v.is_current && v.checkpoint_id !== null);
 
   return (
     <section>
@@ -40,8 +40,8 @@ export function StudentHistory() {
         title={title}
         subtitle={data ? `${data.course.title} · ${data.course.term} · ${data.course.credit_hours} credits · ${data.course.instructor}` : undefined}
         actions={
-          hasCurrentSealed ? (
-            <Link className="btn" to="/student/proofs/new">
+          currentSealed ? (
+            <Link className="btn" to={`/student/proofs/new?grade=${currentSealed.grade_id}`}>
               Share this grade
             </Link>
           ) : undefined
@@ -53,12 +53,12 @@ export function StudentHistory() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.versions.length === 0}
-        empty={{ title: "No grade yet", hint: "Your instructor hasn't submitted a grade for this course." }}
+        empty={{ title: "No grade", hint: "Your instructor did not submit a grade for this course." }}
       >
         {(d) => (
           <>
             <p className="muted">
-              Grades are never edited. A correction adds a new version, approved by the registrar, and the old one stays
+              Grades are never edited. A correction adds a new version that the registrar approves. The old version stays
               in the record.
             </p>
             <ol className="timeline">
@@ -91,7 +91,7 @@ export function StudentHistory() {
                           </Link>
                         </>
                       ) : (
-                        "Not sealed yet: the registrar publishes it with the next checkpoint."
+                        "Not sealed. The registrar publishes it with the next checkpoint."
                       )}
                     </p>
                   </li>

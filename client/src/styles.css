@@ -308,12 +308,7 @@ textarea { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--muted)
 .progress-wrap { display: flex; align-items: center; gap: 8px; min-width: 120px; }
 .progress-track { flex: 1; height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; min-width: 64px; }
 .progress-fill { height: 100%; background: var(--ok); border-radius: 999px; transition: width 0.2s ease; }
-.csv-box { border: 1px dashed var(--line); border-radius: 8px; padding: 12px 14px; background: var(--panel); margin: 12px 0; display: grid; gap: 8px; }
-.csv-box-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .summary-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.btn-file { position: relative; overflow: hidden; display: inline-flex; align-items: center; }
-.btn-file:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
-.btn-file input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .dist-strip { display: flex; gap: 8px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); margin: 8px 0; }
 .dist-chip { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
 .dist-chip strong { color: var(--text); }

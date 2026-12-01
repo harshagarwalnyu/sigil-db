@@ -43,13 +43,13 @@ export function RegistrarPublish() {
     <section>
       <PageHeader
         title="Publish a checkpoint"
-        subtitle="Sealing a term hashes its new grades into a Merkle tree, signs the root and adds it to the public registry. It can't be undone."
+        subtitle="When you seal a term, the system hashes the new grades into a Merkle tree. It signs the root and adds the root to the public registry. You cannot undo this action."
       />
       {result && (
         <StatusBanner
           kind="success"
           onDismiss={() => setResult(null)}
-          action={<Link to={`/registry?university=${result.university_id}&term=${encodeURIComponent(result.term)}`}>See it in the registry →</Link>}
+          action={<Link to={`/registry?university=${result.university_id}&term=${encodeURIComponent(result.term)}`}>See it in the registry</Link>}
         >
           Published {result.term} v{result.version_no}: {result.leaf_count} {Number(result.leaf_count) === 1 ? "grade" : "grades"}, root{" "}
           <span className="mono">{result.root_hash.slice(0, 16)}…</span>
@@ -65,7 +65,7 @@ export function RegistrarPublish() {
           }}
         />
       )}
-      <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades recorded yet" }}>
+      <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades are recorded" }}>
         {(d) => (
           <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]}>
             {d.terms.map((t) => {
@@ -82,7 +82,7 @@ export function RegistrarPublish() {
                         {rel && <div className="muted small">{rel}</div>}
                       </>
                     ) : (
-                      "None yet"
+                      "None"
                     )}
                   </td>
                   <td className="table-actions">
@@ -92,7 +92,7 @@ export function RegistrarPublish() {
                           label={`Publish v${(t.latest_version ?? 0) + 1}`}
                           confirmLabel="Yes, seal and publish"
                           busyLabel="Publishing…"
-                          question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? Sealed grades can't be changed.`}
+                          question={`Seal ${t.unpublished} ${Number(t.unpublished) === 1 ? "grade" : "grades"} for ${t.term}? You cannot change sealed grades.`}
                           disabled={action.busy}
                           onConfirm={() => publish(t.term, Number(t.unpublished), (t.latest_version ?? 0) + 1)}
                         />
@@ -100,7 +100,7 @@ export function RegistrarPublish() {
                         <span className="status status-sealed">Up to date</span>
                       )}
                       <Link className="btn-secondary btn-small" to={`/registrar/ledger?term=${encodeURIComponent(t.term)}`}>
-                        Ledger →
+                        Ledger
                       </Link>
                     </div>
                   </td>

@@ -8,7 +8,7 @@ DESCRIBE CORRECTION_REQUEST;
 | proposed_letter_grade | varchar(2)   | NO   |     | NULL    |                |
 | change_reason         | varchar(500) | NO   |     | NULL    |                |
 | evidence_uri          | varchar(500) | YES  |     | NULL    |                |
-| status                | varchar(10)  | NO   |     | pending |                |
+| status                | varchar(10)  | NO   | MUL | pending |                |
 | requested_at          | datetime     | NO   |     | NULL    |                |
 | reviewed_at           | datetime     | YES  |     | NULL    |                |
 | reviewer_comment      | varchar(500) | YES  |     | NULL    |                |

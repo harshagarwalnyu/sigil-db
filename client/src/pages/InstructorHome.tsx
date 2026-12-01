@@ -47,7 +47,7 @@ export function InstructorHome() {
     <section>
       <PageHeader
         title="My courses"
-        subtitle="Open a course to enter drafts, import a CSV roster, or submit final grades."
+        subtitle="Open a course to enter draft grades, import grades from a CSV file, or submit final grades."
         actions={
           <Link className="btn btn-secondary" to="/instructor/corrections">
             Correction requests
@@ -60,7 +60,7 @@ export function InstructorHome() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.courses.length === 0}
-        empty={{ title: "No courses assigned to you yet" }}
+        empty={{ title: "No courses are assigned to you" }}
       >
         {(d) => (
           <>
@@ -159,7 +159,7 @@ export function InstructorHome() {
                       </td>
                       <td className="table-actions">
                         <Link className="btn-secondary btn-small" to={`/instructor/courses/${c.course_id}`}>
-                          {closed || (enrolled > 0 && graded >= enrolled) ? "View roster →" : "Enter grades →"}
+                          {closed || (enrolled > 0 && graded >= enrolled) ? "View roster" : "Enter grades"}
                         </Link>
                       </td>
                     </tr>

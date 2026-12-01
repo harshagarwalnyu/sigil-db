@@ -44,7 +44,7 @@ export function StudentProofs() {
   async function revoke(id: number) {
     const ok = await action.run(
       () => api(`/student/proofs/${id}/revoke`, { method: "POST" }),
-      "Link revoked. Anyone who opens it now sees that it was withdrawn.",
+      "Proof link revoked. A person who opens it sees that it is withdrawn.",
     );
     if (ok) reload();
   }
@@ -71,7 +71,7 @@ export function StudentProofs() {
     <section>
       <PageHeader
         title="My proof links"
-        subtitle="Each link shows only the grades you picked. Revoke one to stop it working."
+        subtitle="Each proof link shows only the grades that you selected. Revoke a proof link to stop it."
         actions={
           <Link className="btn" to="/student/proofs/new">
             Share grades
@@ -91,8 +91,8 @@ export function StudentProofs() {
         onRetry={reload}
         isEmpty={(d) => d.proofs.length === 0}
         empty={{
-          title: "No proof links yet",
-          hint: "Create one to let an employer check your grades.",
+          title: "No proof links",
+          hint: "Create a proof link. An employer can then check your grades.",
           action: (
             <Link className="btn" to="/student/proofs/new">
               Share grades
@@ -189,7 +189,7 @@ export function StudentProofs() {
                               label="Revoke"
                               confirmLabel="Yes, revoke"
                               busyLabel="Revoking…"
-                              question="Stop this link working? This can't be undone."
+                              question="Stop this proof link? You cannot undo this action."
                               danger
                               disabled={action.busy}
                               onConfirm={() => revoke(p.proof_id)}
@@ -203,8 +203,9 @@ export function StudentProofs() {
               </DataTable>
             )}
             <p className="muted small">
-              Outdated: a grade in the link was corrected after you made it, so it no longer verifies. Make a new link.
-              For security Sigil keeps only a fingerprint of each link, so a link can be copied only when it's created.
+              Outdated: a grade in the proof link was corrected after you created it, so it does not verify. Create a new
+              proof link. For security, Sigil keeps only a fingerprint of each proof link. You can copy a proof link only
+              when you create it.
             </p>
           </>
         )}

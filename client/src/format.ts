@@ -63,32 +63,39 @@ export function compareTerms(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-const GRADE_POINTS: Record<string, number> = {
-  A: 4.0,
-  "A-": 3.7,
-  "B+": 3.3,
-  B: 3.0,
-  "B-": 2.7,
-  "C+": 2.3,
-  C: 2.0,
-  "C-": 1.7,
-  "D+": 1.3,
-  D: 1.0,
-  F: 0.0,
+// Grade points in hundredths, so the sums stay exact integers.
+const GRADE_POINTS_X100: Record<string, number> = {
+  A: 400,
+  "A-": 370,
+  "B+": 330,
+  B: 300,
+  "B-": 270,
+  "C+": 230,
+  C: 200,
+  "C-": 170,
+  "D+": 130,
+  D: 100,
+  F: 0,
 };
 
-// Credit-weighted GPA over graded courses (matching sql/04_queries/khalid.sql).
+// Credit-weighted GPA over graded courses, rounded half up to 2 decimals like
+// ROUND(SUM(...)/SUM(credit_hours), 2) in sql/04_queries/khalid.sql (exact decimal math).
 export function computeGpa(rows: { letter_grade: string | null; credit_hours: number }[]): string | null {
-  let points = 0;
+  let points = 0; // sum of credits x grade points x 100
   let credits = 0;
   for (const r of rows) {
     if (!r.letter_grade) continue;
-    const pts = GRADE_POINTS[r.letter_grade];
+    const pts = GRADE_POINTS_X100[r.letter_grade];
     if (pts === undefined) continue;
     const ch = Number(r.credit_hours);
-    if (!Number.isFinite(ch) || ch <= 0) continue;
+    if (!Number.isInteger(ch) || ch <= 0) continue; // credit_hours is a positive INT
     points += ch * pts;
     credits += ch;
   }
-  return credits > 0 ? (points / credits).toFixed(2) : null;
+  if (credits === 0) return null;
+  // MySQL divides to 5 decimals (scale 1 + div_precision_increment 4), then ROUND(..., 2).
+  // Both steps round half up; do the same with integers only.
+  const x100000 = Math.floor((2 * points * 1000 + credits) / (2 * credits));
+  const hundredths = Math.floor((x100000 + 500) / 1000);
+  return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")}`;
 }

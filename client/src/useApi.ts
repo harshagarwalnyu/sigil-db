@@ -3,6 +3,8 @@ import { api, toApiError, type ApiError } from "./api";
 
 interface Result<T> {
   path: string;
+  key: number; // the reloadKey of the request that produced this result
+
   data: T | null;
   error: ApiError | null;
 }
@@ -12,6 +14,8 @@ interface Result<T> {
 // (e.g. a new registry filter or proof token) an older answer is never shown.
 // When reload() runs for the same path, existing data stays visible while refreshing
 // so lists and tables update in place without flashing a skeleton.
+// A new `reloadKey` is a new request (e.g. checking a proof again): the old answer is
+// hidden until the new one arrives, so a stale verdict is never shown as current.
 export function useApi<T>(path: string | null, reloadKey = 0) {
   const [result, setResult] = useState<Result<T> | null>(null);
   const [tick, setTick] = useState(0);
@@ -26,10 +30,10 @@ export function useApi<T>(path: string | null, reloadKey = 0) {
     setFetchingPath(path);
     api<T>(path)
       .then((data) => {
-        if (!cancelled) setResult({ path, data, error: null });
+        if (!cancelled) setResult({ path, key: reloadKey, data, error: null });
       })
       .catch((e: unknown) => {
-        if (!cancelled) setResult({ path, data: null, error: toApiError(e) });
+        if (!cancelled) setResult({ path, key: reloadKey, data: null, error: toApiError(e) });
       })
       .finally(() => {
         if (!cancelled) setFetchingPath((cur) => (cur === path ? null : cur));
@@ -41,7 +45,7 @@ export function useApi<T>(path: string | null, reloadKey = 0) {
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
 
-  const current = path !== null && result?.path === path ? result : null;
+  const current = path !== null && result?.path === path && result.key === reloadKey ? result : null;
   return {
     data: current?.data ?? null,
     error: current?.error?.message ?? null,

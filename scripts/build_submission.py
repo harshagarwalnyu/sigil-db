@@ -21,6 +21,8 @@ def main():
     parser.add_argument('--port', type=int, default=3306)
     parser.add_argument('--user', default='root')
     parser.add_argument('--ask-password', action='store_true')
+    parser.add_argument('--write-docs', action='store_true',
+        help='also regenerate docs/final-schema.md and docs/final-erd.mmd (off by default: the Milestone 4 versions are edited by hand)')
     args = parser.parse_args()
     if args.ask_password:
         os.environ['MYSQL_PWD'] = getpass.getpass('MySQL password: ')
@@ -90,13 +92,14 @@ def main():
         schema += [f'**{table}**('+', '.join(attrs)+')','']
     schema += ['The checkpoint and proof minimum-one-child relationships express valid published business objects. A proof may temporarily have zero selected grades during a transaction; is_proof_valid rejects an empty proof.','',
         'Normalization: ENROLLMENT and GRADE_DRAFT depend on their complete (student_id, course_id) key; phone numbers and disclosed grades use separate relations. University membership is derived through INSTRUCTOR rather than duplicated on COURSE. GPA and current-grade status remain derived.','']
-    (docs / 'final-schema.md').write_text('\n'.join(schema),encoding='utf-8')
-    (docs / 'final-erd.mmd').write_text('\n'.join(mermaid)+'\n',encoding='utf-8')
+    if args.write_docs:
+        (docs / 'final-schema.md').write_text('\n'.join(schema),encoding='utf-8')
+        (docs / 'final-erd.mmd').write_text('\n'.join(mermaid)+'\n',encoding='utf-8')
 
     # This is a real server export, including data, routines and triggers.
     mysql_path = Path(args.mysql)
     dump = str(mysql_path.with_name('mysqldump.exe' if mysql_path.suffix.lower()=='.exe' else 'mysqldump')) if mysql_path.parent != Path('.') else 'mysqldump'
-    result = subprocess.run([dump,*connection,'--routines','--triggers','--no-tablespaces',
+    result = subprocess.run([dump,*connection,'--routines','--triggers','--events','--no-tablespaces',
         '--set-gtid-purged=OFF','--add-drop-database','--databases','sigil'],check=True,capture_output=True,text=True,encoding='utf-8')
     exported = re.sub(r'/\*!\d+ DEFINER=`[^`]+`@`[^`]+`\*/', '', result.stdout)
     exported = re.sub(r'DEFINER=`[^`]+`@`[^`]+`\s*', '', exported)
@@ -104,12 +107,15 @@ def main():
     # identifiers so this export also imports on case-sensitive Linux MySQL.
     names = {name.lower():name for name in tables + ['COURSE_CONTEXT']}
     exported = re.sub(r'`([^`]+)`', lambda m:'`'+names.get(m[1].lower(),m[1])+'`',exported)
-    bundle = ['-- Sigil Milestone 3: actual MySQL export plus tested application queries.',
-              '-- WARNING: importing recreates the disposable sigil database.', exported]
+    bundle = ['-- Sigil: actual MySQL export plus tested application queries.',
+              '-- WARNING: importing recreates the disposable sigil database.',
+              '-- Checkpoints in this snapshot are signed with the public demo SIGNING_SECRET.',
+              '-- To use your own SIGNING_SECRET, load with `npm run db:setup -- --reset` instead.', exported]
     for path in sorted((ROOT / 'sql/04_queries').glob('*.sql')):
         bundle += [f'\n-- Application queries: {path.name}\n',path.read_text(encoding='utf-8')]
     (ROOT / 'COMMANDS.sql').write_text('\n'.join(line.rstrip() for line in '\n'.join(bundle).splitlines())+'\n',encoding='utf-8')
-    print(f'Exported COMMANDS.sql, {len(tables)} schema/data captures, final-schema.md and final-erd.mmd')
+    print(f'Exported COMMANDS.sql and {len(tables)} schema/data captures'
+          + (', final-schema.md and final-erd.mmd' if args.write_docs else ' (docs/ left unchanged; pass --write-docs to regenerate)'))
 
 
 if __name__=='__main__':

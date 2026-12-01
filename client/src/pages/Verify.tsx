@@ -100,22 +100,22 @@ function SignatureLine({ check }: { check: GradeCheck }) {
     case "demo":
       return <li className="muted">• Not checked: university signature is a demo placeholder</li>;
     default:
-      return <li className="muted">• Not checked: this browser can't verify Ed25519 signatures, or the signature was not provided</li>;
+      return <li className="muted">• Not checked: this browser cannot verify Ed25519 signatures, or the signature is not available</li>;
   }
 }
 
 // One line per grade: the outcome in words, with the individual checks one click away.
 function GradeOutcome({ check }: { check: GradeCheck }) {
   const failed = [
-    !check.leafOk && "grade data doesn't match its hash",
-    !check.pathOk && "hash path doesn't lead to the root",
-    !check.registryOk && "root isn't in the registry",
-    check.signature === "invalid" && "signature doesn't verify",
+    !check.leafOk && "grade data does not match its hash",
+    !check.pathOk && "hash path does not lead to the root",
+    !check.registryOk && "root is not in the registry",
+    check.signature === "invalid" && "signature does not verify",
   ].filter(Boolean);
   if (failed.length > 0) {
     return (
       <p className="grade-outcome error">
-        <span aria-hidden="true">✗ </span>Doesn't match: {failed.join(", ")}
+        <span aria-hidden="true">✗ </span>Does not match: {failed.join(", ")}
       </p>
     );
   }
@@ -138,7 +138,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
     e.preventDefault();
     const parsed = parseToken(input);
     if (!parsed) {
-      setInputError("Paste the link you were sent, or its last part.");
+      setInputError("Paste the proof link that you received, or the last part of it.");
       return;
     }
     setInputError(null);
@@ -150,7 +150,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
     <form className="field" onSubmit={onSubmit} noValidate>
       <label htmlFor="proof-input">Proof link</label>
       <p id="proof-hint" className="muted small">
-        Paste the link the student sent you, for example {window.location.origin}/verify/demo-token-1
+        Paste the proof link that the student sent to you. For example: {window.location.origin}/verify/demo-token-1
       </p>
       <div className="row">
         <input
@@ -227,12 +227,12 @@ export function Verify() {
     if (navigator.share) {
       await navigator.share({ title: "Sigil grade proof", url: shareUrl }).catch(() => undefined);
     } else {
-      flash((await copyText(shareUrl)) ? "Link copied" : "Copy the link from the address bar");
+      flash((await copyText(shareUrl)) ? "Proof link copied" : "Copy the proof link from the address bar");
     }
   }
 
   async function copyLink() {
-    flash((await copyText(shareUrl)) ? "Link copied" : "Copy the link from the address bar");
+    flash((await copyText(shareUrl)) ? "Proof link copied" : "Copy the proof link from the address bar");
   }
 
   const merkleOk = checks !== null && checks.every((c) => c.leafOk && c.pathOk && c.registryOk);
@@ -257,58 +257,58 @@ export function Verify() {
       case "Revoked":
         return {
           kind: "bad",
-          headline: "This link was withdrawn",
-          text: "The student revoked this proof link, so its grades are hidden. Ask them for a new link.",
+          headline: "This proof link is withdrawn",
+          text: "The student revoked this proof link, so the grades are hidden. Ask the student for a new proof link.",
         };
       case "Expired":
         return {
           kind: "warn",
-          headline: "This link has expired",
-          text: "Proof links stop working after their expiry date. Ask the student for a new link.",
+          headline: "This proof link is expired",
+          text: "A proof link stops working after its expiry date. Ask the student for a new proof link.",
         };
       case "Invalid or outdated grades":
         return {
           kind: "warn",
-          headline: "This proof can't be confirmed",
-          text: "It no longer matches the current record: a grade may have been corrected, or the link changed while we checked. Ask the student for a new link.",
+          headline: "This proof cannot be confirmed",
+          text: "The proof does not match the current record. A grade can be corrected, or the proof link can change during the check. Ask the student for a new proof link.",
         };
       default:
-        return { kind: "bad", headline: r.proof.status, text: "This proof can't be shown." };
+        return { kind: "bad", headline: r.proof.status, text: "This proof cannot be shown." };
     }
-    if (n === 0) return { kind: "info", headline: "No grades disclosed", text: "This link doesn't include any grades." };
+    if (n === 0) return { kind: "info", headline: "No grades disclosed", text: "This proof link has no grades." };
     if (checkError)
-      return { kind: "bad", headline: "Couldn't finish the check", text: `Something went wrong in your browser: ${checkError}` };
+      return { kind: "bad", headline: "The check did not finish", text: `An error occurred in your browser: ${checkError}` };
     if (checks === null)
-      return { kind: "info", headline: "Checking…", text: "Recomputing every hash and signature in your browser." };
+      return { kind: "info", headline: "Checking…", text: "Your browser calculates each hash and signature again." };
     if (!merkleOk)
       return {
         kind: "bad",
-        headline: "Don't trust these grades",
-        text: "At least one grade doesn't match what the university published. The details below show which.",
+        headline: "Do not trust these grades",
+        text: "At least one grade does not match the grade that the university published. The details below show which grade.",
       };
     if (anyBadSig)
       return {
         kind: "bad",
-        headline: "Don't trust these grades",
-        text: "The grades match the registry, but the university's signature on it doesn't verify.",
+        headline: "Do not trust these grades",
+        text: "The grades match the registry, but the signature of the university does not verify.",
       };
     if (allSigned)
       return {
         kind: "ok",
         headline: "Verified",
         text: n === 1
-          ? `This grade${who} matches what ${issuer} published and signed, and hasn't been changed since.`
-          : `These ${n} grades${who} match what ${issuer} published and signed, and haven't been changed since.`,
+          ? `This grade${who} matches the grade that ${issuer} published and signed. It is not changed.`
+          : `These ${n} grades${who} match the grades that ${issuer} published and signed. They are not changed.`,
       };
     return {
       kind: "ok",
       headline: "Matches the published record",
       text: n === 1
-        ? `This grade${who} matches what was published in Sigil's registry and hasn't been changed since.`
-        : `These ${n} grades${who} match what was published in Sigil's registry and haven't been changed since.`,
+        ? `This grade${who} matches the grade in the Sigil registry. It is not changed.`
+        : `These ${n} grades${who} match the grades in the Sigil registry. They are not changed.`,
       note: sigsValid
-        ? "Demo site: signatures use a public demo key, so they can't prove which university signed."
-        : "Some university signatures couldn't be checked (demo placeholders, or this browser doesn't support Ed25519).",
+        ? "Demo site: the signatures use a public demo key. They cannot show which university signed."
+        : "Some university signatures were not checked. They are demo placeholders, or this browser does not support Ed25519.",
     };
   }
 
@@ -316,12 +316,12 @@ export function Verify() {
 
   return (
     <section>
-      <PageHeader title="Verify a proof" subtitle="Checks run in your browser, so you don't have to trust our server." />
+      <PageHeader title="Verify a proof" subtitle="Your browser runs the checks. You do not have to trust our server." />
       {!token && (
         <>
           <ProofForm initial="" autoFocus />
           <p className="muted">
-            No link yet? <Link to="/verify/demo-token-1">Open the sample proof</Link> to see what a check looks like.
+            No proof link? <Link to="/verify/demo-token-1">Open the sample proof</Link> to see an example of a check.
           </p>
         </>
       )}
@@ -349,7 +349,7 @@ export function Verify() {
                   Name on record: <strong>{data.proof.student}</strong> ·{" "}
                 </>
               )}
-              Shared with {data.proof.organization} · link expires {formatUtc(data.proof.expiresAt)}
+              Shared with {data.proof.organization} · proof link expires {formatUtc(data.proof.expiresAt)}
             </p>
           </div>
           <p className="sr-only" role="status" aria-atomic="true">
@@ -381,7 +381,7 @@ export function Verify() {
                       <p className="grade-outcome muted">{checkError ? "Not checked" : "Checking…"}</p>
                     )}
                     <details>
-                      <summary>How we checked this grade</summary>
+                      <summary>How this grade was checked</summary>
                       {checks?.[i] && (
                         <ul className="checks">
                           <Check ok={checks[i].leafOk} label="Grade data matches its hash" />
@@ -400,8 +400,8 @@ export function Verify() {
                         >
                           checkpoint v{g.version_no} for {g.checkpoint_term ?? g.term}
                         </Link>
-                        . The hash covers grade ID, student ID, course ID ({g.course_id}), letter grade and salt; the
-                        course name and university are labels from our database, not part of the hash.
+                        . The hash covers grade ID, student ID, course ID ({g.course_id}), letter grade, and salt. The
+                        course name and university name are labels from our database. They are not in the hash.
                       </p>
                       <p className="mono small hash">leaf {g.leaf_hash}</p>
                       <p className="mono small hash">root {g.root_hash}</p>
@@ -413,15 +413,15 @@ export function Verify() {
                 ))}
               </div>
               <details className="explainer">
-                <summary>How does Sigil check a proof?</summary>
+                <summary>How Sigil checks a proof</summary>
                 <ol>
-                  <li>Each grade is hashed together with a secret salt, and the hash is recomputed here.</li>
-                  <li>The sibling hashes in the link lead from that hash up to one root (a Merkle tree).</li>
-                  <li>That root must be the one the university published for the term, in the public registry.</li>
-                  <li>The university's Ed25519 signature on the root is checked with its public key.</li>
+                  <li>Sigil hashes each grade with a secret salt. This browser calculates the hash again.</li>
+                  <li>The sibling hashes in the proof link lead from that hash to one root (a Merkle tree).</li>
+                  <li>The root must be the root that the university published for the term in the public registry.</li>
+                  <li>The browser uses the public key of the university to check the Ed25519 signature on the root.</li>
                 </ol>
                 <p className="muted">
-                  If any grade had been edited, its hash, and so the root, would change and the check would fail.
+                  If a person changes a grade, its hash changes. The root also changes. The check then fails.
                 </p>
               </details>
             </>
@@ -435,7 +435,7 @@ export function Verify() {
                   Share
                 </button>
                 <button type="button" className="btn-secondary" onClick={copyLink}>
-                  Copy link
+                  Copy proof link
                 </button>
                 <span className="muted" role="status">
                   {copied ?? ""}
@@ -443,7 +443,7 @@ export function Verify() {
               </div>
               <details>
                 <summary>Show QR code</summary>
-                <QrCode value={shareUrl} alt={`QR code linking to this proof: ${shareUrl}`} />
+                <QrCode value={shareUrl} alt={`QR code for this proof link: ${shareUrl}`} />
               </details>
             </div>
           )}

@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
-import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { compareTerms, copyText, formatUtc } from "../format";
@@ -29,7 +28,7 @@ const sortLabels: Record<SortKey, string> = {
   student: "Student",
   course_code: "Course",
   term: "Term (newest first)",
-  grade_id: "Grade id",
+  grade_id: "Grade ID",
 };
 
 function toCsv(rows: Row[]): string {
@@ -43,6 +42,8 @@ function toCsv(rows: Row[]): string {
   };
   return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");
 }
+
+const ENTRY_TYPES: Row["entry_type"][] = ["Original", "Correction", "Superseded"];
 
 function LeafHashCell({ hash }: { hash: string }) {
   const [note, setNote] = useState<string | null>(null);
@@ -69,7 +70,9 @@ export function RegistrarLedger() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const term = params.get("term") ?? "";
-  const entryType = params.get("type") ?? "";
+  // Only send entry types the API accepts; an unknown value in the URL is ignored.
+  const rawType = params.get("type") ?? "";
+  const entryType = ENTRY_TYPES.includes(rawType as Row["entry_type"]) ? rawType : "";
   const [text, setText] = useState(q);
   const [sort, setSort] = useState<SortKey>("recorded_at");
   useEffect(() => setText(q), [q]);
@@ -87,6 +90,11 @@ export function RegistrarLedger() {
     return () => window.clearTimeout(id);
   }, [text, q, params, setParams]);
 
+  function clearFilters() {
+    setText("");
+    setParams({}, { replace: true });
+  }
+
   function setFilter(key: "term" | "type", value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -94,17 +102,23 @@ export function RegistrarLedger() {
     setParams(next, { replace: true });
   }
 
-  const { data, apiError, loading, reload } = useApi<{ rows: Row[] }>(`/registrar/ledger${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+  // The server applies all filters before its 5000-row limit, so an older term is never cut off.
+  const query = new URLSearchParams();
+  if (q) query.set("q", q);
+  if (term) query.set("term", term);
+  if (entryType) query.set("type", entryType);
+  const queryString = query.toString();
+  const { data, apiError, loading, reload } = useApi<{ rows: Row[] }>(`/registrar/ledger${queryString ? `?${queryString}` : ""}`);
+  // Term choices come from the overview, not from the filtered rows, so every term stays selectable.
+  const overview = useApi<{ terms: { term: string }[] }>("/registrar/overview");
 
   const terms = useMemo(
-    () => Array.from(new Set(data?.rows.map((r) => r.term) ?? [])).sort(compareTerms).reverse(),
-    [data],
+    () => Array.from(new Set(overview.data?.terms.map((t) => t.term) ?? [])).sort(compareTerms).reverse(),
+    [overview.data],
   );
 
   const rows = useMemo(() => {
-    const list = (data?.rows ?? []).filter(
-      (r) => (!term || r.term === term) && (!entryType || r.entry_type === entryType),
-    );
+    const list = [...(data?.rows ?? [])];
     const by: Record<SortKey, (a: Row, b: Row) => number> = {
       recorded_at: (a, b) => b.recorded_at.localeCompare(a.recorded_at) || b.grade_id - a.grade_id,
       student: (a, b) => a.student.localeCompare(b.student),
@@ -113,7 +127,7 @@ export function RegistrarLedger() {
       grade_id: (a, b) => a.grade_id - b.grade_id,
     };
     return list.sort(by[sort]);
-  }, [data, term, entryType, sort]);
+  }, [data, sort]);
 
   const filtering = Boolean(q || term || entryType);
 
@@ -129,7 +143,7 @@ export function RegistrarLedger() {
 
   return (
     <section>
-      <PageHeader title="Grade ledger" subtitle="Every grade version at your university, including replaced ones." />
+      <PageHeader title="Grade ledger" subtitle="Each grade version at your university, with replaced versions." />
       <div className="filters">
         <label>
           Search
@@ -137,7 +151,7 @@ export function RegistrarLedger() {
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="NetID, name, course or grade id"
+            placeholder="NetID, name, course, or grade ID"
           />
         </label>
         <label>
@@ -156,9 +170,11 @@ export function RegistrarLedger() {
           Entry type
           <select value={entryType} onChange={(e) => setFilter("type", e.target.value)}>
             <option value="">All types</option>
-            <option value="Original">Original</option>
-            <option value="Correction">Correction</option>
-            <option value="Superseded">Superseded</option>
+            {ENTRY_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -175,10 +191,7 @@ export function RegistrarLedger() {
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => {
-              setText("");
-              setParams({}, { replace: true });
-            }}
+            onClick={clearFilters}
           >
             Clear filters
           </button>
@@ -193,7 +206,7 @@ export function RegistrarLedger() {
           {q ? ` matching “${q}”` : ""}
           {term ? ` in ${term}` : ""}
           {entryType ? ` (${entryType})` : ""}
-          {data.rows.length === 5000 ? " (loaded newest 5000; narrow search to see older ones)" : ""}
+          {data.rows.length === 5000 ? " (the newest 5000 entries. Make the search or filters narrower to see older entries.)" : ""}
         </p>
       )}
       <PageState
@@ -202,56 +215,50 @@ export function RegistrarLedger() {
         data={data}
         onRetry={reload}
         isEmpty={(d) => d.rows.length === 0}
-        empty={{ title: q ? "Nothing matches that search" : "No grades yet", hint: q ? "Try a NetID, a last name or a course code." : undefined }}
-      >
-        {() =>
-          rows.length === 0 ? (
-            <EmptyState
-              title="No ledger entries match these filters"
-              action={
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    setText("");
-                    setParams({}, { replace: true });
-                  }}
-                >
-                  Clear filters
-                </button>
+        empty={
+          filtering
+            ? {
+                title: "No ledger entries match these filters",
+                hint: q ? "Search for a NetID, a last name, or a course code." : undefined,
+                action: (
+                  <button type="button" className="btn-secondary" onClick={clearFilters}>
+                    Clear filters
+                  </button>
+                ),
               }
-            />
-          ) : (
-            <DataTable caption="Grade ledger" columns={["Id", "Recorded", "Student", "Course", "Grade", "Type", "Sealed in", "Leaf hash"]}>
-              {rows.map((r) => (
-                <tr key={r.grade_id}>
-                  <td>{r.grade_id}</td>
-                  <td>{formatUtc(r.recorded_at)}</td>
-                  <td>
-                    {r.student}
-                    <div className="muted small">{r.netid ?? ""}</div>
-                  </td>
-                  <td>
-                    {r.course_code}
-                    <div className="muted small">{r.term}</div>
-                  </td>
-                  <td>
-                    <strong>{r.letter_grade}</strong>
-                  </td>
-                  <td>
-                    <span className={`status ${r.entry_type === "Superseded" ? "status-open" : r.entry_type === "Correction" ? "status-waiting" : "status-sealed"}`}>
-                      {r.entry_type}
-                    </span>
-                    {r.supersedes_grade_id && <div className="muted small">replaces #{r.supersedes_grade_id}</div>}
-                    {r.change_reason && <div className="muted small">{r.change_reason}</div>}
-                  </td>
-                  <td>{r.version_no ? `v${r.version_no}` : <span className="muted">Not yet</span>}</td>
-                  <LeafHashCell hash={r.leaf_hash} />
-                </tr>
-              ))}
-            </DataTable>
-          )
+            : { title: "No grades" }
         }
+      >
+        {() => (
+          <DataTable caption="Grade ledger" columns={["ID", "Recorded", "Student", "Course", "Grade", "Type", "Sealed in", "Leaf hash"]}>
+            {rows.map((r) => (
+              <tr key={r.grade_id}>
+                <td>{r.grade_id}</td>
+                <td>{formatUtc(r.recorded_at)}</td>
+                <td>
+                  {r.student}
+                  <div className="muted small">{r.netid ?? ""}</div>
+                </td>
+                <td>
+                  {r.course_code}
+                  <div className="muted small">{r.term}</div>
+                </td>
+                <td>
+                  <strong>{r.letter_grade}</strong>
+                </td>
+                <td>
+                  <span className={`status ${r.entry_type === "Superseded" ? "status-open" : r.entry_type === "Correction" ? "status-waiting" : "status-sealed"}`}>
+                    {r.entry_type}
+                  </span>
+                  {r.supersedes_grade_id && <div className="muted small">replaces #{r.supersedes_grade_id}</div>}
+                  {r.change_reason && <div className="muted small">{r.change_reason}</div>}
+                </td>
+                <td>{r.version_no ? `v${r.version_no}` : <span className="muted">Not sealed</span>}</td>
+                <LeafHashCell hash={r.leaf_hash} />
+              </tr>
+            ))}
+          </DataTable>
+        )}
       </PageState>
     </section>
   );

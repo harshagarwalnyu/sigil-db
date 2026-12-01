@@ -100,3 +100,328 @@ revoked_proof_invalid
 0
 Checking build.sql
 PASS: MySQL validation completed
+
+
+===== Milestone 4: npm test (Vitest API + database suite), 2026-11-30, MySQL 8.4 =====
+ RUN  v5.1.2 C:/Users/Harsh-Gigabyte/Desktop/CS-UY-3083-Introduction-To-Databases/sigil-db
+stdout | server/test/api.test.ts > basics > returns JSON 404 with a request id for unknown API paths
+{"level":"info","requestId":"27ca7556-bf7d-4d62-a999-31b4e151a19f","method":"GET","path":"/api/nope","status":404,"ms":0.8509,"userId":null}
+stdout | server/test/api.test.ts > sign-in > signs in a demo student and keeps the role in the session
+{"level":"info","requestId":"6a24a6f4-cf77-4226-9b2f-d09606a3d35c","method":"POST","path":"/api/auth/login","status":200,"ms":70.7519,"userId":1}
+ ✓ server/test/api.test.ts > basics > answers health checks with a request id 14ms
+ ✓ server/test/api.test.ts > basics > returns JSON 404 with a request id for unknown API paths 4ms
+ ✓ server/test/api.test.ts > basics > sends security headers 2ms
+stdout | server/test/api.test.ts > sign-in > signs in a demo student and keeps the role in the session
+{"level":"info","requestId":"4cf03ff8-48ee-4e74-9504-97ca186b66c5","method":"GET","path":"/api/auth/me","status":200,"ms":1.9622,"userId":1}
+stdout | server/test/api.test.ts > sign-in > rejects a wrong password with 401 and logs it
+{"level":"info","requestId":"05187588-7767-48bf-ac8b-e1d0e26b5b41","method":"POST","path":"/api/auth/login","status":401,"ms":60.4678,"userId":null}
+stdout | server/test/api.test.ts > sign-in > validates the body with a clear 400
+{"level":"info","requestId":"4031b5e4-f37b-4d7f-9ceb-8e67d84bfe01","method":"POST","path":"/api/auth/login","status":400,"ms":1.2306,"userId":null}
+ ✓ server/test/api.test.ts > sign-in > signs in a demo student and keeps the role in the session 79ms
+ ✓ server/test/api.test.ts > sign-in > rejects a wrong password with 401 and logs it 63ms
+ ✓ server/test/api.test.ts > sign-in > validates the body with a clear 400 3ms
+stdout | server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password
+{"level":"info","requestId":"e5e1fadf-335e-49b3-94d2-29ffe698988d","method":"POST","path":"/api/auth/login","status":401,"ms":64.119,"userId":null}
+stdout | server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password
+{"level":"info","requestId":"5b077db2-6979-46c9-8111-7bfea606a0b3","method":"POST","path":"/api/auth/login","status":401,"ms":63.6057,"userId":null}
+stdout | server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password
+{"level":"info","requestId":"ebbecd8d-b6cd-4a92-a3c3-af5e1809ca44","method":"POST","path":"/api/auth/login","status":401,"ms":60.0277,"userId":null}
+stdout | server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password
+{"level":"info","requestId":"b1994506-4644-4dba-a69f-40df41282ff1","method":"POST","path":"/api/auth/login","status":401,"ms":64.7862,"userId":null}
+stdout | server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password
+{"level":"info","requestId":"5b90060f-b217-45d8-b2c9-b48d90f78db1","method":"POST","path":"/api/auth/login","status":423,"ms":65.1327,"userId":null}
+stdout | server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password
+{"level":"info","requestId":"4d583981-3d08-43f5-8632-df9f8fcc2898","method":"POST","path":"/api/auth/login","status":423,"ms":2.9085,"userId":null}
+ ✓ server/test/api.test.ts > sign-in > locks an account after 5 wrong passwords, even for the right password 337ms
+stdout | server/test/api.test.ts > sign-in > rate-limits sign-in attempts per IP with 429
+{"level":"info","requestId":"e7be2e6f-735c-4d38-810c-688a3ad1bc55","method":"POST","path":"/api/auth/login","status":401,"ms":56.5317,"userId":null}
+stdout | server/test/api.test.ts > sign-in > rate-limits sign-in attempts per IP with 429
+{"level":"info","requestId":"d5bb1b83-cc88-4cd3-bf80-a5b574e2b5e5","method":"POST","path":"/api/auth/login","status":401,"ms":57.2265,"userId":null}
+stdout | server/test/api.test.ts > sign-in > rate-limits sign-in attempts per IP with 429
+{"level":"info","requestId":"f7e6eb58-5a17-4eed-b7b3-1f4e959c70ae","method":"POST","path":"/api/auth/login","status":429,"ms":0.4997,"userId":null}
+stdout | server/test/api.test.ts > sign-in > refuses cross-site writes (CSRF)
+{"level":"info","requestId":"21a17565-bffd-4a11-90b3-5db8b9f83c51","method":"POST","path":"/api/auth/logout","status":403,"ms":0.4633,"userId":null}
+stdout | server/test/api.test.ts > role guards > needs a session for protected routes
+{"level":"info","requestId":"0cbf3909-f2fc-4034-be6b-6f24f30be8cb","method":"GET","path":"/api/student/transcript","status":401,"ms":0.3824,"userId":null}
+stdout | server/test/api.test.ts > role guards > keeps students out of registrar routes
+{"level":"info","requestId":"6f4b88f8-9e6e-4cf3-a621-c23392e72b52","method":"POST","path":"/api/auth/login","status":200,"ms":65.9378,"userId":1}
+stdout | server/test/api.test.ts > role guards > keeps students out of registrar routes
+{"level":"info","requestId":"b4752ea3-eeb5-402b-a27a-ec2720e091b9","method":"GET","path":"/api/registrar/overview","status":403,"ms":1.1216,"userId":1}
+stdout | server/test/api.test.ts > public registry > is cacheable and can be narrowed to given checkpoint ids
+{"level":"info","requestId":"82fc889c-2031-43bc-ae50-1902318fa7e4","method":"GET","path":"/api/public/checkpoints","status":200,"ms":2.6919,"userId":null}
+stdout | server/test/api.test.ts > public registry > rejects malformed filters with 400
+{"level":"info","requestId":"92c392a5-79a4-4319-a987-3a9b6e2772ac","method":"GET","path":"/api/public/checkpoints","status":400,"ms":0.6546,"userId":null}
+stdout | server/test/api.test.ts > public registry > rejects malformed filters with 400
+{"level":"info","requestId":"4c80c72a-df7b-4ef1-97e6-d2919598724b","method":"GET","path":"/api/public/checkpoints","status":400,"ms":0.3492,"userId":null}
+stdout | server/test/api.test.ts > public registry > lists the demo accounts for the landing page
+{"level":"info","requestId":"41270e58-6af9-4ad3-830b-1c37f33586b5","method":"GET","path":"/api/public/demo","status":200,"ms":0.9022,"userId":null}
+stdout | server/test/api.test.ts > proof verification > returns a valid proof whose checkpoints carry real Ed25519 signatures
+{"level":"info","requestId":"3b285fd0-72c5-4bc3-9f54-7007547b9a4c","method":"GET","path":"/api/public/proofs/:token","status":200,"ms":5.715,"userId":null}
+stdout | server/test/api.test.ts > proof verification > records the view and shows it to the student
+{"level":"info","requestId":"d3f96e8f-7a16-4273-96d4-45e326706690","method":"GET","path":"/api/public/proofs/:token","status":200,"ms":2.1199,"userId":null}
+ ✓ server/test/api.test.ts > sign-in > rate-limits sign-in attempts per IP with 429 122ms
+ ✓ server/test/api.test.ts > sign-in > refuses cross-site writes (CSRF) 3ms
+ ✓ server/test/api.test.ts > role guards > needs a session for protected routes 2ms
+ ✓ server/test/api.test.ts > role guards > keeps students out of registrar routes 71ms
+ ✓ server/test/api.test.ts > public registry > is cacheable and can be narrowed to given checkpoint ids 5ms
+ ✓ server/test/api.test.ts > public registry > rejects malformed filters with 400 4ms
+ ✓ server/test/api.test.ts > public registry > lists the demo accounts for the landing page 2ms
+ ✓ server/test/api.test.ts > proof verification > returns a valid proof whose checkpoints carry real Ed25519 signatures 9ms
+stdout | server/test/api.test.ts > proof verification > records the view and shows it to the student
+{"level":"info","requestId":"38567052-0ea9-4bf8-8115-a096cd37d309","method":"POST","path":"/api/auth/login","status":200,"ms":67.1574,"userId":1}
+stdout | server/test/api.test.ts > proof verification > records the view and shows it to the student
+{"level":"info","requestId":"a3441f25-b655-432a-b4da-4d9c4c9394ee","method":"GET","path":"/api/student/proof-views","status":200,"ms":1.4033,"userId":1}
+ ✓ server/test/api.test.ts > proof verification > records the view and shows it to the student 279ms
+stdout | server/test/api.test.ts > proof verification > answers 404 for unknown tokens
+{"level":"info","requestId":"d2e45584-7ac7-4796-9467-922681c0f208","method":"GET","path":"/api/public/proofs/:token","status":404,"ms":0.661,"userId":null}
+stdout | server/test/api.test.ts > notifications > lists a student's notifications and marks them read
+{"level":"info","requestId":"2f60d0a0-e0c3-4226-b6fd-ebef4f5d11a1","method":"POST","path":"/api/auth/login","status":200,"ms":63.4103,"userId":1}
+stdout | server/test/api.test.ts > notifications > lists a student's notifications and marks them read
+{"level":"info","requestId":"f481fea8-35ec-4455-8f10-98e4e9421734","method":"GET","path":"/api/student/notifications","status":200,"ms":1.9396,"userId":1}
+stdout | server/test/api.test.ts > notifications > lists a student's notifications and marks them read
+{"level":"info","requestId":"cab6ac5e-35f5-48af-929b-ffc12a0df3a7","method":"POST","path":"/api/student/notifications/read","status":200,"ms":2.7479,"userId":1}
+stdout | server/test/api.test.ts > notifications > lists a student's notifications and marks them read
+{"level":"info","requestId":"833092fc-4093-4245-84d1-97e31d9aac91","method":"GET","path":"/api/student/notifications","status":200,"ms":1.1628,"userId":1}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":1,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":2,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":3,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":4,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":5,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":6,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":7,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":8,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":9,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":10,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":11,"kind":"grade_corrected"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":12,"kind":"grade_corrected"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":13,"kind":"grade_published"}
+stdout | server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set)
+{"level":"info","msg":"notification","id":14,"kind":"grade_published"}
+ ✓ server/test/api.test.ts > proof verification > answers 404 for unknown tokens 2ms
+ ✓ server/test/api.test.ts > notifications > lists a student's notifications and marks them read 77ms
+ ✓ server/test/api.test.ts > notifications > delivers pending notifications once (logged when no SMTP is set) 13ms
+ ✓ server/test/api.test.ts > database rules > every checkpoint root matches its sealed leaves (merkle_root_of) 1ms
+stdout | server/test/api.test.ts > review fixes > rejects an explicit empty id list when marking notifications read
+{"level":"info","requestId":"cc9dfed2-bf1f-4aa4-9015-5c3263465b8b","method":"POST","path":"/api/auth/login","status":200,"ms":61.1172,"userId":1}
+stdout | server/test/api.test.ts > review fixes > rejects an explicit empty id list when marking notifications read
+{"level":"info","requestId":"2f2ac354-2dd3-425b-8238-ffe7a6e3da40","method":"POST","path":"/api/student/notifications/read","status":400,"ms":1.3661,"userId":1}
+stdout | server/test/api.test.ts > review fixes > tells the verifier when the public demo signing key is in use
+{"level":"info","requestId":"47d3ff09-6a3e-474b-9d3d-4bffae340e05","method":"GET","path":"/api/public/proofs/:token","status":200,"ms":2.0248,"userId":null}
+stdout | server/test/api.test.ts > usability data > names the student on a valid proof
+{"level":"info","requestId":"4a0e143c-92d8-46a3-a93d-dcda8ce0263e","method":"GET","path":"/api/public/proofs/:token","status":200,"ms":1.8869,"userId":null}
+ ✓ server/test/api.test.ts > database rules > keeps the audit log and published checkpoints immutable 10ms
+ ✓ server/test/api.test.ts > database rules > rejects a grade whose leaf hash doesn't match its fields 2ms
+ ✓ server/test/api.test.ts > database rules > marks past-due proofs expired and audits it 4ms
+ ✓ server/test/api.test.ts > database rules > publishes only with the correct root, then signs and audits it 9ms
+ ✓ server/test/api.test.ts > review fixes > rejects an explicit empty id list when marking notifications read 66ms
+ ✓ server/test/api.test.ts > review fixes > tells the verifier when the public demo signing key is in use 4ms
+ ✓ server/test/api.test.ts > usability data > names the student on a valid proof 4ms
+stdout | server/test/api.test.ts > usability data > puts the person's name in the session
+{"level":"info","requestId":"b5306759-7bf0-4647-a043-737821e19b1d","method":"POST","path":"/api/auth/login","status":200,"ms":61.1166,"userId":1}
+stdout | server/test/api.test.ts > usability data > puts the person's name in the session
+{"level":"info","requestId":"74f44a25-cd98-47f2-90eb-f57205eb2ddd","method":"GET","path":"/api/auth/me","status":200,"ms":0.9182,"userId":1}
+stdout | server/test/api.test.ts > usability data > orders the transcript chronologically (year, then season)
+{"level":"info","requestId":"a6305567-102a-4424-ab5d-92c5c4b268a7","method":"POST","path":"/api/auth/login","status":200,"ms":61.6152,"userId":1}
+stdout | server/test/api.test.ts > usability data > orders the transcript chronologically (year, then season)
+{"level":"info","requestId":"cda7a3dd-91db-4771-952c-75d4fc9ed185","method":"GET","path":"/api/student/transcript","status":200,"ms":1.6005,"userId":1}
+stdout | server/test/api.test.ts > usability data > lists registry checkpoints newest term first within each university
+{"level":"info","requestId":"3a8b2c10-05c6-4bad-9e36-25097e1fdf1c","method":"GET","path":"/api/public/checkpoints","status":200,"ms":0.8278,"userId":null}
+ ✓ server/test/api.test.ts > usability data > puts the person's name in the session 65ms
+ ✓ server/test/api.test.ts > usability data > orders the transcript chronologically (year, then season) 67ms
+ ✓ server/test/api.test.ts > usability data > lists registry checkpoints newest term first within each university 3ms
+stdout | server/test/api.test.ts > role screens > student: grade history never sends salts and is limited to own courses
+{"level":"info","requestId":"fde20e10-27e1-429e-a3d2-ea3b0ff27464","method":"POST","path":"/api/auth/login","status":200,"ms":65.8797,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: grade history never sends salts and is limited to own courses
+{"level":"info","requestId":"3cdded13-137d-4657-a6e9-6908b270afb6","method":"GET","path":"/api/student/courses/1/history","status":200,"ms":2.4278,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: grade history never sends salts and is limited to own courses
+{"level":"info","requestId":"825ff78d-6a62-4510-91d0-5660447f137a","method":"GET","path":"/api/student/courses/2/history","status":404,"ms":1.4596,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"fa9480f2-6a05-4ee3-bd89-05199de1784c","method":"POST","path":"/api/auth/login","status":200,"ms":66.7172,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"eddb8a2f-d8d3-4aa1-b59f-909f2b9490a9","method":"GET","path":"/api/student/proof-options","status":200,"ms":2.0872,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"f501ac18-4333-4280-ad49-a7b56d7e3ad9","method":"POST","path":"/api/student/proofs","status":400,"ms":5.8838,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"ce8db285-f1aa-4681-9a1d-65f2c59e8296","method":"POST","path":"/api/student/proofs","status":201,"ms":5.2297,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"5173e7b6-624f-41b3-bb37-e3e0b9974a51","method":"GET","path":"/api/public/proofs/:token","status":200,"ms":1.9054,"userId":null}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"c554ef80-a174-48ec-966c-91b6eb8f5f00","method":"GET","path":"/api/student/proofs","status":200,"ms":2.1736,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"4a797dfc-99d4-45fd-b15c-644f83920ae6","method":"POST","path":"/api/student/proofs/99002/revoke","status":200,"ms":2.4733,"userId":1}
+ ✓ server/test/api.test.ts > role screens > student: grade history never sends salts and is limited to own courses 75ms
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"1517a04e-9193-4173-881a-5d3c96e48328","method":"GET","path":"/api/public/proofs/:token","status":200,"ms":0.745,"userId":null}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"3ae48775-48a8-4cb6-9d5a-7111e653d940","method":"POST","path":"/api/student/proofs/99002/revoke","status":404,"ms":1.5869,"userId":1}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"f53cf5b5-be9c-4e7e-8478-fb5aaf9fcbfe","method":"POST","path":"/api/auth/login","status":200,"ms":64.3654,"userId":2}
+stdout | server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it
+{"level":"info","requestId":"a146210b-ef0d-458f-9197-59e8e8b4383c","method":"POST","path":"/api/student/proofs/1/revoke","status":404,"ms":1.377,"userId":2}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"3ece8f44-8ff6-4a5b-a87c-200c88ac3cdc","method":"POST","path":"/api/auth/login","status":200,"ms":61.6622,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"2e7e1bec-50f8-4054-8692-46d95e2cdb87","method":"GET","path":"/api/instructor/courses/11/roster","status":200,"ms":2.1422,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"54619d77-acfd-4573-b94e-7d7ced008793","method":"PUT","path":"/api/instructor/courses/11/drafts","status":200,"ms":3.5567,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"6d125801-919c-44f8-b4ea-8199f27cae93","method":"POST","path":"/api/instructor/courses/11/submit","status":400,"ms":1.063,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"a535c845-78e2-476b-bd51-8fe05ec9473f","method":"POST","path":"/api/instructor/courses/11/submit","status":200,"ms":4.6151,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"97bdbe38-6362-47b3-b495-ee0b1e674a19","method":"GET","path":"/api/instructor/courses/11/roster","status":200,"ms":1.4709,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"69348f13-4f89-4060-95b6-5a5b90d2589a","method":"POST","path":"/api/instructor/courses/11/submit","status":409,"ms":1.729,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"6a48c366-0b85-4231-bc89-7a5a5624545f","method":"PUT","path":"/api/instructor/courses/11/drafts","status":409,"ms":3.092,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"93766181-9d8b-41e5-906b-2317ce0620df","method":"PUT","path":"/api/instructor/courses/11/drafts","status":409,"ms":2.438,"userId":5}
+stdout | server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses
+{"level":"info","requestId":"94fceae9-4204-4c55-a06b-db1535895187","method":"GET","path":"/api/instructor/courses/2/roster","status":404,"ms":0.9534,"userId":5}
+ ✓ server/test/api.test.ts > role screens > student: creates a proof link that verifies, then revokes it 175ms
+ ✓ server/test/api.test.ts > role screens > instructor: saves drafts, submits final grades once, only for own courses 99ms
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"a98481e4-37c1-4277-8484-9e4296bac10e","method":"POST","path":"/api/auth/login","status":200,"ms":61.8141,"userId":5}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"6f7d9bbf-ec4f-47bf-967c-d568c8e898af","method":"GET","path":"/api/instructor/corrections","status":200,"ms":3.0903,"userId":5}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"22bee6dc-f509-4386-86d5-d51190eb8633","method":"POST","path":"/api/instructor/corrections","status":400,"ms":4.2414,"userId":5}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"ac99de79-19e8-4773-b340-9652556fc2c9","method":"POST","path":"/api/instructor/corrections","status":201,"ms":4.2727,"userId":5}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"fe9147e2-01da-4956-87d0-cd8fac1852f5","method":"POST","path":"/api/instructor/corrections","status":409,"ms":2.4654,"userId":5}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"b3051b1f-4d64-44df-b788-eedd02aacff6","method":"POST","path":"/api/auth/login","status":200,"ms":60.2547,"userId":6}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"36a90947-8a64-4666-8538-1eb938258ffa","method":"POST","path":"/api/instructor/corrections","status":404,"ms":1.6681,"userId":6}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"f619a9a4-f311-4df3-b654-caa556bcc906","method":"POST","path":"/api/auth/login","status":200,"ms":62.0225,"userId":9}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"29c3c364-87e2-43da-bf84-f5c6a8033564","method":"POST","path":"/api/registrar/corrections/11","status":400,"ms":3.2966,"userId":9}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"713fe604-fa85-498f-ad59-5077999430dc","method":"POST","path":"/api/auth/login","status":200,"ms":74.2829,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"b555d846-7c92-45f3-ac16-3c02b4fb7444","method":"GET","path":"/api/registrar/corrections","status":200,"ms":2.7764,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"1942e826-bdb6-4e58-ab2e-2f581835ecec","method":"POST","path":"/api/registrar/corrections/11","status":400,"ms":0.9315,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"1f570c86-4604-4c40-b105-ad649ca5479e","method":"POST","path":"/api/registrar/corrections/11","status":200,"ms":7.1525,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"fbb028d4-db86-4758-8907-67b664cc153e","method":"POST","path":"/api/auth/login","status":200,"ms":60.9268,"userId":1}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"e57c8d75-3ee3-4187-bd65-e52be3e3b7b1","method":"GET","path":"/api/student/courses/21/history","status":200,"ms":1.5981,"userId":1}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"97cecfe5-0489-4c82-9901-bd1293349074","method":"GET","path":"/api/registrar/publish","status":200,"ms":1.7134,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"5cce7e0d-b066-4b8f-8da3-1c8156e0090a","method":"POST","path":"/api/registrar/publish","status":409,"ms":2.1524,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"9d7b8d64-7725-439d-b787-997ad34fe71c","method":"POST","path":"/api/registrar/publish","status":400,"ms":1.5659,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"dcf1481b-991f-4174-8d28-f9c61fc014bd","method":"POST","path":"/api/registrar/publish","status":409,"ms":2.031,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"7ef41a0a-4687-4112-a0a3-ef50a9f8e66d","method":"POST","path":"/api/registrar/publish","status":201,"ms":4.7974,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"79ebdb40-ba81-4b4e-a0b0-f0b24b8c4962","method":"GET","path":"/api/public/checkpoints","status":200,"ms":0.8328,"userId":null}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"3c65ade9-2f48-4b99-9b63-2ff453b5983a","method":"POST","path":"/api/registrar/publish","status":400,"ms":0.7832,"userId":8}
+stdout | server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term
+{"level":"info","requestId":"497c05a4-e560-4bb1-b229-15905b4e5a03","method":"POST","path":"/api/registrar/publish","status":409,"ms":1.7288,"userId":8}
+ ✓ server/test/api.test.ts > role screens > correction: instructor requests, registrar approves, then publishes the term 404ms
+stdout | server/test/api.test.ts > role screens > registrar: ledger search covers every version at their own university
+{"level":"info","requestId":"efd7e1c2-ecfc-4e32-aa5b-366011897384","method":"POST","path":"/api/auth/login","status":200,"ms":58.4619,"userId":8}
+stdout | server/test/api.test.ts > role screens > registrar: ledger search covers every version at their own university
+{"level":"info","requestId":"7659adff-785d-4dbd-813d-167fd27253f3","method":"GET","path":"/api/registrar/ledger","status":200,"ms":2.1291,"userId":8}
+stdout | server/test/api.test.ts > role screens > registrar: ledger search covers every version at their own university
+{"level":"info","requestId":"e9fbc4bc-9124-4524-b942-b41caebc3676","method":"GET","path":"/api/registrar/ledger","status":200,"ms":1.511,"userId":8}
+stdout | server/test/api.test.ts > role screens > registrar: ledger search covers every version at their own university
+{"level":"info","requestId":"3ad15e8a-5f9a-4fdf-b0d5-cbfad5d817fa","method":"POST","path":"/api/auth/login","status":200,"ms":61.4343,"userId":9}
+stdout | server/test/api.test.ts > role screens > registrar: ledger search covers every version at their own university
+{"level":"info","requestId":"2208d2e8-3b30-4aa8-9c1b-6cc7bb6dccf4","method":"GET","path":"/api/registrar/ledger","status":200,"ms":1.4428,"userId":9}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"367683e0-f00d-4970-9636-72bed2f14401","method":"POST","path":"/api/auth/login","status":200,"ms":60.535,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"5c54204b-b572-4460-a9fa-ce9d12b94629","method":"GET","path":"/api/student/phones","status":200,"ms":1.1862,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"d848cbed-2f1f-464d-88cd-71f81785e86f","method":"POST","path":"/api/student/phones","status":201,"ms":2.6609,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"97feb456-ea10-4c52-9e5c-fad24b433b81","method":"POST","path":"/api/student/phones","status":409,"ms":2.3654,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"5d246a60-3e8d-4579-bc06-7982a41fe0c5","method":"POST","path":"/api/student/phones","status":400,"ms":0.9021,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"76124c8b-2173-4410-95f5-fb2a244bcf65","method":"POST","path":"/api/student/phones","status":400,"ms":0.7418,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"7ec3b971-41b0-457f-978a-bfb4c6a235b8","method":"POST","path":"/api/student/phones","status":400,"ms":0.7675,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"7893cb2d-8107-4be4-8c9c-60b13b6cb3c7","method":"POST","path":"/api/student/phones","status":201,"ms":2.4311,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"0a4665b4-85a4-46e7-83cd-e7c65b87edc2","method":"POST","path":"/api/student/phones/delete","status":200,"ms":1.7647,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"fa192a1e-d248-4e7f-b116-d923dc855ea9","method":"POST","path":"/api/student/phones","status":201,"ms":2.0325,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"233e14e3-21f2-41ab-81d9-088a08426d8c","method":"POST","path":"/api/student/phones/delete","status":200,"ms":1.4555,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"df9bd782-a9c6-424d-ab10-22ac85e8f1a1","method":"POST","path":"/api/student/phones","status":400,"ms":0.9131,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"fe5dd666-7258-45b4-8974-007001cb127c","method":"GET","path":"/api/student/phones","status":200,"ms":0.8128,"userId":2}
+ ✓ server/test/api.test.ts > role screens > registrar: ledger search covers every version at their own university 133ms
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"b67b4111-257a-42b4-a02c-ba7144491f18","method":"POST","path":"/api/student/phones/delete","status":404,"ms":1.2274,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"27641459-c321-479b-ba57-6ce8c97e3086","method":"POST","path":"/api/student/phones/delete","status":200,"ms":1.5731,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers
+{"level":"info","requestId":"60a67a05-526f-4524-a99c-9a936051d612","method":"GET","path":"/api/student/phones","status":200,"ms":0.6561,"userId":2}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"c7ccee9f-175a-4e8d-8c5c-d9d20471e123","method":"POST","path":"/api/auth/login","status":200,"ms":59.919,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"05425562-e817-4bff-b191-58c74c5e3549","method":"GET","path":"/api/student/phones","status":200,"ms":0.8652,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"323bc26f-ce4a-4a6f-bfb7-abf27d932cf2","method":"POST","path":"/api/student/phones","status":201,"ms":2.0814,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"8d3b3917-f57f-4a17-bf47-7aa948fa7e72","method":"POST","path":"/api/student/phones","status":201,"ms":1.9053,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"6d00d2f4-350e-4833-a75b-9d343d35ab8e","method":"POST","path":"/api/student/phones","status":201,"ms":2.1509,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"3e1d8fd3-0646-4d71-8c84-a0c64c5967d5","method":"POST","path":"/api/student/phones","status":201,"ms":2.0398,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"93579d59-4bd8-41fe-8f17-e5498d2887ac","method":"POST","path":"/api/student/phones","status":409,"ms":1.8475,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"f411ac8d-1582-4902-81b8-481138ba783d","method":"POST","path":"/api/student/phones/delete","status":200,"ms":1.9048,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"34e148c7-5061-4676-8c32-2a0f4ba24a93","method":"POST","path":"/api/student/phones/delete","status":200,"ms":2.2036,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"6f22f989-b238-45fc-97fb-f26d0190cf03","method":"POST","path":"/api/student/phones/delete","status":200,"ms":1.6719,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > caps each student at five numbers
+{"level":"info","requestId":"a1272899-fecd-486c-bc88-914b1ed35ae4","method":"POST","path":"/api/student/phones/delete","status":200,"ms":1.665,"userId":3}
+stdout | server/test/api.test.ts > student phone numbers > keeps instructors and anonymous users out
+{"level":"info","requestId":"bd561989-c250-4415-b22d-ac029430873b","method":"GET","path":"/api/student/phones","status":401,"ms":0.2584,"userId":null}
+ ✓ server/test/api.test.ts > student phone numbers > lists, adds and deletes only the student's own numbers 105ms
+ ✓ server/test/api.test.ts > student phone numbers > caps each student at five numbers 95ms
+stdout | server/test/api.test.ts > student phone numbers > keeps instructors and anonymous users out
+{"level":"info","requestId":"fda9c1f4-671e-4960-93fd-50fcaaf59a52","method":"POST","path":"/api/auth/login","status":200,"ms":59.4403,"userId":5}
+stdout | server/test/api.test.ts > student phone numbers > keeps instructors and anonymous users out
+{"level":"info","requestId":"6b7b1654-2596-4641-a1d4-361f759294e2","method":"GET","path":"/api/student/phones","status":403,"ms":0.7523,"userId":5}
+ ✓ server/test/api.test.ts > student phone numbers > keeps instructors and anonymous users out 65ms
+ ✓ server/test/csv-import.test.ts > parseGradeCsv > reads quoted cells and a byte order mark 1ms
+ ✓ server/test/csv-import.test.ts > parseGradeCsv > refuses malformed quotes instead of changing the grade 0ms
+ ✓ server/test/csv-import.test.ts > parseGradeCsv > gives the row number from the file, blank lines included 0ms
+ ✓ server/test/csv-import.test.ts > parseGradeCsv > refuses submitted students, unknown NetIDs and duplicates 1ms
+ ✓ server/test/csv-import.test.ts > parseGradeCsv > refuses more rows than the drafts API accepts 0ms
+ Test Files  2 passed (2)
+      Tests  43 passed (43)
+   Start at  22:39:39
+   Duration  3.29s (tests 82%, import 16%, transform 2%)
+
+scripts/check_security.py runs in CI (.github/workflows/mysql.yml) against Docker MySQL 8.4; see the latest run for its allowed/denied results.

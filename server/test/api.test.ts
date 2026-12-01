@@ -241,7 +241,7 @@ describe("database rules", () => {
     const fields = await publishCheckpoint(null, 3, "Fall 2025");
     expect(fields.root_hash).toBe(g!.leaf_hash); // one leaf: the root is the leaf
     expect(fields.leaf_count).toBe(1);
-    await expect(publishCheckpoint(null, 3, "Fall 2025")).rejects.toThrow(/No unpublished grades/);
+    await expect(publishCheckpoint(null, 3, "Fall 2025")).rejects.toThrow(/no unpublished grades/i);
     const [cp] = await query<{ signature: string; public_key: string }>(
       `SELECT mc.signature, u.public_key FROM MERKLE_CHECKPOINT mc JOIN UNIVERSITY u USING (university_id)
        WHERE mc.university_id = 3 AND mc.term = 'Fall 2025' AND mc.version_no = ?`,
@@ -419,5 +419,85 @@ describe("role screens", () => {
     expect((await registrar.get(`/api/registrar/ledger?q=${encodeURIComponent(fullName)}`)).body.rows.length).toBeGreaterThan(0);
     const other = await signIn("registrar2");
     expect((await other.get("/api/registrar/ledger?q=CS205")).body.rows.length).toBe(0);
+  });
+
+  it("registrar: ledger filters by term and entry type on the server", async () => {
+    const registrar = await signIn("registrar1");
+    const all = (await registrar.get("/api/registrar/ledger?q=CS205")).body.rows as { term: string; entry_type: string }[];
+    const term = all[0].term;
+    const byTerm = await registrar.get(`/api/registrar/ledger?q=CS205&term=${encodeURIComponent(term)}`);
+    expect(byTerm.status).toBe(200);
+    expect(byTerm.body.rows.length).toBeGreaterThan(0);
+    expect(byTerm.body.rows.every((r: { term: string }) => r.term === term)).toBe(true);
+    for (const type of ["Original", "Correction", "Superseded"]) {
+      const res = await registrar.get(`/api/registrar/ledger?q=CS205&type=${type}`);
+      expect(res.status).toBe(200);
+      expect(res.body.rows.length).toBe(all.filter((r) => r.entry_type === type).length);
+      expect(res.body.rows.every((r: { entry_type: string }) => r.entry_type === type)).toBe(true);
+    }
+    expect((await registrar.get("/api/registrar/ledger?type=Pending")).status).toBe(400);
+  });
+});
+
+describe("student phone numbers", () => {
+  it("lists, adds and deletes only the student's own numbers", async () => {
+    const student = await signIn("student2");
+    const before = await student.get("/api/student/phones");
+    expect(before.status).toBe(200);
+    const [me] = await query<{ student_id: number }>("SELECT student_id FROM APP_USER WHERE username = 'student2'");
+    const own = await query<{ phone_number: string }>(
+      "SELECT phone_number FROM STUDENT_PHONE WHERE student_id = ? ORDER BY phone_number",
+      [me!.student_id],
+    );
+    expect(before.body.phones).toEqual(own);
+
+    const added = await student.post("/api/student/phones").send({ phone_number: "917-555-0199" });
+    expect(added.status).toBe(201);
+    expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0199" })).status).toBe(409);
+    expect((await student.post("/api/student/phones").send({ phone_number: "call me" })).status).toBe(400);
+    expect((await student.post("/api/student/phones").send({ phone_number: "1-----2" })).status).toBe(400);
+    // 16 characters would be truncated by VARCHAR(15), so it is refused instead.
+    expect((await student.post("/api/student/phones").send({ phone_number: "+123456789012345" })).status).toBe(400);
+    expect((await student.post("/api/student/phones").send({ phone_number: "+12345678901234" })).status).toBe(201);
+    expect((await student.post("/api/student/phones/delete").send({ phone_number: "+12345678901234" })).status).toBe(200);
+    // A bracketed area code is a common format.
+    expect((await student.post("/api/student/phones").send({ phone_number: "(917) 555-0123" })).status).toBe(201);
+    expect((await student.post("/api/student/phones/delete").send({ phone_number: "(917) 555-0123" })).status).toBe(200);
+    expect((await student.post("/api/student/phones").send({ phone_number: "917-555-0198", student_id: 1 })).status).toBe(400);
+    const listed = await student.get("/api/student/phones");
+    expect(listed.body.phones.map((p: { phone_number: string }) => p.phone_number)).toContain("917-555-0199");
+
+    // Another student's number can't be deleted (404), and stays in the table.
+    const [other] = await query<{ phone_number: string }>(
+      "SELECT phone_number FROM STUDENT_PHONE WHERE student_id <> ? LIMIT 1",
+      [me!.student_id],
+    );
+    expect((await student.post("/api/student/phones/delete").send({ phone_number: other!.phone_number })).status).toBe(404);
+    const [still] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM STUDENT_PHONE WHERE phone_number = ?", [other!.phone_number]);
+    expect(Number(still!.n)).toBeGreaterThan(0);
+
+    const deleted = await student.post("/api/student/phones/delete").send({ phone_number: "917-555-0199" });
+    expect(deleted.status).toBe(200);
+    const after = await student.get("/api/student/phones");
+    expect(after.body.phones).toEqual(own);
+  });
+
+  it("caps each student at five numbers", async () => {
+    const student = await signIn("student3");
+    const start = (await student.get("/api/student/phones")).body.phones.length as number;
+    const extra: string[] = [];
+    for (let i = start; i < 5; i++) {
+      const n = `646-555-01${String(i).padStart(2, "0")}`;
+      expect((await student.post("/api/student/phones").send({ phone_number: n })).status).toBe(201);
+      extra.push(n);
+    }
+    expect((await student.post("/api/student/phones").send({ phone_number: "646-555-0199" })).status).toBe(409);
+    for (const n of extra) expect((await student.post("/api/student/phones/delete").send({ phone_number: n })).status).toBe(200);
+  });
+
+  it("keeps instructors and anonymous users out", async () => {
+    expect((await request(app).get("/api/student/phones")).status).toBe(401);
+    const instructor = await signIn("instructor1");
+    expect((await instructor.get("/api/student/phones")).status).toBe(403);
   });
 });

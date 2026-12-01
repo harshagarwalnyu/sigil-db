@@ -42,15 +42,15 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-account", 10);
 // Route guards. The role always comes from the server-side session, never from
 // the browser, so a student can't call instructor or registrar endpoints.
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
-  if (!req.session.user) return next(new HttpError(401, "Please sign in"));
+  if (!req.session.user) return next(new HttpError(401, "Sign in to continue"));
   next();
 }
 
 export function requireRole(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const user = req.session.user;
-    if (!user) return next(new HttpError(401, "Please sign in"));
-    if (!roles.includes(user.role)) return next(new HttpError(403, "You don't have access to this page"));
+    if (!user) return next(new HttpError(401, "Sign in to continue"));
+    if (!roles.includes(user.role)) return next(new HttpError(403, "You do not have access to this page"));
     next();
   };
 }
@@ -174,7 +174,7 @@ function lockedError(seconds: number): HttpError {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
   return new HttpError(
     423,
-    `This account is locked after too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    `This account is locked because of too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
     { retryAfterSeconds: seconds },
   );
 }

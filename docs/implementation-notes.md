@@ -10,7 +10,9 @@ from the earlier overview are outside the implemented schema; UNIVERSITY stores
 the ID, name, and public key. STUDENT_PHONE and DISCLOSED_GRADE are the two
 additional relations supporting the eight core entities. ENROLLMENT, GRADE_DRAFT
 and CORRECTION_REQUEST support the roster, autosave and approval screens, making
-13 stored relations in the final model. Each is populated with at least 10 rows.
+13 stored relations in the Milestone 3 model. Milestone 4 added APP_USER, AUDIT_LOG,
+PROOF_VIEW and NOTIFICATION for the web app, so the current schema has 17 tables.
+Each is populated with at least 10 rows.
 
 Grade content is append-only: corrections insert a new row, and deletion is
 blocked. There is exactly one permitted metadata update: an unpublished grade
@@ -52,7 +54,8 @@ sharing token. Seed tokens are predictable fixtures; newly created examples use
 RANDOM_BYTES(32). Student/instructor/registrar IDs must come from authenticated
 server sessions, not untrusted form input. Authentication, signing, file uploads,
 QR encoding, CSV parsing and email delivery belong to the application layer;
-this milestone supplies the supporting queries, not an implemented web app.
+Milestone 3 supplied the supporting queries; the Milestone 4 Express + React app
+(server/, client/) now implements these screens.
 
 Draft grades are separate from final grades, so autosave never edits the ledger.
 submit_course_grades validates a complete enrolled roster and commits it

@@ -75,7 +75,7 @@ const Decision = z
   .object({ approve: z.boolean(), comment: z.string().trim().max(500).optional() })
   .strict()
   .refine((d) => d.approve || (d.comment && d.comment.length > 0), {
-    message: "Say why you're rejecting it",
+    message: "Give the reason for the rejection",
     path: ["comment"],
   });
 
@@ -139,15 +139,20 @@ registrarRouter.post(
 );
 
 const LedgerQuery = z
-  .object({ term: z.string().trim().max(50).optional(), q: z.string().trim().max(210).optional() })
+  .object({
+    term: z.string().trim().max(50).optional(),
+    q: z.string().trim().max(210).optional(),
+    type: z.enum(["Original", "Correction", "Superseded"]).optional(),
+  })
   .strict();
 
 // Screen 12: the full grade ledger, old versions included. Search by NetID, name,
-// course or grade id; the page sorts and exports these rows to CSV.
+// course or grade id, and filter by term and entry type before the row limit;
+// the page sorts and exports these rows to CSV.
 registrarRouter.get(
   "/ledger",
   asyncHandler(async (req, res) => {
-    const { term, q } = parse(LedgerQuery, req.query);
+    const { term, q, type } = parse(LedgerQuery, req.query);
     const like = q ? `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
     const rows = await query(
       `SELECT g.grade_id, g.recorded_at, s.netid, CONCAT(s.first_name, ' ', s.last_name) AS student,
@@ -162,9 +167,10 @@ registrarRouter.get(
          AND (? IS NULL OR s.netid LIKE ? OR s.first_name LIKE ? OR s.last_name LIKE ?
               OR CONCAT(s.first_name, ' ', s.last_name) LIKE ? OR c.course_code LIKE ?
               OR CAST(g.grade_id AS CHAR) = ?)
+       HAVING (? IS NULL OR entry_type = ?)
        ORDER BY g.recorded_at DESC, g.grade_id DESC
        LIMIT 5000`,
-      [req.session.user!.universityId, term || null, term || null, like, like, like, like, like, like, q || null],
+      [req.session.user!.universityId, term || null, term || null, like, like, like, like, like, like, q || null, type ?? null, type ?? null],
     );
     res.json({ rows });
   }),

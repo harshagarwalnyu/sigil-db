@@ -60,8 +60,8 @@ function Review({
     if (ok)
       onDone(
         approve
-          ? `Approved: ${r.student}'s ${r.course_code} grade is now ${r.proposed_letter_grade}. It's sealed with the next ${r.term} checkpoint.`
-          : `Rejected the ${r.course_code} request for ${r.student}.`,
+          ? `Approved. The ${r.course_code} grade for ${r.student} is now ${r.proposed_letter_grade}. The next ${r.term} checkpoint seals it.`
+          : `Rejected the ${r.course_code} correction request for ${r.student}.`,
       );
   }
 
@@ -92,7 +92,7 @@ function Review({
           aria-invalid={rejecting && !comment.trim() ? true : undefined}
         />
       </label>
-      {rejecting && !comment.trim() && <p className="error">Say why you're rejecting it, then press Reject again.</p>}
+      {rejecting && !comment.trim() && <p className="error">Give the reason for the rejection. Then select Reject again.</p>}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
       <div className="form-actions">
         <button type="button" onClick={() => decide(true)} disabled={locked}>
@@ -129,13 +129,13 @@ export function RegistrarCorrections() {
     <section>
       <PageHeader
         title="Correction requests"
-        subtitle="Approving adds a corrected grade; the original stays in the record. Publish the term afterwards to seal it."
+        subtitle="When you approve a request, the system adds a corrected grade. The original grade stays in the record. Then publish the term to seal the corrected grade."
       />
       {message && (
         <StatusBanner
           kind="success"
           onDismiss={() => setMessage(null)}
-          action={<Link to="/registrar/publish">Go to Publish →</Link>}
+          action={<Link to="/registrar/publish">Go to Publish</Link>}
         >
           {message}
         </StatusBanner>
@@ -143,9 +143,9 @@ export function RegistrarCorrections() {
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {(d) => (
           <>
-            <h2 className="section-title">Waiting for you ({d.pending.length})</h2>
+            <h2 className="section-title">Waiting for your decision ({d.pending.length})</h2>
             {d.pending.length === 0 ? (
-              <p className="muted">No pending requests.</p>
+              <p className="muted">No correction requests are waiting.</p>
             ) : (
               <div className="grade-cards">
                 {d.pending.map((r) => (
@@ -166,7 +166,7 @@ export function RegistrarCorrections() {
             )}
             <h2 className="section-title">Recent decisions</h2>
             {d.decided.length === 0 ? (
-              <p className="muted">None yet.</p>
+              <p className="muted">No decisions.</p>
             ) : (
               <>
                 <div className="toolbar" role="group" aria-label="Filter recent decisions">

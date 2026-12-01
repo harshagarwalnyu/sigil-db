@@ -18,10 +18,10 @@ function loginMessage(err: ApiError): string {
       return "Wrong username or password";
     case 423:
       return m
-        ? `This account is locked after too many failed sign-ins. Try again in ${plural(m)}.`
-        : "This account is locked after too many failed sign-ins. Try again later.";
+        ? `This account is locked because of too many failed sign-ins. Try again in ${plural(m)}.`
+        : "This account is locked because of too many failed sign-ins. Try again later.";
     case 429:
-      return m ? `Too many attempts, try again in ${plural(m)}` : "Too many attempts, try again later";
+      return m ? `Too many attempts. Try again in ${plural(m)}.` : "Too many attempts. Try again later.";
     default:
       return err.message;
   }
@@ -35,8 +35,8 @@ function DemoHelper({ formBusy, onBusyChange }: { formBusy: boolean; onBusyChang
   return (
     <div className="demo-helper">
       <p>
-        <strong>Use a demo account</strong>{" "}
-        <span className="muted small">(password: &lt;username&gt;-demo)</span>
+        <strong>Use a demo account</strong>
+        {demo.accounts.length > 0 && <span className="muted small"> (the password is the username followed by -demo)</span>}
       </p>
       {demo.loading ? (
         <p className="muted small">Loading demo accounts…</p>
@@ -84,7 +84,7 @@ export function Login() {
   return (
     <form className="card narrow" onSubmit={onSubmit}>
       <h1 tabIndex={-1}>Sign in</h1>
-      {sessionExpired && !error && <StatusBanner kind="info">Your session expired, please sign in again.</StatusBanner>}
+      {sessionExpired && !error && <StatusBanner kind="info">Your session ended. Sign in again.</StatusBanner>}
       <label>
         Username
         <input
@@ -135,9 +135,8 @@ export function Login() {
       <button type="submit" disabled={busy || demoBusy || loading}>
         {busy ? "Signing in…" : "Sign in"}
       </button>
-      <p className="muted small">Accounts lock for 15 minutes after 5 failed password attempts.</p>
       <p className="muted">
-        Checking a proof someone sent you? No account needed: <Link to="/verify">verify a proof</Link>.
+        To check a proof that someone sent to you, you do not need an account. <Link to="/verify">Verify a proof</Link>.
       </p>
       <DemoHelper formBusy={busy} onBusyChange={setDemoBusy} />
     </form>

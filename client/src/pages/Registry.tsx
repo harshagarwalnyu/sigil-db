@@ -84,7 +84,7 @@ export function Registry() {
     <section>
       <PageHeader
         title="Checkpoint registry"
-        subtitle="Every sealed term's Merkle root, as published and signed by the university. A proof is only valid if its root appears here."
+        subtitle="The Merkle root of each sealed term, published and signed by the university. A proof is valid only if its root is in this list."
       />
       <div className="filters" role="group" aria-label="Filter checkpoints">
         <label>
@@ -119,7 +119,7 @@ export function Registry() {
             type="search"
             value={hashQuery}
             onChange={(e) => setFilter("q", e.target.value)}
-            placeholder="Paste root prefix or name"
+            placeholder="Start of the root hash, or a name"
           />
         </label>
         {filtering && (
@@ -140,8 +140,8 @@ export function Registry() {
         onRetry={reload}
         isEmpty={(d) => d.checkpoints.length === 0}
         empty={{
-          title: filtering ? "No checkpoints match these filters" : "No checkpoints published yet",
-          hint: filtering ? "No sealed checkpoints match that filter. Clear the filters to see every checkpoint." : undefined,
+          title: filtering ? "No checkpoints match these filters" : "No checkpoints are published",
+          hint: filtering ? "That university did not seal this term. Clear the filters to see all checkpoints." : undefined,
         }}
       >
         {(d) => (

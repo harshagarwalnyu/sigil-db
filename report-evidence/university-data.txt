@@ -1,15 +1,15 @@
 SELECT * FROM UNIVERSITY;
-+---------------+---------------------------------------+------------+
-| university_id | name                                  | public_key |
-+---------------+---------------------------------------+------------+
-|             1 | Massachusetts Institute of Technology | key1       |
-|             2 | Stanford University                   | key2       |
-|             3 | Harvard University                    | key3       |
-|             4 | University of California, Berkeley    | key4       |
-|             5 | Princeton University                  | key5       |
-|             6 | Columbia University                   | key6       |
-|             7 | University of Chicago                 | key7       |
-|             8 | Yale University                       | key8       |
-|             9 | Cornell University                    | key9       |
-|            10 | Carnegie Mellon University            | key10      |
-+---------------+---------------------------------------+------------+
++---------------+---------------------------------------+------------------------------------------------------------------+
+| university_id | name                                  | public_key                                                       |
++---------------+---------------------------------------+------------------------------------------------------------------+
+|             1 | Massachusetts Institute of Technology | a715b38c4d3a611736538cbfafb47cf4fe058b21e14bbc091f9c35868d274057 |
+|             2 | Stanford University                   | 041de3eb1286fa3642ee43b5b69a9569f027bd6ddcce9b46a19733e61ebad7e0 |
+|             3 | Harvard University                    | d442e21f50ad7621679675ab91a2f10ff606385b2b1472f5ba21746d5ed810c1 |
+|             4 | University of California, Berkeley    | dba42d834d1ef637aba2d5a3d559a5043c40e873780c3e82bc3f676d43a8b092 |
+|             5 | Princeton University                  | 41f3755fd0a21378cbb4ffa178526afa042193710f77321e83654c9f709db176 |
+|             6 | Columbia University                   | 7bcaab787daa674cb67b10427f04742547b52ac3e4b9d5998f65a0d656b077bb |
+|             7 | University of Chicago                 | 8e709f329761b694312701020f17bc9d4748c11e5e425f44827e56b33a140362 |
+|             8 | Yale University                       | bbf867e858a16649db6cabdc74f8b346bba8a21a1c4fe47d640ded30aa10a108 |
+|             9 | Cornell University                    | 7af13f09837b59e412480e6e7b98b2762fe8027102e81c4e6802ee4c27954266 |
+|            10 | Carnegie Mellon University            | c3273b41431e39f8fe7a177760c9409e2c24f069df051822a889edfe88bce981 |
++---------------+---------------------------------------+------------------------------------------------------------------+
