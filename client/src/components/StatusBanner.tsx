@@ -31,7 +31,7 @@ export function StatusBanner({ kind, children, requestId, action, onDismiss, liv
         <p>
           <strong>{look[kind].word}:</strong> {children}
         </p>
-        {requestId && <p className="small muted">Reference: {requestId}</p>}
+        {requestId && <p className="small muted">If this keeps happening, give this code to support: {requestId}</p>}
         {action && <div className="banner-action">{action}</div>}
       </div>
       {onDismiss && (

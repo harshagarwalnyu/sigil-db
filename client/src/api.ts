@@ -62,7 +62,9 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     throw new ApiError(
       res.status,
       typeof data.error === "string" ? data.error : `Request failed (${res.status})`,
-      typeof data.requestId === "string" ? data.requestId : null,
+      // The reference only helps when the server failed (5xx): it finds that request in the
+      // logs. On an ordinary answer like "Wrong username or password" it is noise, so drop it.
+      res.status >= 500 && typeof data.requestId === "string" ? data.requestId : null,
       fromBody ?? parseRetryAfter(res.headers.get("Retry-After")),
     );
   }
