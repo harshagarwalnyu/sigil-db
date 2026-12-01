@@ -122,7 +122,7 @@ export function InstructorHome() {
                 }
               />
             ) : (
-              <DataTable caption="Courses you teach, newest term first" columns={["Term", "Course", "Section", "Grading progress", "Deadline", ""]}>
+              <DataTable caption="Courses you teach, newest term first" columns={["Term", "Course", "Section", "Grading progress", "Deadline", ""]} numericColumns={[3]}>
                 {filtered.map((c) => {
                   const enrolled = Number(c.enrolled);
                   const graded = Number(c.graded);
@@ -138,11 +138,9 @@ export function InstructorHome() {
                         </Link>
                       </td>
                       <td>{c.section}</td>
-                      <td>
+                      <td className="number">
                         <div className="progress-wrap">
-                          <div className="progress-track" aria-hidden="true">
-                            <div className="progress-fill" style={{ width: `${pct}%` }} />
-                          </div>
+                          <progress className="progress-track" value={pct} max={100} aria-hidden="true" />
                           <span>
                             {graded} / {enrolled}
                           </span>

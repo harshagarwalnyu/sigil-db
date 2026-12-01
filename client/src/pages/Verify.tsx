@@ -11,6 +11,7 @@ import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner } from "../components/PageState";
 import { QrCode } from "../components/QrCode";
 import { Skeleton } from "../components/Skeleton";
+import { useDocumentTitle } from "../components/useDocumentTitle";
 import { copyText, formatUtc } from "../format";
 import { checkGrade, type DisclosedGrade, type GradeCheck } from "../merkle";
 import { useApi } from "../useApi";
@@ -40,7 +41,7 @@ interface CheckState {
 }
 
 type Registry = { checkpoints: { checkpoint_id: number; root_hash: string }[] };
-type VerdictKind = "ok" | "warn" | "bad" | "info";
+type VerdictKind = "ok" | "warn" | "bad" | "info" | "revoked";
 interface Verdict {
   kind: VerdictKind;
   headline: string;
@@ -48,7 +49,7 @@ interface Verdict {
   note?: string;
 }
 
-const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…" };
+const icon: Record<VerdictKind, string> = { ok: "✓", warn: "!", bad: "✗", info: "…", revoked: "−" };
 
 // Accepts a full share link (https://…/verify/<token>, with or without ?query, #hash
 // or a trailing slash) or just the token itself.
@@ -147,7 +148,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
   }
 
   return (
-    <form className="field" onSubmit={onSubmit} noValidate>
+    <form className="card field proof-form" onSubmit={onSubmit} noValidate>
       <label htmlFor="proof-input">Proof link</label>
       <p id="proof-hint" className="muted small">
         Paste the proof link that the student sent to you. For example: {window.location.origin}/verify/demo-token-1
@@ -176,7 +177,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
         )}
       </div>
       {inputError && (
-        <p id="proof-error" className="error">
+        <p id="proof-error" className="error" role="alert">
           {inputError}
         </p>
       )}
@@ -185,6 +186,7 @@ function ProofForm({ initial, autoFocus }: { initial: string; autoFocus?: boolea
 }
 
 export function Verify() {
+  useDocumentTitle("Verify a proof");
   const { token } = useParams();
   // Each "Check proof" click navigates with a fresh timestamp, so re-checking the same
   // link asks the server again (it may have been revoked or expired since).
@@ -260,20 +262,20 @@ export function Verify() {
         break;
       case "Revoked":
         return {
-          kind: "bad",
-          headline: "This proof link is withdrawn",
+          kind: "revoked",
+          headline: "Proof link revoked",
           text: "The student revoked this proof link, so the grades are hidden. Ask the student for a new proof link.",
         };
       case "Expired":
         return {
           kind: "warn",
-          headline: "This proof link is expired",
+          headline: "Proof link expired",
           text: "A proof link stops working after its expiry date. Ask the student for a new proof link.",
         };
       case "Invalid or outdated grades":
         return {
-          kind: "warn",
-          headline: "This proof cannot be confirmed",
+          kind: "bad",
+          headline: "Invalid or outdated proof",
           text: "The proof does not match the current record. A grade can be corrected, or the proof link can change during the check. Ask the student for a new proof link.",
         };
       default:
@@ -287,19 +289,19 @@ export function Verify() {
     if (!merkleOk)
       return {
         kind: "bad",
-        headline: "Do not trust these grades",
+        headline: "Invalid proof",
         text: "At least one grade does not match the grade that the university published. The details below show which grade.",
       };
     if (anyBadSig)
       return {
         kind: "bad",
-        headline: "Do not trust these grades",
+        headline: "Invalid proof",
         text: "The grades match the registry, but the signature of the university does not verify.",
       };
     if (allSigned)
       return {
         kind: "ok",
-        headline: "Verified",
+        headline: "Valid proof",
         text: n === 1
           ? `This grade${who} matches the grade that ${issuer} published and signed. It is not changed.`
           : `These ${n} grades${who} match the grades that ${issuer} published and signed. They are not changed.`,
@@ -319,7 +321,7 @@ export function Verify() {
   const v = data ? verdict(data) : null;
 
   return (
-    <section>
+    <section className="verify">
       <PageHeader title="Verify a proof" subtitle="Your browser runs the checks. You do not have to trust our server." />
       {!token && (
         <>

@@ -28,8 +28,8 @@ interface Proof {
 
 const statusClass: Record<Proof["link_status"], string> = {
   Active: "status-sealed",
-  Expired: "status-open",
-  Revoked: "status-open",
+  Expired: "status-waiting",
+  Revoked: "status-revoked",
   Outdated: "status-waiting",
 };
 
@@ -193,7 +193,7 @@ export function StudentProofs() {
                 }
               />
             ) : (
-              <DataTable caption="Your proof links" columns={["Shared with", "Grades", "Status", "Expires", "Opened", ""]}>
+              <DataTable caption="Your proof links" columns={["Shared with", "Grades", "Status", "Expires", "Opened", ""]} numericColumns={[1, 4]}>
                 {filtered.map((p) => {
                   const status = p.link_status;
                   const expiryRel = status === "Revoked" ? formatRelative(p.revoked_at, now) : formatRelative(p.expires_at, now);
@@ -203,7 +203,7 @@ export function StudentProofs() {
                         {p.organization_name}
                         <div className="muted small">Created {formatUtc(p.created_at)}</div>
                       </td>
-                      <td>{p.courses ?? "-"}</td>
+                      <td className="number">{p.courses ?? "-"}</td>
                       <td>
                         <span className={`status ${statusClass[status]}`}>{status}</span>
                       </td>
@@ -211,7 +211,7 @@ export function StudentProofs() {
                         {status === "Revoked" ? `Revoked ${formatUtc(p.revoked_at)}` : formatUtc(p.expires_at)}
                         {expiryRel && <div className="muted small">{expiryRel}</div>}
                       </td>
-                      <td>{Number(p.views) === 1 ? "1 time" : `${p.views} times`}</td>
+                      <td className="number">{Number(p.views) === 1 ? "1 time" : `${p.views} times`}</td>
                       <td className="table-actions">
                         <div className="share-buttons">
                           {(status === "Outdated" || status === "Expired") && (

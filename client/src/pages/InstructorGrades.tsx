@@ -260,7 +260,7 @@ export function InstructorGrades() {
                       ? "status-sealed"
                       : rowChanged || s.entry_state === "Draft"
                         ? "status-waiting"
-                        : "status-open";
+                        : "status-error";
                   return (
                     <tr key={s.student_id}>
                       <td>

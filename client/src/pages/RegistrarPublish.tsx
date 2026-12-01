@@ -69,14 +69,14 @@ export function RegistrarPublish() {
       )}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload} isEmpty={(d) => d.terms.length === 0} empty={{ title: "No grades are recorded" }}>
         {(d) => (
-          <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]}>
+          <DataTable caption="Terms and their checkpoints" columns={["Term", "Waiting to be sealed", "Sealed", "Latest checkpoint", ""]} numericColumns={[1, 2]}>
             {d.terms.map((t) => {
               const rel = formatRelative(t.last_published, now);
               return (
                 <tr key={t.term}>
                   <td>{t.term}</td>
-                  <td>{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
-                  <td>{t.sealed}</td>
+                  <td className="number">{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
+                  <td className="number">{t.sealed}</td>
                   <td>
                     {t.latest_version ? (
                       <>

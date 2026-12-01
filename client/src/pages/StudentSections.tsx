@@ -28,6 +28,13 @@ interface ProofView {
   outcome: string;
 }
 
+const proofOutcomeClass: Record<string, string> = {
+  Valid: "status-sealed",
+  Revoked: "status-revoked",
+  Expired: "status-waiting",
+  "Invalid or outdated grades": "status-error",
+};
+
 const kindLabel: Record<Notification["kind"], string> = {
   grade_published: "Grade published",
   grade_corrected: "Grade corrected",
@@ -158,7 +165,9 @@ export function ProofViews() {
                     {formatUtc(v.viewed_at)}
                     {rel && <div className="muted small">{rel}</div>}
                   </td>
-                  <td>{v.outcome}</td>
+                  <td>
+                    <span className={`status ${proofOutcomeClass[v.outcome] ?? ""}`}>{v.outcome}</span>
+                  </td>
                 </tr>
               );
             })}

@@ -1,6 +1,7 @@
 // Registrar area: screen 9 dashboard (screens 10-12: RegistrarCorrections, RegistrarPublish, RegistrarLedger).
 import { Link } from "react-router-dom";
 import { DataTable } from "../components/DataTable";
+import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/PageHeader";
 import { PageState } from "../components/PageState";
 import { useApi } from "../useApi";
@@ -41,14 +42,14 @@ export function RegistrarHome() {
                 </li>
               </ul>
               {d.terms.length === 0 ? (
-                <p className="muted">No terms have grades.</p>
+                <EmptyState title="No terms have grades." />
               ) : (
-                <DataTable caption="Grades by term" columns={["Term", "Unpublished grades", "Sealed grades", ""]}>
+                <DataTable caption="Grades by term" columns={["Term", "Unpublished grades", "Sealed grades", ""]} numericColumns={[1, 2]}>
                   {d.terms.map((t) => (
                     <tr key={t.term}>
                       <td>{t.term}</td>
-                      <td>{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
-                      <td>{t.sealed}</td>
+                      <td className="number">{Number(t.unpublished) > 0 ? <strong>{t.unpublished}</strong> : "0"}</td>
+                      <td className="number">{t.sealed}</td>
                       <td className="table-actions">
                         <div className="share-buttons">
                           {Number(t.unpublished) > 0 && (

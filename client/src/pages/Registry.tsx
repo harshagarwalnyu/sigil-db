@@ -148,13 +148,14 @@ export function Registry() {
           <DataTable
             caption="Published Merkle checkpoints, newest term first within each university"
             columns={["University", "Term", "Version", "Grades", "Root hash", "Published"]}
+            numericColumns={[2, 3]}
           >
             {d.checkpoints.map((c) => (
               <tr key={c.checkpoint_id}>
                 <td>{c.university_name}</td>
                 <td>{c.term}</td>
-                <td>v{c.version_no}</td>
-                <td>{c.leaf_count}</td>
+                <td className="number">v{c.version_no}</td>
+                <td className="number">{c.leaf_count}</td>
                 <HashCell hash={c.root_hash} />
                 <td>{formatUtc(c.published_at)}</td>
               </tr>

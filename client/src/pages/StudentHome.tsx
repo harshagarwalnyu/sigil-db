@@ -187,7 +187,7 @@ export function StudentHome() {
                   }
                 />
               ) : (
-                <DataTable caption="Your courses and grades" columns={["Term", "Course", "Credits", "Grade", "Status", ""]}>
+                <DataTable caption="Your courses and grades" columns={["Term", "Course", "Credits", "Grade", "Status", ""]} numericColumns={[2]}>
                   {filtered.map((r) => (
                     <tr key={r.course_id}>
                       <td>{r.term}</td>
@@ -196,7 +196,7 @@ export function StudentHome() {
                           {r.course_code}: {r.title}
                         </Link>
                       </td>
-                      <td>{r.credit_hours}</td>
+                      <td className="number">{r.credit_hours}</td>
                       <td>
                         {r.letter_grade ? <strong>{r.letter_grade}</strong> : "-"}
                         {r.corrected ? " (corrected)" : ""}

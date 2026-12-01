@@ -238,10 +238,10 @@ export function RegistrarLedger() {
         }
       >
         {() => (
-          <DataTable caption="Grade ledger" columns={["ID", "Recorded", "Student", "Course", "Grade", "Type", "Sealed in", "Leaf hash"]}>
+          <DataTable caption="Grade ledger" columns={["ID", "Recorded", "Student", "Course", "Grade", "Type", "Sealed in", "Leaf hash"]} numericColumns={[0]}>
             {rows.map((r) => (
               <tr key={r.grade_id}>
-                <td>{r.grade_id}</td>
+                <td className="number">{r.grade_id}</td>
                 <td>{formatUtc(r.recorded_at)}</td>
                 <td>
                   {r.student}

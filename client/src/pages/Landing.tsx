@@ -21,26 +21,33 @@ export function Landing() {
   return (
     <section>
       <div className="hero">
-        <h1 tabIndex={-1}>Grades anyone can verify</h1>
-        <p>
-          Sigil lets a university publish grades. A student can then prove the grades to an employer. The employer can
-          check the proof in the browser.
-        </p>
-        <p className="muted small demo-note">
-          Demo site: all people, grades, and university keys are synthetic. This site publishes the signing keys. A
-          valid signature shows only that the proof matches the Sigil registry. It does not show a check by an
-          independent university.
-        </p>
+        <div className="hero-copy">
+          <h1 tabIndex={-1}>Grades anyone can verify</h1>
+          <p>
+            Sigil lets a university publish grades. A student can then prove the grades to an employer. The employer can
+            check the proof in the browser.
+          </p>
+          <Link className="btn" to="/verify/demo-token-1">
+            Open sample proof
+          </Link>
+        </div>
+        <div className="hero-workflow">
+          <h2>How it works</h2>
+          <ol className="steps">
+            <li>An instructor records the grade of each student for the course.</li>
+            <li>The registrar seals the term. Each grade becomes a leaf in a Merkle tree. The registrar signs and publishes the root.</li>
+            <li>The student shares a proof link. Anyone can calculate the hashes again and check the signature.</li>
+          </ol>
+        </div>
       </div>
 
-      <h2>How it works</h2>
-      <ol className="steps">
-        <li>An instructor records the grade of each student for the course.</li>
-        <li>The registrar seals the term. Each grade becomes a leaf in a Merkle tree. The registrar signs and publishes the root.</li>
-        <li>The student shares a proof link. Anyone can calculate the hashes again and check the signature.</li>
-      </ol>
+      <p className="muted small demo-note">
+        Demo site: all people, grades, and university keys are synthetic. This site publishes the signing keys. A
+        valid signature shows only that the proof matches the Sigil registry. It does not show a check by an
+        independent university.
+      </p>
 
-      <h2>Try the demo</h2>
+      <h2 className="section">Try the demo</h2>
       {error && <StatusBanner kind="error">{error}</StatusBanner>}
       <div className="role-cards">
         {roles.map((role) => {
