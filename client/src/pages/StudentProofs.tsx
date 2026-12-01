@@ -196,7 +196,7 @@ export function StudentProofs() {
                 }
               />
             ) : (
-              <DataTable caption="Your proof links" columns={["Shared with", "Grades", "Status", "Expires", "Opened", ""]} numericColumns={[1, 4]}>
+              <DataTable caption="Your proof links" columns={["Shared with", "Grades", "Status", "Expires", "Opened", ""]} numericColumns={[4]}>
                 {filtered.map((p) => {
                   const status = p.link_status;
                   const expiryRel = status === "Revoked" ? formatRelative(p.revoked_at, now) : formatRelative(p.expires_at, now);
@@ -206,7 +206,7 @@ export function StudentProofs() {
                         {p.organization_name}
                         <div className="muted small">Created {formatUtc(p.created_at)}</div>
                       </td>
-                      <td className="number">{p.courses ?? "-"}</td>
+                      <td>{p.courses ?? "-"}</td>
                       <td>
                         <span className={`status ${statusClass[status]}`}>{status}</span>
                       </td>

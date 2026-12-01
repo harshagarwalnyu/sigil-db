@@ -69,6 +69,13 @@ def main() -> None:
         else:
             failures.append(f"{user}: {sql} should be denied, got rc={r.returncode} {r.stderr.strip() or r.stdout.strip()}")
 
+    def allowed_signal(user, sql, label):
+        r = run(args, user, pw[user], sql)
+        if r.returncode != 0 and "ERROR 1644 (45000)" in r.stderr:
+            print(f"ok   allowed  {label}")
+        else:
+            failures.append(f"{label} should execute and hit SQLSTATE 45000 validation, got rc={r.returncode} {r.stderr.strip() or r.stdout.strip()}")
+
     def rows(expr, frm):
         """One string that lists every row (sorted), so swapped or extra rows are caught."""
         return f"SELECT COALESCE(GROUP_CONCAT({expr} ORDER BY {expr} SEPARATOR ','), '') {frm};"
@@ -134,6 +141,9 @@ def main() -> None:
             "sigil_app: SELECT ... FOR UPDATE on COURSE")
     allowed("sigil_app", "SELECT is_proof_valid(1) IS NOT NULL;", 1, "sigil_app: call is_proof_valid()")
     allowed("sigil_app", "CALL expire_proofs();", label="sigil_app: call expire_proofs()")
+    allowed_signal("sigil_app", "CALL submit_course_grades(NULL, -1, '[]');", "sigil_app: execute submit_course_grades()")
+    allowed_signal("sigil_app", "CALL review_correction(-1, -1, 1, NULL, -1);", "sigil_app: execute review_correction()")
+    allowed_signal("sigil_app", "CALL publish_checkpoint(-1, '', '', '');", "sigil_app: execute publish_checkpoint()")
     denied("sigil_app", "SELECT merkle_root_of(1);")
     denied("sigil_app", "CALL submit_original_grade(1, -1, 1, 1, 'A');")
     allowed("sigil_app", "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, "
