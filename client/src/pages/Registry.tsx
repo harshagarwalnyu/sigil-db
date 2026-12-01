@@ -141,7 +141,7 @@ export function Registry() {
         isEmpty={(d) => d.checkpoints.length === 0}
         empty={{
           title: filtering ? "No checkpoints match these filters" : "No checkpoints are published",
-          hint: filtering ? "That university did not seal this term. Clear the filters to see all checkpoints." : undefined,
+          hint: filtering ? "Clear the filters to see all checkpoints." : undefined,
         }}
       >
         {(d) => (

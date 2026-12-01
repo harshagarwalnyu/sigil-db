@@ -49,23 +49,25 @@ export function StudentProofs() {
   // (a few seconds of network delay), ask again at the next clock tick (30 s), at most
   // MAX_RECHECKS times per link.
   // Stamped during render when a new list arrives, so the check below never pairs a new
-  // list with an old arrival time.
+  // list with an old arrival time. performance.now() is monotonic, so a browser clock
+  // correction cannot delay or hurry the recheck; `now` only drives the 30 s tick.
   const [arrival, setArrival] = useState<{ data: typeof data; at: number }>({ data: null, at: 0 });
-  if (arrival.data !== data) setArrival({ data, at: Date.now() });
+  if (arrival.data !== data) setArrival({ data, at: performance.now() });
   const receivedAt = arrival.at;
   const rechecks = useRef(new Map<number, { count: number; at: number }>());
   useEffect(() => {
     if (!data || refreshing) return;
+    const t = performance.now();
     const due = data.proofs.filter((p) => {
       if (p.link_status !== "Active" && p.link_status !== "Outdated") return false;
-      if (p.seconds_left === null || receivedAt + Number(p.seconds_left) * 1000 > now) return false;
+      if (p.seconds_left === null || receivedAt + Number(p.seconds_left) * 1000 > t) return false;
       const seen = rechecks.current.get(p.proof_id);
-      return !seen || (seen.count < MAX_RECHECKS && seen.at < now);
+      return !seen || (seen.count < MAX_RECHECKS && seen.at < t);
     });
     if (due.length === 0) return;
     for (const p of due) {
       const seen = rechecks.current.get(p.proof_id);
-      rechecks.current.set(p.proof_id, { count: (seen?.count ?? 0) + 1, at: now });
+      rechecks.current.set(p.proof_id, { count: (seen?.count ?? 0) + 1, at: t });
     }
     refreshInBackground(); // a failure keeps the list; the next tick tries again
   }, [data, now, receivedAt, refreshing, refreshInBackground]);
