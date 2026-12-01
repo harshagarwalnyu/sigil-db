@@ -50,7 +50,12 @@ export function useApi<T>(path: string | null, reloadKey = 0) {
     };
   }, [path, reloadKey, tick]);
 
-  const reload = useCallback(() => setTick((n) => n + 1), []);
+  // Same request again. Data stays on screen; a failed result is cleared, so a retry shows
+  // "loading" (and hides the retry button) instead of the old error.
+  const reload = useCallback(() => {
+    setResult((r) => (r?.error ? null : r));
+    setTick((n) => n + 1);
+  }, []);
 
   const current = path !== null && result?.path === path && result.key === reloadKey ? result : null;
   return {

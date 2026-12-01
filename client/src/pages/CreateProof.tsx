@@ -67,6 +67,8 @@ export function CreateProof() {
 
   function resetForm() {
     setPicked(new Set());
+    setGradeSearch("");
+    setTermFilter("");
     setVerifier("");
     setOrgName("");
     setOrgEmail("");

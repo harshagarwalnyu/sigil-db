@@ -204,11 +204,12 @@ export function InstructorGrades() {
                   />
                 </label>
                 <label>
-                  Status
+                  Saved status
+                  {/* Filters on the saved roster, so a row does not move while you change its grade. */}
                   <select value={stateFilter} onChange={(e) => setStateFilter(e.target.value as "" | "Missing" | "Draft" | "Submitted")}>
                     <option value="">All ({d.roster.length})</option>
-                    <option value="Missing">Missing</option>
-                    <option value="Draft">Draft</option>
+                    <option value="Missing">No saved grade</option>
+                    <option value="Draft">Saved draft</option>
                     <option value="Submitted">Submitted</option>
                   </select>
                 </label>

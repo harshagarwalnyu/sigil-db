@@ -93,9 +93,7 @@ export function computeGpa(rows: { letter_grade: string | null; credit_hours: nu
     credits += ch;
   }
   if (credits === 0) return null;
-  // MySQL divides to 5 decimals (scale 1 + div_precision_increment 4), then ROUND(..., 2).
-  // Both steps round half up; do the same with integers only.
-  const x100000 = Math.floor((2 * points * 1000 + credits) / (2 * credits));
-  const hundredths = Math.floor((x100000 + 500) / 1000);
+  // GPA x 100 = points / credits; round half up once, with integers only (MySQL ROUND on DECIMAL).
+  const hundredths = Math.floor((2 * points + credits) / (2 * credits));
   return `${Math.floor(hundredths / 100)}.${String(hundredths % 100).padStart(2, "0")}`;
 }
