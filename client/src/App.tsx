@@ -25,6 +25,8 @@ const RegistrarCorrections = lazy(() => import("./pages/RegistrarCorrections").t
 const RegistrarPublish = lazy(() => import("./pages/RegistrarPublish").then((m) => ({ default: m.RegistrarPublish })));
 const RegistrarLedger = lazy(() => import("./pages/RegistrarLedger").then((m) => ({ default: m.RegistrarLedger })));
 const RegistrarAccounts = lazy(() => import("./pages/RegistrarAccounts").then((m) => ({ default: m.RegistrarAccounts })));
+const RegistrarCourses = lazy(() => import("./pages/RegistrarCourses").then((m) => ({ default: m.RegistrarCourses })));
+const RegistrarCourseRoster = lazy(() => import("./pages/RegistrarCourses").then((m) => ({ default: m.RegistrarCourseRoster })));
 
 // Each role's own pages, shown in the top bar after Home.
 const roleLinks: Record<Role, { to: string; label: string }[]> = {
@@ -32,6 +34,7 @@ const roleLinks: Record<Role, { to: string; label: string }[]> = {
   instructor: [{ to: "/instructor/corrections", label: "Corrections" }],
   registrar: [
     { to: "/registrar/accounts", label: "Accounts" },
+    { to: "/registrar/courses", label: "Courses" },
     { to: "/registrar/corrections", label: "Corrections" },
     { to: "/registrar/publish", label: "Publish" },
     { to: "/registrar/ledger", label: "Ledger" },
@@ -188,6 +191,8 @@ export function App() {
             <Route path="/instructor/corrections" element={<RequireRole role="instructor"><InstructorCorrections /></RequireRole>} />
             <Route path="/registrar" element={<RequireRole role="registrar"><RegistrarHome /></RequireRole>} />
             <Route path="/registrar/accounts" element={<RequireRole role="registrar"><RegistrarAccounts /></RequireRole>} />
+            <Route path="/registrar/courses" element={<RequireRole role="registrar"><RegistrarCourses /></RequireRole>} />
+            <Route path="/registrar/courses/:courseId/roster" element={<RequireRole role="registrar"><RegistrarCourseRoster /></RequireRole>} />
             <Route path="/registrar/corrections" element={<RequireRole role="registrar"><RegistrarCorrections /></RequireRole>} />
             <Route path="/registrar/publish" element={<RequireRole role="registrar"><RegistrarPublish /></RequireRole>} />
             <Route path="/registrar/ledger" element={<RequireRole role="registrar"><RegistrarLedger /></RequireRole>} />

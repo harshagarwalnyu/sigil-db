@@ -12,6 +12,9 @@ INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, da
 (9,  9,  'Yusuf',   'Demir',    'yusuf.demir@cornell.edu',    '2003-12-05'),
 (10, 10, 'Grace',   'Patel',    'grace.patel@cmu.edu',        '2004-06-21');
 
+INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at)
+SELECT student_id,student_id,'2025-09-01 09:00:00' FROM STUDENT;
+
 INSERT INTO VERIFIER VALUES
 (1,  'Google',              'hiring@google.com'),
 (2,  'Microsoft',           'recruiting@microsoft.com'),

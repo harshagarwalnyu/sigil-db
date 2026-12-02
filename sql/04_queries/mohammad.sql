@@ -16,7 +16,7 @@ SELECT (SELECT COUNT(*) FROM CORRECTION_REQUEST r JOIN GRADE g ON g.grade_id=r.g
 SELECT c.course_id,c.course_code,c.title,c.term,c.submission_deadline,i.email,
        COUNT(e.student_id) AS enrolled,COUNT(g.grade_id) AS submitted
 FROM COURSE_CONTEXT c JOIN INSTRUCTOR i ON i.instructor_id=c.instructor_id
-LEFT JOIN ENROLLMENT e ON e.course_id=c.course_id
+LEFT JOIN ENROLLMENT e ON e.course_id=c.course_id AND e.dropped_at IS NULL
 LEFT JOIN GRADE g ON g.student_id=e.student_id AND g.course_id=c.course_id
   AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id=g.grade_id)
 WHERE c.university_id=@university_id AND c.term=@term

@@ -26,7 +26,7 @@ interface Student {
 }
 
 interface Roster {
-  course: { course_id: number; course_code: string; title: string; term: string; section: string; submission_deadline: string | null; open: boolean; seconds_left: number | null };
+  course: { course_id: number; course_code: string; title: string; term: string; section: string; submission_deadline: string | null; archived: number; open: boolean; seconds_left: number | null };
   roster: Student[];
 }
 
@@ -170,7 +170,9 @@ export function InstructorGrades() {
         {(d) => (
           <>
             {!isOpen && (
-              <StatusBanner kind="info">The grade deadline is past. To change a grade, send a correction request.</StatusBanner>
+              <StatusBanner kind="info">
+                {d.course.archived ? "This course is archived." : "The grade deadline is past."} To change a grade, send a correction request.
+              </StatusBanner>
             )}
             <ul className="stats" aria-label="Roster summary">
               <li>

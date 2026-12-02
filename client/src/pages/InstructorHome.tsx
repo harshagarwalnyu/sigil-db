@@ -16,6 +16,7 @@ interface Course {
   term: string;
   section: string;
   submission_deadline: string | null;
+  archived: number;
   enrolled: number;
   graded: number;
 }
@@ -148,7 +149,7 @@ export function InstructorHome() {
                       </td>
                       <td>
                         {formatUtc(c.submission_deadline)}{" "}
-                        {c.submission_deadline && (
+                        {c.archived ? <span className="status status-open">Archived</span> : c.submission_deadline && (
                           <span className={`status ${closed ? "status-open" : "status-waiting"}`}>
                             {closed ? "Closed" : "Open"}
                           </span>

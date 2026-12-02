@@ -14,8 +14,10 @@ instructorRouter.get(
   asyncHandler(async (req, res) => {
     const instructorId = req.session.user!.instructorId;
     const rows = await query(
-      `SELECT c.course_id, c.course_code, c.title, c.term, c.section, c.submission_deadline,
-              (SELECT COUNT(*) FROM ENROLLMENT e WHERE e.course_id = c.course_id) AS enrolled,
+      `SELECT c.course_id, c.course_code, c.title, c.term, c.section,
+              CONVERT_TZ(c.submission_deadline, @@session.time_zone, '+00:00') AS submission_deadline,
+              c.archived_at IS NOT NULL AS archived,
+              (SELECT COUNT(*) FROM ENROLLMENT e WHERE e.course_id = c.course_id AND e.dropped_at IS NULL) AS enrolled,
               (SELECT COUNT(DISTINCT g.student_id) FROM GRADE g WHERE g.course_id = c.course_id) AS graded
        FROM COURSE c
        WHERE c.instructor_id = ?
@@ -39,12 +41,15 @@ async function ownCourse(instructorId: number | null, courseId: number) {
     term: string;
     section: string;
     submission_deadline: string | null;
+    archived: number;
     open: number;
     seconds_left: number | null;
   }>(
-    `SELECT course_id, course_code, title, term, section, submission_deadline,
-            (submission_deadline IS NULL OR NOW() <= submission_deadline) AS open,
-            TIMESTAMPDIFF(SECOND, NOW(), submission_deadline) AS seconds_left
+    `SELECT course_id, course_code, title, term, section,
+            CONVERT_TZ(submission_deadline, @@session.time_zone, '+00:00') AS submission_deadline,
+            archived_at IS NOT NULL AS archived,
+            (archived_at IS NULL AND (submission_deadline IS NULL OR NOW() <= submission_deadline)) AS open,
+            CASE WHEN archived_at IS NULL THEN TIMESTAMPDIFF(SECOND, NOW(), submission_deadline) ELSE -1 END AS seconds_left
      FROM COURSE WHERE course_id = ? AND instructor_id = ?`,
     [courseId, instructorId],
   );
@@ -67,7 +72,7 @@ instructorRouter.get(
        LEFT JOIN GRADE_DRAFT d ON d.student_id = e.student_id AND d.course_id = e.course_id
        LEFT JOIN GRADE g ON g.student_id = e.student_id AND g.course_id = e.course_id
          AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id)
-       WHERE e.course_id = ?
+       WHERE e.course_id = ? AND e.dropped_at IS NULL
        ORDER BY s.last_name, s.first_name, s.student_id`,
       [courseId],
     );
@@ -91,22 +96,24 @@ instructorRouter.put(
     const { courseId } = parse(CourseParams, req.params);
     const { grades } = parse(RosterBody, req.body ?? {});
     const course = await ownCourse(req.session.user!.instructorId, courseId);
-    if (!course.open) throw new HttpError(400, "The grade deadline for this course is past");
+    if (!course.open) throw new HttpError(400, "This course is closed");
     // Submitting holds the grade lock, so drafts wait for it and then see its grades.
     await withActor(req.session.user!.userId, (db) => withLock(db, "sigil-ids:grade", async () => {
       await db.query("START TRANSACTION");
       try {
         // The deadline may have passed while waiting for the lock.
         const [[open]] = (await db.query(
-          `SELECT 1 AS ok FROM COURSE WHERE course_id = ?
-             AND (submission_deadline IS NULL OR NOW() <= submission_deadline) FOR UPDATE`,
-          [courseId],
+          `SELECT (archived_at IS NULL AND (submission_deadline IS NULL OR NOW() <= submission_deadline)) AS ok
+           FROM COURSE WHERE course_id = ? AND instructor_id = ? FOR UPDATE`,
+          [courseId, req.session.user!.instructorId],
         )) as unknown as [{ ok: number }[]];
-        if (!open) throw new HttpError(400, "The grade deadline for this course is past");
+        if (!open) throw new HttpError(404, "You do not teach this course");
+        if (!open.ok) throw new HttpError(400, "This course is closed");
         for (const g of grades) {
           if (g.letter_grade === null) {
             const [clearable] = (await db.query(
               `SELECT 1 FROM ENROLLMENT e WHERE e.student_id = ? AND e.course_id = ?
+                 AND e.dropped_at IS NULL
                  AND NOT EXISTS (SELECT 1 FROM GRADE x WHERE x.student_id = e.student_id AND x.course_id = e.course_id)`,
               [g.student_id, courseId],
             )) as unknown as [unknown[]];
@@ -118,6 +125,7 @@ instructorRouter.put(
               `INSERT INTO GRADE_DRAFT (student_id, course_id, letter_grade, saved_at)
                SELECT e.student_id, e.course_id, ?, NOW() FROM ENROLLMENT e
                WHERE e.student_id = ? AND e.course_id = ?
+                 AND e.dropped_at IS NULL
                  AND NOT EXISTS (SELECT 1 FROM GRADE x WHERE x.student_id = e.student_id AND x.course_id = e.course_id)
                ON DUPLICATE KEY UPDATE letter_grade = VALUES(letter_grade), saved_at = NOW()`,
               [g.letter_grade, g.student_id, courseId],
@@ -163,13 +171,20 @@ instructorRouter.post(
     const studentIds = grades.map((g) => g.student_id);
     await withActor(req.session.user!.userId, (db) =>
       withLock(db, "sigil-ids:grade", async () => {
+        const [courses] = await db.query(
+          `SELECT (archived_at IS NULL AND (submission_deadline IS NULL OR NOW() <= submission_deadline)) AS open
+           FROM COURSE WHERE course_id = ? AND instructor_id = ?`,
+          [courseId, instructorId],
+        ) as unknown as [{ open: number }[]];
+        if (!courses.length) throw new HttpError(404, "You do not teach this course");
+        if (!courses[0]!.open) throw new HttpError(400, "This course is closed");
         const [already] = (await db.query("SELECT DISTINCT student_id FROM GRADE WHERE course_id = ? AND student_id IN (?)", [
           courseId,
           studentIds,
         ])) as unknown as [unknown[]];
         if (already.length > 0) throw new HttpError(409, "Some of these students have a final grade already. Reload the roster.");
         const [[counts]] = (await db.query(
-          `SELECT (SELECT COUNT(*) FROM ENROLLMENT WHERE course_id = ?) AS enrolled,
+          `SELECT (SELECT COUNT(*) FROM ENROLLMENT WHERE course_id = ? AND dropped_at IS NULL) AS enrolled,
                   (SELECT COUNT(DISTINCT student_id) FROM GRADE WHERE course_id = ?) AS graded`,
           [courseId, courseId],
         )) as unknown as [{ enrolled: number; graded: number }[]];
@@ -183,17 +198,18 @@ instructorRouter.post(
         try {
           const [[open]] = (await db.query(
             `SELECT 1 AS ok FROM COURSE WHERE course_id = ? AND instructor_id = ?
+               AND archived_at IS NULL
                AND (submission_deadline IS NULL OR NOW() <= submission_deadline) FOR UPDATE`,
             [courseId, instructorId],
           )) as unknown as [{ ok: number }[]];
-          if (!open) throw new HttpError(400, "The grade deadline for this course is past");
+          if (!open) throw new HttpError(400, "This course is closed");
           for (const [i, g] of grades.entries()) {
             await db.query("SET @sigil_salt = HEX(RANDOM_BYTES(32))");
             const [added] = await db.query(
               `INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash)
                SELECT ?, e.student_id, e.course_id, ?, @sigil_salt,
                       SHA2(CONCAT_WS('|', ?, e.student_id, e.course_id, ?, @sigil_salt), 256)
-               FROM ENROLLMENT e WHERE e.student_id = ? AND e.course_id = ?`,
+               FROM ENROLLMENT e WHERE e.student_id = ? AND e.course_id = ? AND e.dropped_at IS NULL`,
               [ids[i], g.letter_grade, ids[i], g.letter_grade, g.student_id, courseId],
             );
             if ((added as { affectedRows: number }).affectedRows !== 1)

@@ -897,3 +897,231 @@ describe("student phone numbers", () => {
     expect((await instructor.get("/api/student/phones")).status).toBe(403);
   });
 });
+
+describe("registrar courses", () => {
+  const catalog = "/api/registrar/courses";
+  const terms = "Winter 2091";
+  const courseBody = (courseCode: string) => ({
+    instructorId: 1, courseCode, title: "Registrar course fixture", creditHours: 4,
+    term: terms, submissionDeadline: null,
+  });
+  const instructorCourse = (courseId: number) => `/api/instructor/courses/${courseId}`;
+  const grade = (studentId = 1) => ({ grades: [{ student_id: studentId, letter_grade: "B" }] });
+  const reason = { reason: "Roster update approved" };
+
+  async function addCourse(registrar: Awaited<ReturnType<typeof signIn>>, code: string) {
+    const made = await registrar.post(catalog).send(courseBody(code)).expect(201);
+    return Number(made.body.courseId);
+  }
+
+  it("registrar creates and edits a course with a local instructor and preserves graded course metadata", async () => {
+    const registrar = await signIn("registrar1");
+    const instructor = await signIn("instructor1");
+    const body = { ...courseBody("CAT-EDIT"), section: "002", submissionDeadline: "2091-01-01T10:00:00-05:00" };
+    await registrar.post(catalog).send({ ...body, instructorId: 2 }).expect(404);
+    await registrar.post(catalog).send({ ...body, term: "2091 Winter" }).expect(400);
+    await registrar.post(catalog).send({ ...body, creditHours: 0 }).expect(400);
+    await registrar.post(catalog).send({ ...body, submissionDeadline: "2091-01-01T10:00:00" }).expect(400);
+    await registrar.post(catalog).send({ ...body, archived_at: null }).expect(400);
+    const { body: { courseId } } = await registrar.post(catalog).send(body).expect(201);
+    const path = `${catalog}/${courseId}`;
+    await registrar.post(catalog).send(body).expect(409);
+    await registrar.patch(path).send({}).expect(400);
+    await registrar.patch(path).send({ title: "Updated course", creditHours: 3 }).expect(200);
+    const detail = await registrar.get(path).expect(200);
+    expect(detail.body.course).toMatchObject({
+      instructor_id: 1, title: "Updated course", credit_hours: 3, section: "002",
+      submission_deadline: "2091-01-01 15:00:00",
+    });
+    const list = await registrar.get(catalog).query({ q: "Updated course", term: terms }).expect(200);
+    expect(list.body.courses.map((course: { course_id: number }) => course.course_id)).toEqual([courseId]);
+    await registrar.post(path + "/enrollments").send({ studentId: 1 }).expect(201);
+    await instructor.post(instructorCourse(courseId) + "/submit").send(grade()).expect(200);
+    for (const change of [
+      { courseCode: "CHANGED" }, { title: "Changed" }, { creditHours: 1 },
+      { term: "Spring 2091" }, { section: "001" }, { submissionDeadline: null },
+      { submissionDeadline: "2091-05-01T00:00:00Z" },
+    ]) await registrar.patch(path).send(change).expect(409);
+    await registrar.patch(path).send({ submissionDeadline: "2025-12-20T15:00:00Z" }).expect(200);
+    const after = await registrar.get(path).expect(200);
+    expect(after.body.course).toMatchObject({
+      course_code: body.courseCode, title: "Updated course", credit_hours: 3, instructor_id: 1,
+      term: terms, section: "002", submission_deadline: "2025-12-20 15:00:00", has_final: 1,
+    });
+    const actions = await query<{ action: string }>(
+      "SELECT action FROM AUDIT_LOG WHERE entity = 'COURSE' AND entity_id = ? ORDER BY audit_id",
+      [courseId],
+    );
+    expect(actions.map(({ action }) => action)).toEqual(["course_created", "course_updated", "course_updated"]);
+  });
+
+  it("registrar archives a completed course without hiding its ledger or blocking publication and correction", async () => {
+    const registrar = await signIn("registrar1");
+    const instructor = await signIn("instructor1");
+    const student = await signIn("student1");
+    const courseId = await addCourse(registrar, "CAT-ARCHIVE");
+    const path = `${catalog}/${courseId}`;
+    await registrar.post(path + "/enrollments").send({ studentId: 1 }).expect(201);
+    await registrar.post(path + "/archive").send(reason).expect(409);
+    await instructor.post(instructorCourse(courseId) + "/submit").send(grade()).expect(200);
+    await registrar.post(path + "/archive").send({ reason: " " }).expect(400);
+    await registrar.post(path + "/archive").send(reason).expect(200);
+    await registrar.post(path + "/archive").send(reason).expect(200);
+    const audited = await query<{ detail: unknown }>(
+      "SELECT detail FROM AUDIT_LOG WHERE action = 'course_archived' AND entity_id = ?", [courseId],
+    );
+    expect(audited).toMatchObject([{ detail: { universityId: 1, courseId, ...reason } }]);
+    const hidden = await registrar.get(catalog).query({ q: "CAT-ARCHIVE" }).expect(200);
+    expect(hidden.body.courses).toEqual([]);
+    const visible = await registrar.get(catalog).query({ q: "CAT-ARCHIVE", includeArchived: true }).expect(200);
+    expect(visible.body.courses).toMatchObject([{ course_id: courseId, open: 0 }]);
+    expect(visible.body.courses[0].archived_at).toBeTruthy();
+    await registrar.post(path + "/enrollments").send({ studentId: 1 }).expect(409);
+    await instructor.put(instructorCourse(courseId) + "/drafts").send(grade()).expect(400);
+    await instructor.post(instructorCourse(courseId) + "/submit").send(grade()).expect(400);
+    await expect(query("CALL submit_original_grade(?, ?, ?, ?, ?)", [1, 900001, 1, courseId, "A"]))
+      .rejects.toThrow(/Unauthorized/);
+    await expect(query("CALL submit_course_grades(?, ?, ?)", [1, courseId, JSON.stringify([{ grade_id: 900001, student_id: 1, letter_grade: "A" }])]))
+      .rejects.toThrow(/Invalid batch/);
+    const ledger = await registrar.get("/api/registrar/ledger").query({ q: "CAT-ARCHIVE" }).expect(200);
+    const originalId = ledger.body.rows[0].grade_id;
+    expect(originalId).toBeTruthy();
+    const publish = await registrar.get("/api/registrar/publish").expect(200);
+    const term = publish.body.terms.find((row: { term: string }) => row.term === terms);
+    await registrar.post("/api/registrar/publish").send({
+      term: terms, expected_count: Number(term.unpublished), expected_version: Number(term.latest_version) + 1,
+    }).expect(201);
+    const correction = await instructor.post("/api/instructor/corrections").send({
+      grade_id: originalId, proposed_letter_grade: "A", change_reason: "Final project rubric was corrected.",
+    }).expect(201);
+    await registrar.post(`/api/registrar/corrections/${correction.body.request_id}`).send({ approve: true, comment: "Verified." }).expect(200);
+    const history = await student.get(`/api/student/courses/${courseId}/history`).expect(200);
+    expect(history.body.versions).toMatchObject([{ letter_grade: "A", supersedes_grade_id: originalId }, { grade_id: originalId }]);
+  });
+
+  it("registrar enrolls, drops with a draft, and re-enrolls before the deadline", async () => {
+    const registrar = await signIn("registrar1");
+    const instructor = await signIn("instructor1");
+    const courseId = await addCourse(registrar, "CAT-REENROLL");
+    const path = `${catalog}/${courseId}/enrollments`;
+    await registrar.patch(`${catalog}/${courseId}`).send({ submissionDeadline: "2091-04-01T00:00:00Z" }).expect(200);
+    await registrar.post(path).send({ studentId: 1 }).expect(201);
+    await registrar.post(path).send({ studentId: 1 }).expect(409);
+    // Keep the initial enrollment earlier than the reactivation, even within one wall-clock second.
+    await query("UPDATE ENROLLMENT SET enrolled_at = NOW() - INTERVAL 1 DAY WHERE student_id = ? AND course_id = ?", [1, courseId]);
+    const roster = await registrar.get(path).expect(200);
+    await instructor.put(instructorCourse(courseId) + "/drafts").send(grade()).expect(200);
+    const draft = await registrar.get(path).expect(200);
+    expect(draft.body.enrollments).toMatchObject([{ student_id: 1, dropped_at: null, has_draft: 1, has_final: 0 }]);
+    await registrar.post(path + "/1/drop").send(reason).expect(200);
+    await registrar.post(path + "/1/drop").send(reason).expect(200);
+    const dropped = await registrar.get(path).expect(200);
+    expect(dropped.body.enrollments).toMatchObject([{ student_id: 1, dropped_at: expect.any(String), has_draft: 0 }]);
+    await query(
+      "INSERT INTO INSTRUCTOR (instructor_id, university_id, first_name, last_name, email) VALUES (?, ?, ?, ?, ?)",
+      [800912, 1, "Local", "Instructor", "course-local-instructor@example.test"],
+    );
+    await registrar.patch(`${catalog}/${courseId}`).send({ instructorId: 800912 }).expect(409);
+    await registrar.post(path).send({ studentId: 1 }).expect(201);
+    const active = await registrar.get(path).expect(200);
+    expect(active.body.enrollments).toMatchObject([{ student_id: 1, dropped_at: null, has_draft: 0 }]);
+    expect(active.body.enrollments[0].enrolled_at > roster.body.enrollments[0].enrolled_at).toBe(true);
+    const events = await query(
+      "SELECT action, detail FROM AUDIT_LOG WHERE entity = 'ENROLLMENT' AND entity_id = ? ORDER BY audit_id",
+      [courseId],
+    );
+    expect(events).toMatchObject([
+      { action: "student_enrolled", detail: { courseId, studentId: 1 } },
+      { action: "student_dropped", detail: { courseId, studentId: 1, draftCleared: true, ...reason } },
+      { action: "student_reenrolled", detail: { courseId, studentId: 1 } },
+    ]);
+    const emptyId = await addCourse(registrar, "CAT-TRANSFER");
+    await registrar.patch(`${catalog}/${emptyId}`).send({ instructorId: 800912 }).expect(200);
+    expect((await registrar.get(`${catalog}/${emptyId}`).expect(200)).body.course.instructor_id).toBe(800912);
+  });
+
+  it("enrollment actions reject foreign students, closed courses, and drops with a final grade", async () => {
+    const registrar = await signIn("registrar1");
+    const instructor = await signIn("instructor1");
+    const courseId = await addCourse(registrar, "CAT-GUARDS");
+    const coursePath = `${catalog}/${courseId}`;
+    const path = coursePath + "/enrollments";
+    const missing = await registrar.post(path).send({ studentId: 987654 }).expect(404);
+    const foreign = await registrar.post(path).send({ studentId: 2 }).expect(404);
+    expect(foreign.body.error).toBe(missing.body.error);
+    const search = await registrar.get(catalog + "/profiles").query({ role: "student", q: "aisha.rahman@stanford.edu" }).expect(200);
+    expect(search.body.profiles).toEqual([]);
+    await registrar.post(path + "/2/drop").send(reason).expect(404);
+    await registrar.post(path).send({ studentId: 1, universityId: 1 }).expect(400);
+    await registrar.patch(coursePath).send({ submissionDeadline: "2025-12-20T15:00:00Z" }).expect(200);
+    await registrar.post(path).send({ studentId: 1 }).expect(409);
+    await registrar.patch(coursePath).send({ submissionDeadline: null }).expect(200);
+    await registrar.post(path).send({ studentId: 1 }).expect(201);
+    await registrar.patch(coursePath).send({ submissionDeadline: "2025-12-20T15:00:00Z" }).expect(200);
+    await registrar.post(path + "/1/drop").send(reason).expect(409);
+    await registrar.patch(coursePath).send({ submissionDeadline: null }).expect(200);
+    await instructor.post(instructorCourse(courseId) + "/submit").send(grade()).expect(200);
+    const gradedDrop = await registrar.post(path + "/1/drop").send(reason).expect(409);
+    expect(gradedDrop.body.error).toMatch(/final grade/);
+    await expect(query("UPDATE ENROLLMENT SET dropped_at=NOW() WHERE student_id=? AND course_id=?", [1, courseId]))
+      .rejects.toThrow(/final grade/);
+  });
+
+  it("dropped enrollments are excluded from rosters and draft and original-grade submissions", async () => {
+    const registrar = await signIn("registrar1");
+    const instructor = await signIn("instructor1");
+    const student = await signIn("student1");
+    const courseId = await addCourse(registrar, "CAT-DROPPED");
+    const path = `${catalog}/${courseId}/enrollments`;
+    const otherStudent = 800913;
+    await query(
+      "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) VALUES (?, ?, ?, ?, ?, ?)",
+      [otherStudent, 1, "Local", "Student", "course-local-student@example.test", "2000-01-01"],
+    );
+    await registrar.post(path).send({ studentId: 1 }).expect(201);
+    await registrar.post(path).send({ studentId: otherStudent }).expect(201);
+    await registrar.post(path + "/1/drop").send(reason).expect(200);
+    const roster = await instructor.get(instructorCourse(courseId) + "/roster").expect(200);
+    expect(roster.body.roster).toMatchObject([{ student_id: otherStudent }]);
+    const courses = await instructor.get("/api/instructor/courses").expect(200);
+    const course = courses.body.courses.find((row: { course_id: number }) => row.course_id === courseId);
+    expect(Number(course.enrolled)).toBe(1);
+    const { body: { transcript } } = await student.get("/api/student/transcript").expect(200);
+    expect(transcript.some((row: { course_id: number }) => row.course_id === courseId)).toBe(false);
+    await student.get(`/api/student/courses/${courseId}/history`).expect(404);
+    await instructor.put(instructorCourse(courseId) + "/drafts").send(grade()).expect(409);
+    await instructor.put(instructorCourse(courseId) + "/drafts").send({ grades: [{ student_id: 1, letter_grade: null }] }).expect(409);
+    await expect(query(
+      "INSERT INTO GRADE_DRAFT (student_id, course_id, letter_grade, saved_at) VALUES (?, ?, ?, NOW())",
+      [1, courseId, "A"],
+    )).rejects.toThrow(/not enrolled/);
+    await instructor.post(instructorCourse(courseId) + "/submit").send(grade()).expect(400);
+    await expect(query("CALL submit_original_grade(?, ?, ?, ?, ?)", [1, 900001, 1, courseId, "A"]))
+      .rejects.toThrow(/unenrolled/);
+    await instructor.post(instructorCourse(courseId) + "/submit").send(grade(otherStudent)).expect(200);
+    const gradeRows = await query("SELECT student_id FROM GRADE WHERE course_id = ?", [courseId]);
+    expect(gradeRows).toEqual([{ student_id: otherStudent }]);
+  });
+
+  it("registrar course and roster routes return 404 for a cross-university course id", async () => {
+    const registrar = await signIn("registrar1");
+    const missing = await registrar.get(catalog + "/987654").expect(404);
+    const foreign = await registrar.get(catalog + "/2").expect(404);
+    expect(foreign.body.error).toBe(missing.body.error);
+    await registrar.patch(catalog + "/2").send({ title: "Foreign course" }).expect(404);
+    await registrar.post(catalog + "/2/archive").send(reason).expect(404);
+    await registrar.get(catalog + "/2/enrollments").expect(404);
+    await registrar.post(catalog + "/2/enrollments").send({ studentId: 1 }).expect(404);
+    await registrar.post(catalog + "/2/enrollments/1/drop").send(reason).expect(404);
+  });
+
+  it("course catalog and roster reject student and instructor requests with 403", async () => {
+    for (const username of ["student1", "instructor1"]) {
+      const agent = await signIn(username);
+      await agent.get(catalog).expect(403);
+      await agent.get(catalog + "/1/enrollments").expect(403);
+      await agent.post(catalog).send(courseBody("FORBIDDEN")).expect(403);
+      await agent.post(catalog + "/1/enrollments").send({ studentId: 1 }).expect(403);
+    }
+  });
+});

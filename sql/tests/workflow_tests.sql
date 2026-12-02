@@ -42,7 +42,7 @@ INSERT INTO STUDENT (student_id,university_id,first_name,last_name,email,date_of
 VALUES (800101,1,'Batch','Student','batch@example.edu','2004-01-01');
 INSERT INTO COURSE (course_id,instructor_id,course_code,title,credit_hours,term,submission_deadline)
 VALUES (800101,1,'BATCH101','Batch Test',3,'TEST-2026',NOW()+INTERVAL 1 DAY);
-INSERT INTO ENROLLMENT VALUES (1,800101,NOW()),(800101,800101,NOW());
+INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at) VALUES (1,800101,NOW()),(800101,800101,NOW());
 CALL workflow_reject('CALL submit_course_grades(1,800101,''[{"grade_id":700101,"student_id":1,"letter_grade":"A"},{"grade_id":700102,"student_id":800101,"letter_grade":"Q"}]'')');
 CALL workflow_reject('CALL submit_course_grades(1,800101,''[{"grade_id":700101,"student_id":1,"letter_grade":"A"},{"grade_id":700101,"student_id":800101,"letter_grade":"B"}]'')');
 SELECT COUNT(*) INTO @partial FROM GRADE WHERE course_id=800101;
@@ -66,7 +66,7 @@ SELECT COUNT(*) INTO @ok FROM CORRECTION_REQUEST WHERE request_id=4 AND status='
 CALL workflow_assert(@ok=1,'Rejection must preserve its explanation without adding a grade');
 
 START TRANSACTION;
-CALL workflow_reject('INSERT INTO ENROLLMENT VALUES (1,12,NOW())');
+CALL workflow_reject('INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at) VALUES (1,12,NOW())');
 CALL workflow_reject('INSERT INTO CORRECTION_REQUEST (grade_id,instructor_id,proposed_letter_grade,change_reason,requested_at) VALUES (4,1,''A'',''Review'',NOW())');
 CALL workflow_reject('INSERT INTO CORRECTION_REQUEST (grade_id,instructor_id,proposed_letter_grade,change_reason,requested_at) VALUES (700001,1,''A-'',''Review'',NOW())');
 UPDATE DISCLOSURE_PROOF SET status='revoked' WHERE proof_id=1;

@@ -1,20 +1,75 @@
 -- Workflow support for Milestone 2 screens 6-10. Actor IDs must come from
 -- authenticated server sessions, never directly from browser form fields.
 DROP TRIGGER IF EXISTS enrollment_before_insert;
+DROP TRIGGER IF EXISTS enrollment_before_update;
+DROP TRIGGER IF EXISTS grade_draft_before_insert;
+DROP TRIGGER IF EXISTS grade_draft_before_update;
+DROP PROCEDURE IF EXISTS check_enrollment_open;
+DROP PROCEDURE IF EXISTS check_grade_draft;
 DROP TRIGGER IF EXISTS proof_before_update;
 DROP TRIGGER IF EXISTS request_before_insert;
 DROP PROCEDURE IF EXISTS submit_original_grade;
 DROP PROCEDURE IF EXISTS submit_course_grades;
 DROP PROCEDURE IF EXISTS review_correction;
 DELIMITER $$
+CREATE PROCEDURE check_enrollment_open(IN p_student INT, IN p_course INT)
+BEGIN
+    DECLARE v_instructor INT DEFAULT NULL;
+    DECLARE v_archived DATETIME;
+    DECLARE v_deadline DATETIME;
+    SELECT instructor_id, archived_at, submission_deadline INTO v_instructor, v_archived, v_deadline
+    FROM COURSE WHERE course_id=p_course FOR UPDATE;
+    IF NOT EXISTS (SELECT 1 FROM STUDENT s JOIN INSTRUCTOR i ON i.university_id=s.university_id
+          WHERE s.student_id=p_student AND i.instructor_id=v_instructor) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Enrollment requires the same university';
+    END IF;
+    IF v_archived IS NOT NULL OR (v_deadline IS NOT NULL AND NOW()>v_deadline) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='This course is closed';
+    END IF;
+    IF EXISTS (SELECT 1 FROM GRADE WHERE student_id=p_student AND course_id=p_course FOR SHARE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='This enrollment has a final grade';
+    END IF;
+END$$
+
 CREATE TRIGGER enrollment_before_insert BEFORE INSERT ON ENROLLMENT
 FOR EACH ROW
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM STUDENT s JOIN COURSE_CONTEXT c
-          ON s.university_id=c.university_id
-          WHERE s.student_id=NEW.student_id AND c.course_id=NEW.course_id) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Enrollment requires the same university';
+    CALL check_enrollment_open(NEW.student_id, NEW.course_id);
+END$$
+
+CREATE TRIGGER enrollment_before_update BEFORE UPDATE ON ENROLLMENT
+FOR EACH ROW
+BEGIN
+    IF (OLD.dropped_at IS NULL) <> (NEW.dropped_at IS NULL) THEN
+        CALL check_enrollment_open(NEW.student_id, NEW.course_id);
+        IF NEW.dropped_at IS NOT NULL AND EXISTS (
+            SELECT 1 FROM GRADE_DRAFT WHERE student_id=NEW.student_id AND course_id=NEW.course_id FOR SHARE
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Clear the draft before dropping this enrollment';
+        END IF;
     END IF;
+END$$
+
+CREATE PROCEDURE check_grade_draft(IN p_student INT, IN p_course INT)
+BEGIN
+    CALL check_enrollment_open(p_student, p_course);
+    IF NOT EXISTS (SELECT 1 FROM ENROLLMENT
+        WHERE student_id=p_student AND course_id=p_course AND dropped_at IS NULL FOR SHARE
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='The student is not enrolled';
+    END IF;
+END$$
+
+CREATE TRIGGER grade_draft_before_insert BEFORE INSERT ON GRADE_DRAFT
+FOR EACH ROW
+BEGIN
+    CALL check_grade_draft(NEW.student_id, NEW.course_id);
+END$$
+
+CREATE TRIGGER grade_draft_before_update BEFORE UPDATE ON GRADE_DRAFT
+FOR EACH ROW
+BEGIN
+    CALL check_grade_draft(NEW.student_id, NEW.course_id);
 END$$
 
 CREATE TRIGGER proof_before_update BEFORE UPDATE ON DISCLOSURE_PROOF
@@ -55,10 +110,13 @@ CREATE PROCEDURE submit_original_grade(
 )
 BEGIN
     DECLARE v_salt CHAR(64);
+    DECLARE v_course INT DEFAULT NULL;
     DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
     START TRANSACTION;
-    IF NOT EXISTS (SELECT 1 FROM COURSE_CONTEXT c JOIN ENROLLMENT e ON e.course_id=c.course_id
-        WHERE c.course_id=p_course AND c.instructor_id=p_instructor AND e.student_id=p_student
+    SELECT course_id INTO v_course FROM COURSE WHERE course_id=p_course FOR UPDATE;
+    IF v_course IS NULL OR NOT EXISTS (SELECT 1 FROM COURSE c JOIN ENROLLMENT e ON e.course_id=c.course_id
+        WHERE c.course_id=p_course AND c.instructor_id=p_instructor AND c.archived_at IS NULL
+          AND e.student_id=p_student AND e.dropped_at IS NULL
           AND (c.submission_deadline IS NULL OR NOW()<=c.submission_deadline)) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Unauthorized, unenrolled or past the grade deadline';
     END IF;
@@ -83,6 +141,7 @@ BEGIN
     DECLARE v_seen INT;
     DECLARE v_distinct INT;
     DECLARE v_bad INT;
+    DECLARE v_course INT DEFAULT NULL;
     DECLARE roster CURSOR FOR
         SELECT grade_id,student_id,letter_grade FROM JSON_TABLE(p_batch,'$[*]' COLUMNS(
             grade_id INT PATH '$.grade_id',student_id INT PATH '$.student_id',
@@ -90,15 +149,17 @@ BEGIN
     DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done=TRUE;
     DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
     START TRANSACTION;
-    IF p_batch IS NULL OR JSON_TYPE(p_batch)<>'ARRAY' OR NOT EXISTS (
+    SELECT course_id INTO v_course FROM COURSE WHERE course_id=p_course FOR UPDATE;
+    IF v_course IS NULL OR p_batch IS NULL OR JSON_TYPE(p_batch)<>'ARRAY' OR NOT EXISTS (
         SELECT 1 FROM COURSE WHERE course_id=p_course AND instructor_id=p_instructor
-        AND (submission_deadline IS NULL OR NOW()<=submission_deadline)
+        AND archived_at IS NULL AND (submission_deadline IS NULL OR NOW()<=submission_deadline)
     ) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Invalid batch, instructor or submission deadline'; END IF;
-    SELECT COUNT(*) INTO v_expected FROM ENROLLMENT WHERE course_id=p_course;
+    SELECT COUNT(*) INTO v_expected FROM ENROLLMENT WHERE course_id=p_course AND dropped_at IS NULL;
     SELECT COUNT(*),COUNT(DISTINCT student_id),
         COALESCE(SUM(grade_id IS NULL OR grade_id<=0 OR student_id IS NULL OR letter_grade IS NULL
             OR letter_grade NOT IN ('A','A-','B+','B','B-','C+','C','C-','D+','D','F')
-            OR NOT EXISTS (SELECT 1 FROM ENROLLMENT e WHERE e.course_id=p_course AND e.student_id=b.student_id)),0)
+            OR NOT EXISTS (SELECT 1 FROM ENROLLMENT e WHERE e.course_id=p_course AND e.student_id=b.student_id
+                AND e.dropped_at IS NULL)),0)
         INTO v_seen,v_distinct,v_bad
     FROM JSON_TABLE(p_batch,'$[*]' COLUMNS(grade_id INT PATH '$.grade_id',student_id INT PATH '$.student_id',
         letter_grade VARCHAR(10) PATH '$.letter_grade')) b;

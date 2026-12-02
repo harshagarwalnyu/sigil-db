@@ -37,6 +37,7 @@ CREATE TABLE COURSE (
     term VARCHAR(50) NOT NULL,
     section VARCHAR(10) NOT NULL DEFAULT '001',
     submission_deadline DATETIME,
+    archived_at DATETIME NULL,
     UNIQUE (instructor_id, course_code, term, section),
     FOREIGN KEY (instructor_id) REFERENCES INSTRUCTOR(instructor_id)
 );
