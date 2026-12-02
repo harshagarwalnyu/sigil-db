@@ -58,23 +58,26 @@ export async function withLock<T>(db: PoolConnection, name: string, fn: () => Pr
   }
 }
 
+const idColumns = { GRADE: "grade_id", DISCLOSURE_PROOF: "proof_id", VERIFIER: "verifier_id" };
+
 // Next unused ids for a table whose ids the app assigns. Call inside withLock.
-export async function nextIds(db: PoolConnection, table: "GRADE" | "DISCLOSURE_PROOF" | "VERIFIER", count = 1): Promise<number[]> {
-  const column = { GRADE: "grade_id", DISCLOSURE_PROOF: "proof_id", VERIFIER: "verifier_id" }[table];
+export async function nextIds(db: PoolConnection, table: keyof typeof idColumns, count = 1): Promise<number[]> {
+  const column = idColumns[table];
   const [[row]] = (await db.query(`SELECT COALESCE(MAX(${column}), 0) AS top FROM ${table}`)) as unknown as [{ top: number }[]];
   const start = Number(row!.top) + 1;
   return Array.from({ length: count }, (_, i) => start + i);
 }
 
-// App-level audit entries (sign-in events). Database changes are logged by triggers.
+// Pass the write connection when the audit entry must commit with the change.
 export async function audit(
   actorUserId: number | null,
   action: string,
   entity: string,
   entityId: number | null,
   detail?: Record<string, unknown>,
+  db: Pick<PoolConnection, "query"> = pool,
 ): Promise<void> {
-  await query("INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)", [
+  await db.query("INSERT INTO AUDIT_LOG (actor_user_id, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)", [
     actorUserId,
     action,
     entity,

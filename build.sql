@@ -19,6 +19,7 @@ SOURCE sql/01_create/7_platform.sql;
 SOURCE sql/02_advanced/harsh.sql;
 SOURCE sql/02_advanced/ui_workflows.sql;
 SOURCE sql/02_advanced/platform.sql;
+SOURCE sql/02_advanced/accounts.sql;
 
 -- 3. Seed data
 SOURCE sql/03_seed/1_khalid.sql;

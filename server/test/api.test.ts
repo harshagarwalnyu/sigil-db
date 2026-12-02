@@ -1,8 +1,11 @@
 // API + database tests. Needs a MySQL loaded with `npm run db:setup` and DB_* env vars.
 // They change data (lockouts, a publication), so run them on a throwaway database.
+import bcrypt from "bcryptjs";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { gradeCsvTemplate } from "../../client/src/pages/GradeCsvImport";
 import { createApp } from "../src/app.js";
+import { config } from "../src/config.js";
 import { pool, query } from "../src/db.js";
 import { deliverNotifications, expireProofs } from "../src/jobs.js";
 import { publishCheckpoint } from "../src/publish.js";
@@ -11,10 +14,10 @@ import { checkpointMessage, verifyCheckpoint } from "../src/signing.js";
 const app = createApp({ loginRateLimit: 1000 });
 const demoPassword = (username: string) => [username, "demo"].join("-");
 
-async function signIn(username: string) {
+async function signIn(username: string, password = demoPassword(username)) {
   // Browsers send Origin on every write; the CSRF guard needs it once a session cookie exists.
   const agent = request.agent(app).set("Origin", "http://127.0.0.1");
-  const res = await agent.post("/api/auth/login").send({ username, password: demoPassword(username) });
+  const res = await agent.post("/api/auth/login").send({ username, password });
   expect(res.status).toBe(200);
   return agent;
 }
@@ -65,6 +68,42 @@ describe("sign-in", () => {
     expect(res.status).toBe(401);
     const [row] = await query<{ n: number }>("SELECT COUNT(*) AS n FROM AUDIT_LOG WHERE action = 'login_failed'");
     expect(Number(row!.n)).toBeGreaterThan(0);
+  });
+
+  it.each(["correct", "incorrect"])("rejects an in-flight %s password after the hash changes", async (attempt) => {
+    const username = "student4";
+    const [original] = await query<{ user_id: number; password_hash: string; failed_logins: number; last_login_at: string | null }>(
+      "SELECT user_id, password_hash, failed_logins, last_login_at FROM APP_USER WHERE username = ?",
+      [username],
+    );
+    const { user_id, password_hash, failed_logins, last_login_at } = original!;
+    const loginAudits = () => query(
+      "SELECT audit_id FROM AUDIT_LOG WHERE entity = 'APP_USER' AND entity_id = ? AND action LIKE 'login_%' ORDER BY audit_id",
+      [user_id],
+    );
+    const before = await loginAudits();
+    const compare = bcrypt.compare.bind(bcrypt);
+    const paused = vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (candidate, hash) => {
+      expect(hash).toBe(password_hash);
+      // Change only the case of one bcrypt character to catch collation-insensitive comparisons.
+      const changedHash = hash.slice(0, 7) + hash.slice(7).replace(/[A-Za-z]/, (letter) =>
+        letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase(),
+      );
+      await query("UPDATE APP_USER SET password_hash = ? WHERE user_id = ?", [changedHash, user_id]);
+      return compare(candidate, hash);
+    });
+    try {
+      const password = attempt === "correct" ? demoPassword(username) : "wrong-password";
+      const res = await request(app).post("/api/auth/login").send({ username, password }).expect(401);
+      expect(paused).toHaveBeenCalledOnce();
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(await loginAudits()).toEqual(before);
+      expect(await query("SELECT failed_logins, last_login_at FROM APP_USER WHERE user_id = ?", [user_id]))
+        .toEqual([{ failed_logins, last_login_at }]);
+    } finally {
+      paused.mockRestore();
+      await query("UPDATE APP_USER SET password_hash = ? WHERE user_id = ?", [password_hash, user_id]);
+    }
   });
 
   it("validates the body with a clear 400", async () => {
@@ -155,6 +194,238 @@ describe("role guards", () => {
   it("keeps students out of registrar routes", async () => {
     const agent = await signIn("student1");
     expect((await agent.get("/api/registrar/overview")).status).toBe(403);
+  });
+});
+
+describe("registrar accounts", () => {
+  const path = "/api/registrar/accounts";
+  const password = "first-account-password";
+  const newStudent = (username: string) => ({
+    role: "student",
+    username,
+    password,
+    profile: {
+      create: { firstName: "Casey", lastName: "Lee", email: `${username}@example.test`, dateOfBirth: "2004-12-01" },
+    },
+  });
+
+  // Resets are off by default in demo mode; these tests cover a deployment that turned them on.
+  const resetsDefault = config.passwordResets;
+  beforeAll(() => { config.passwordResets = true; });
+  afterAll(() => { config.passwordResets = resetsDefault; });
+
+  it("refuses every password change while the public demo has resets turned off", async () => {
+    expect(resetsDefault).toBe(process.env.PASSWORD_RESETS === "on" || process.env.DEMO_MODE === "false");
+    config.passwordResets = false;
+    try {
+      const registrar = await signIn("registrar1");
+      const before = await query<{ password_hash: string }>("SELECT password_hash FROM APP_USER WHERE username = 'student1'");
+      const [student] = await query<{ user_id: number }>("SELECT user_id FROM APP_USER WHERE username = 'student1'");
+      const [self] = await query<{ user_id: number }>("SELECT user_id FROM APP_USER WHERE username = 'registrar1'");
+      for (const id of [student!.user_id, self!.user_id]) {
+        const refused = await registrar.post(path + `/${id}/password`).send({ password }).expect(403);
+        expect(refused.body.error).toBe("Password changes are turned off on the public demo.");
+      }
+      expect(await query("SELECT password_hash FROM APP_USER WHERE username = 'student1'")).toEqual(before);
+      const listed = await registrar.get(path).expect(200);
+      expect(listed.body.resetsAllowed).toBe(false);
+      await signIn("student1");
+    } finally {
+      config.passwordResets = true;
+    }
+  });
+
+  it("creates a student profile and account, audits both, and signs in with the initial password", async () => {
+    const registrar = await signIn("registrar1");
+    const username = "registrar_new_student";
+    const added = await registrar.post(path).send(newStudent(username)).expect(201);
+    const { userId } = added.body;
+    expect(added.body).toEqual({ userId: expect.any(Number), username });
+    const student = await signIn(username, password);
+    const me = await student.get("/api/auth/me").expect(200);
+    expect(me.body.user).toMatchObject({ userId, username, role: "student", displayName: "Casey Lee" });
+    const { studentId } = me.body.user;
+    const [stored] = await query<{ password_hash: string; university_id: number }>(
+      "SELECT a.password_hash, s.university_id FROM APP_USER a JOIN STUDENT s ON s.student_id = a.student_id WHERE a.user_id = ?",
+      [userId],
+    );
+    expect(stored?.university_id).toBe(1);
+    expect(stored?.password_hash).toMatch(/^\$2[aby]\$10\$/);
+
+    const events = await query(
+      `SELECT actor_user_id, action, entity, entity_id, detail FROM AUDIT_LOG
+       WHERE (entity = 'APP_USER' AND entity_id = ? AND action = 'account_created')
+          OR (entity = 'STUDENT' AND entity_id = ? AND action = 'student_created')
+       ORDER BY audit_id`,
+      [userId, studentId],
+    );
+    const actorId = (await registrar.get("/api/auth/me").expect(200)).body.user.userId;
+    expect(events).toMatchObject([
+      { actor_user_id: actorId, action: "student_created", entity_id: studentId },
+      { actor_user_id: actorId, action: "account_created", entity_id: userId },
+    ]);
+    expect(JSON.stringify(events)).not.toContain(password);
+    expect(JSON.stringify(events)).not.toContain(stored!.password_hash);
+  });
+
+  it("includes a newly created student's NetID in the CSV template for their course", async () => {
+    const registrar = await signIn("registrar1");
+    const make = (username: string, netid: string) => {
+      const body = newStudent(username);
+      return registrar.post(path).send({ ...body, profile: { create: { ...body.profile.create, netid } } });
+    };
+    await make("invalid_netid", "CL9876").expect(400);
+    const netid = "cl9876";
+    const { body } = await make("student_with_netid", netid).expect(201);
+    const duplicate = await make("duplicate_netid", netid).expect(409);
+    expect(duplicate.body.error).toBe("Account or profile is already in use.");
+    const [profile] = await query<{ student_id: number }>("SELECT student_id FROM APP_USER WHERE user_id = ?", [body.userId]);
+    const courseId = 11;
+    await query("INSERT INTO ENROLLMENT (student_id, course_id, enrolled_at) VALUES (?, ?, NOW())", [profile!.student_id, courseId]);
+    try {
+      const instructor = await signIn("instructor1");
+      const roster = await instructor.get(`/api/instructor/courses/${courseId}/roster`).expect(200);
+      expect(gradeCsvTemplate(roster.body.roster).split("\r\n")).toContain(`${netid},`);
+    } finally {
+      await query("DELETE FROM ENROLLMENT WHERE student_id = ? AND course_id = ?", [profile!.student_id, courseId]);
+    }
+  });
+
+  it("links an existing student profile and creates a new instructor profile", async () => {
+    const registrar = await signIn("registrar1");
+    const [profile] = await query<{ id: number }>(
+      "SELECT COALESCE(MAX(student_id), 0) + 1 AS id FROM STUDENT",
+    );
+    await query(
+      "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) VALUES (?, ?, ?, ?, ?, ?)",
+      [profile!.id, 1, "Alex", "Link", "alex.link@example.test", "2004-03-03"],
+    );
+    const lookup = await registrar.get(path + "/profiles").query({ role: "student", q: "Alex Link" }).expect(200);
+    expect(lookup.body.profiles).toEqual([{ id: Number(profile!.id), name: "Alex Link", email: "alex.link@example.test" }]);
+    const linked = { role: "student", username: "linked_student", password, profile: { id: Number(profile!.id) } };
+    await registrar.post(path).send(linked).expect(201);
+    await registrar.post(path).send({ ...linked, username: "linked_twice" }).expect(409);
+    const assigned = await registrar.get(path + "/profiles").query({ role: "student", q: "Alex Link" }).expect(200);
+    expect(assigned.body.profiles).toEqual([]);
+
+    const instructor = await registrar.post(path).send({
+      role: "instructor",
+      username: "registrar_new_instructor",
+      password,
+      profile: { create: { firstName: "Robin", lastName: "Lee", email: "robin.lee@example.test" } },
+    }).expect(201);
+    const account = await signIn("registrar_new_instructor", password);
+    const me = await account.get("/api/auth/me").expect(200);
+    expect(me.body.user).toMatchObject({ userId: instructor.body.userId, role: "instructor", displayName: "Robin Lee" });
+  });
+
+  it("returns a neutral 409 for duplicate usernames and rolls back profile creation", async () => {
+    const registrar = await signIn("registrar1");
+    const duplicate = (username: string) => registrar.post(path).send(newStudent(username)).expect(409);
+    const local = await duplicate("student1");
+    const foreign = await duplicate("student2");
+    expect(foreign.body.error).toBe(local.body.error);
+    expect(await query("SELECT student_id FROM STUDENT WHERE email IN (?, ?)", [
+      "student1@example.test", "student2@example.test",
+    ])).toEqual([]);
+  });
+
+  it("rejects bad usernames, non-student and non-instructor roles, and passwords outside the byte limits", async () => {
+    const registrar = await signIn("registrar1");
+    for (const username of ["UPPER", "a-b", "xy", "name\n", "a".repeat(51)]) {
+      await registrar.post(path).send(newStudent(username)).expect(400);
+    }
+    for (const invalidPassword of ["é".repeat(5), "é".repeat(37)]) {
+      await registrar.post(path).send({ ...newStudent("invalid_password"), password: invalidPassword }).expect(400);
+      await registrar.post(path + "/1/password").send({ password: invalidPassword }).expect(400);
+    }
+    const valid = newStudent("strict_body");
+    await registrar.post(path).send({ ...valid, role: "registrar" }).expect(400);
+    await registrar.post(path).send({ ...valid, universityId: 2 }).expect(400);
+    await registrar.post(path + "/1/password").send({ password, universityId: 2 }).expect(400);
+    await registrar.post(path + "/1/unlock").send({ universityId: 2 }).expect(400);
+  });
+
+  it("returns the same 404 for foreign or missing account and profile IDs", async () => {
+    const registrar = await signIn("registrar1");
+    for (const id of [2, 2147483647]) {
+      await registrar.post(path + `/${id}/password`).send({ password }).expect(404);
+      await registrar.post(path + `/${id}/unlock`).send({}).expect(404);
+      await registrar.post(path).send({ ...newStudent("foreign_profile"), profile: { id } }).expect(404);
+    }
+    await registrar.post(path + "/8/password").send({ password }).expect(404); // same-university registrar
+  });
+
+  it("denies students and instructors and uses the existing CSRF guard", async () => {
+    for (const username of ["student1", "instructor1"]) {
+      const agent = await signIn(username);
+      await agent.get(path).expect(403);
+      await agent.get(path + "/profiles").query({ role: "student" }).expect(403);
+      await agent.post(path).send(newStudent("forbidden")).expect(403);
+      await agent.post(path + "/1/password").send({ password }).expect(403);
+      await agent.post(path + "/1/unlock").send({}).expect(403);
+    }
+    const registrar = await signIn("registrar1");
+    await registrar.post(path).set("Sec-Fetch-Site", "cross-site").send(newStudent("cross_site")).expect(403);
+  });
+
+  it("ends both old sessions through the password-hash fingerprint and accepts the new password", async () => {
+    const registrar = await signIn("registrar1");
+    const username = "reset_account";
+    const added = await registrar.post(path).send(newStudent(username)).expect(201);
+    const old = await signIn(username, password);
+    const second = await signIn(username, password);
+    const newPassword = "é".repeat(36); // 72 UTF-8 bytes
+    const reset = await registrar.post(path + `/${added.body.userId}/password`).send({ password: newPassword }).expect(200);
+    expect(reset.body).toEqual({ ok: true });
+
+    // The reset leaves the session rows in place. The existing guard compares
+    // the stored password-hash fingerprint with the new hash and rejects old cookies.
+    const expired = await old.get("/api/auth/me").expect(200);
+    expect(expired.body.user).toBeNull();
+    const guarded = await second.get("/api/student/phones").expect(401);
+    expect(guarded.body.error).toBe("Your account changed. Sign in again.");
+    await request(app).post("/api/auth/login").send({ username, password }).expect(401);
+    const fresh = await signIn(username, newPassword);
+    expect((await fresh.get("/api/auth/me").expect(200)).body.user.username).toBe(username);
+  });
+
+  it("unlocks an account, clears failed sign-ins, and audits the change once", async () => {
+    const registrar = await signIn("registrar1");
+    const username = "unlock_account";
+    const added = await registrar.post(path).send(newStudent(username)).expect(201);
+    const { userId } = added.body;
+    await query("UPDATE APP_USER SET failed_logins = ?, locked_until = NOW() + INTERVAL 10 MINUTE WHERE user_id = ?", [3, userId]);
+    await request(app).post("/api/auth/login").send({ username, password }).expect(423);
+    await registrar.post(path + `/${userId}/unlock`).send({}).expect(200);
+    await registrar.post(path + `/${userId}/unlock`).send({}).expect(200);
+    expect(await query("SELECT failed_logins, locked_until FROM APP_USER WHERE user_id = ?", [userId]))
+      .toEqual([{ failed_logins: 0, locked_until: null }]);
+    expect(await query("SELECT audit_id FROM AUDIT_LOG WHERE entity = 'APP_USER' AND action = 'account_unlocked' AND entity_id = ?", [userId]))
+      .toHaveLength(1);
+    await signIn(username, password);
+  });
+
+  it("lists only university student and instructor accounts with no hashes, including when searching", async () => {
+    const registrar = await signIn("registrar1");
+    const listed = await registrar.get(path).expect(200);
+    const expected = await query<{ user_id: number }>(
+      `SELECT a.user_id FROM APP_USER a
+       LEFT JOIN STUDENT s ON a.student_id = s.student_id LEFT JOIN INSTRUCTOR i ON a.instructor_id = i.instructor_id
+       WHERE s.university_id = ? OR i.university_id = ? ORDER BY a.user_id DESC`,
+      [1, 1],
+    );
+    expect(listed.body.accounts.map((account: { user_id: number }) => account.user_id)).toEqual(expected.map((row) => row.user_id));
+    expect(listed.text).not.toMatch(/password|\$2[aby]\$/i);
+
+    const first = await registrar.get(path).query({ limit: 1 }).expect(200);
+    const next = await registrar.get(path).query({ limit: 1, cursor: first.body.nextCursor }).expect(200);
+    expect(first.body.accounts[0].user_id).toBe(expected[0]!.user_id);
+    expect(next.body.accounts[0].user_id).toBe(expected[1]!.user_id);
+    const foreign = await registrar.get(path).query({ q: "student2" }).expect(200);
+    expect(foreign.body.accounts).toEqual([]);
+    const local = await registrar.get(path).query({ q: "student1" }).expect(200);
+    expect(local.body.accounts).toEqual([expect.objectContaining({ username: "student1", role: "student" })]);
   });
 });
 

@@ -66,6 +66,9 @@ export const config = {
   appOrigin: process.env.APP_ORIGIN || null,
   // One-click demo sign-in on the landing page. Set DEMO_MODE=false to hide it.
   demoMode: process.env.DEMO_MODE !== "false",
+  // Registrar password resets. Off while the public demo sign-in is on, because anyone can sign
+  // in as registrar1 there and could otherwise change the demo passwords. PASSWORD_RESETS=on enables them.
+  passwordResets: process.env.PASSWORD_RESETS === "on" || process.env.DEMO_MODE === "false",
   // Optional SMTP connection string (smtp://user:pass@host:587). Without it,
   // notifications are only shown in the app and logged.
   smtpUrl: process.env.SMTP_URL || null,

@@ -36,7 +36,7 @@ def main() -> None:
     args = parser.parse_args()
     if not args.container and not args.mysql:
         parser.error("give --container or --mysql")
-    root_pw = os.environ["MYSQL_PWD"]
+    root_pw = os.environ.get("MYSQL_PWD", "")
     failures = []
 
     def root(sql):
@@ -156,6 +156,90 @@ def main() -> None:
             "SELECT NULL, 'check', 'CHECK', NULL, NULL FROM DUAL WHERE FALSE;", label="sigil_app: append to AUDIT_LOG")
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
             label="sigil_app: update login counters")
+    # Use valid writes against real profiles and accounts. A rollback also keeps a
+    # failed privilege check from leaving behind a change.
+    registrar_id = root("SELECT user_id FROM APP_USER WHERE username = 'registrar1';")
+    local_student = root("SELECT user_id FROM APP_USER WHERE username = 'student1';")
+    foreign_student = root("SELECT user_id FROM APP_USER WHERE username = 'student2';")
+    foreign_profile = root(
+        "SELECT s.student_id FROM STUDENT s LEFT JOIN APP_USER a USING (student_id) "
+        "WHERE s.university_id <> 1 AND a.user_id IS NULL ORDER BY s.student_id LIMIT 1;"
+    )
+    hash_sql = "'$2b$10$" + "A" * 53 + "'"
+    account_columns = "username, password_hash, role, student_id, instructor_id"
+    denied("sigil_app", f"START TRANSACTION; UPDATE APP_USER SET password_hash = {hash_sql} "
+           f"WHERE user_id = {registrar_id}; ROLLBACK;")
+    denied("sigil_app", f"START TRANSACTION; INSERT INTO APP_USER ({account_columns}) "
+           f"VALUES ('check_direct', {hash_sql}, 'student', {foreign_profile}, NULL); ROLLBACK;")
+    denied("sigil_app", "START TRANSACTION; "
+           "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) "
+           "SELECT MAX(student_id) + 1, 1, 'Check', 'Direct', 'check.direct@example.test', '2000-01-01' FROM STUDENT; "
+           "ROLLBACK;")
+    denied("sigil_app", "START TRANSACTION; INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
+           "VALUES (1, 'Check', 'Direct', 'check.direct@example.test'); ROLLBACK;")
+
+    suffix = secrets.token_hex(5)
+    student_name, instructor_name = f"check_s_{suffix}", f"check_i_{suffix}"
+    result = run(args, "sigil_app", pw["sigil_app"], f"""
+        START TRANSACTION;
+        CALL create_student_profile({registrar_id}, 'Check', 'Student', '{student_name}@example.test',
+                                    '2000-01-01', NULL, @student_id);
+        CALL create_instructor_profile({registrar_id}, 'Check', 'Instructor', '{instructor_name}@example.test',
+                                       @instructor_id);
+        CALL create_student_account({registrar_id}, '{student_name}', {hash_sql}, @student_id);
+        CALL create_instructor_account({registrar_id}, '{instructor_name}', {hash_sql}, @instructor_id);
+        SET @student_user_id = (SELECT user_id FROM APP_USER WHERE username = '{student_name}');
+        UPDATE APP_USER SET failed_logins = 1 WHERE user_id = @student_user_id;
+        CALL unlock_account({registrar_id}, @student_user_id);
+        CALL reset_account_password({registrar_id}, @student_user_id, {hash_sql});
+        SELECT COUNT(*) FROM AUDIT_LOG
+        WHERE actor_user_id = {registrar_id} AND JSON_EXTRACT(detail, '$.universityId') = 1
+          AND ((entity = 'STUDENT' AND entity_id = @student_id AND action = 'student_created')
+            OR (entity = 'INSTRUCTOR' AND entity_id = @instructor_id AND action = 'instructor_created')
+            OR (entity = 'APP_USER' AND entity_id = @student_user_id
+                AND action IN ('account_created', 'account_password_reset', 'account_unlocked'))
+            OR (entity = 'APP_USER' AND action = 'account_created'
+                AND entity_id = (SELECT user_id FROM APP_USER WHERE username = '{instructor_name}')));
+        ROLLBACK;
+    """)
+    if result.returncode or result.stdout.splitlines()[-1:] != ["6"]:
+        failures.append(f"sigil_app: all six account routines should work and audit their writes: {result.stderr.strip()!r}")
+    else:
+        print("ok   allowed  sigil_app: all six registrar account routines and their audit entries")
+    if root(f"SELECT COUNT(*) FROM APP_USER WHERE username IN ('{student_name}', '{instructor_name}');") != "0":
+        failures.append("Account writes escaped their caller transaction")
+
+    def rejected_call(sql, errno):
+        r = run(args, "sigil_app", pw["sigil_app"], f"START TRANSACTION; {sql}; ROLLBACK;")
+        if r.returncode and r.stderr.strip().startswith(f"ERROR {errno} (45000)") and \
+                r.stderr.strip().endswith("Account operation failed"):
+            print(f"ok   rejected {sql.split('(')[0]} ({errno})")
+        else:
+            failures.append(f"Expected a generic account error {errno} for {sql}, got {r.stderr.strip()!r}")
+
+    for target in (registrar_id, foreign_student):
+        rejected_call(f"CALL reset_account_password({registrar_id}, {target}, {hash_sql})", 51004)
+        rejected_call(f"CALL unlock_account({registrar_id}, {target})", 51004)
+    rejected_call(f"CALL create_student_account({registrar_id}, 'check_foreign', {hash_sql}, {foreign_profile})", 51004)
+    rejected_call(f"CALL unlock_account({local_student}, {local_student})", 51003)
+    rejected_call(f"CALL reset_account_password({registrar_id}, {local_student}, 'invalid')", 51000)
+    denied("sigil_app", "CALL account_registrar_scope(1, @university_id);")
+    denied("registrar1", f"CALL unlock_account({registrar_id}, {local_student});")
+    for column in ("user_id", "username", "role", "student_id", "instructor_id", "university_id"):
+        denied("sigil_app", f"UPDATE APP_USER SET {column} = {column} WHERE user_id = -1;")
+    for table, key in (("APP_USER", "user_id"), ("STUDENT", "student_id"), ("INSTRUCTOR", "instructor_id")):
+        denied("sigil_app", f"DELETE FROM {table} WHERE {key} = -1;")
+    for table, key in (("STUDENT", "student_id"), ("INSTRUCTOR", "instructor_id")):
+        for column in (key, "university_id", "email"):
+            denied("sigil_app", f"UPDATE {table} SET {column} = {column} WHERE {key} = -1;")
+    for user in ("registrar1", "student1", "instructor1"):
+        denied(user, "SELECT password_hash FROM APP_USER;")
+        denied(user, f"INSERT INTO APP_USER ({account_columns}) VALUES ('check_user', '', 'student', 1, NULL);")
+        denied(user, "UPDATE APP_USER SET password_hash = '' WHERE user_id = -1;")
+        denied(user, "INSERT INTO STUDENT (student_id, university_id, first_name, last_name, email, date_of_birth) "
+               "VALUES (-1, 1, 'Check', 'User', 'check@example.test', '2000-01-01');")
+        denied(user, "INSERT INTO INSTRUCTOR (university_id, first_name, last_name, email) "
+               "VALUES (1, 'Check', 'User', 'check@example.test');")
     allowed("sigil_app", "UPDATE DISCLOSURE_PROOF SET status = 'revoked' WHERE proof_id = -1;", label="sigil_app: revoke a proof")
     allowed("sigil_app", "UPDATE NOTIFICATION SET read_at = NOW(), sent_at = NULL, channel = NULL WHERE notification_id = -1;",
             label="sigil_app: mark notifications")
@@ -165,7 +249,6 @@ def main() -> None:
     denied("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash, supersedes_grade_id, change_reason) "
            "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash, grade_id, 'x' FROM GRADE WHERE FALSE;")
     denied("sigil_app", "DELETE FROM AUDIT_LOG WHERE audit_id = -1;")
-    denied("sigil_app", "UPDATE APP_USER SET password_hash = '' WHERE user_id = -1;")
     denied("sigil_app", "UPDATE DISCLOSURE_PROOF SET revoked_at = NULL WHERE proof_id = -1;")
     denied("sigil_app", "DROP TABLE GRADE;")
     denied("sigil_app", "DROP TABLE sessions;")

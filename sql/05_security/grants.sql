@@ -127,6 +127,12 @@ GRANT EXECUTE ON PROCEDURE sigil.submit_course_grades TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.review_correction TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.expire_proofs TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_student_account TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_instructor_account TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_student_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.create_instructor_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.reset_account_password TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.unlock_account TO role_app;
 GRANT EXECUTE ON FUNCTION sigil.is_proof_valid TO role_app;
 GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
 GRANT INSERT (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) ON sigil.GRADE TO role_app;
