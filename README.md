@@ -76,6 +76,7 @@ Demo share link for the verifier: `/verify#t=demo-token-1`.
 | `SIGNING_SECRET` | public demo value (development only) | Derives each university's Ed25519 key that signs Merkle checkpoints. `db:setup` and the app must use the same value. Required in production: 32 or more random characters, never the demo value. A database first loaded with the demo value keeps demo keys: after setting a real secret, reload it with `npm run db:setup -- --reset` (wipes data). |
 | `TRUST_PROXY` | 1 on Heroku, else 0 | Proxy hops to trust for the client IP used by the rate limits. Set it when the app runs behind your own proxy; without it the HTTPS-only session cookie is not sent behind a TLS-terminating proxy and sign-in fails. |
 | `DEMO_MODE` | `true` | One-click demo sign-in on the landing page. |
+| `PASSWORD_RESETS` | off while `DEMO_MODE` is on | `on` lets registrars reset passwords. Off on the public demo, because anyone can sign in as `registrar1` there. |
 | `SMTP_URL`, `MAIL_FROM` | unset | Email students when a grade is published or corrected. Without SMTP, notifications only appear in the app. |
 | `LOGIN_RATE_LIMIT` | `20` | Sign-in attempts per IP per 15 minutes (then HTTP 429). |
 | `LOCKOUT_THRESHOLD`, `LOCKOUT_MINUTES` | `5`, `15` | Wrong passwords in a row before an account locks (HTTP 423), and for how long. |

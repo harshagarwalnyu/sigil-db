@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { Router, type Request } from "express";
 import type { PoolConnection, ProcedureCallPacket, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
+import { config } from "../config.js";
 import { query, withActor } from "../db.js";
 import { asyncHandler, HttpError, parse } from "../http.js";
 
@@ -95,7 +96,11 @@ accountsRouter.get("/", asyncHandler(async (req, res) => {
     [universityId, universityId, cursor ?? null, cursor ?? null, q, q, limit + 1],
   );
   const page = accounts.slice(0, limit);
-  res.json({ accounts: page, nextCursor: accounts.length > limit ? page.at(-1)!.user_id : null });
+  res.json({
+    accounts: page,
+    nextCursor: accounts.length > limit ? page.at(-1)!.user_id : null,
+    resetsAllowed: config.passwordResets,
+  });
 }));
 
 const profiles = {
@@ -167,6 +172,8 @@ async function updateAccount(req: Request, hash?: string) {
 }
 
 accountsRouter.post("/:userId/password", asyncHandler(async (req, res) => {
+  registrar(req);
+  if (!config.passwordResets) throw new HttpError(403, "Password changes are turned off on the public demo.");
   const body = parse(PasswordBody, req.body ?? {});
   await updateAccount(req, await bcrypt.hash(body.password, 10));
   res.json({ ok: true });

@@ -25,6 +25,7 @@ interface Account {
 interface AccountPage {
   accounts: Account[];
   nextCursor: number | null;
+  resetsAllowed: boolean;
 }
 
 interface ProfilePage {
@@ -240,8 +241,11 @@ export function RegistrarAccounts() {
         </label>
       </div>
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
-        {({ accounts, nextCursor }) => (
+        {({ accounts, nextCursor, resetsAllowed }) => (
           <>
+            {!resetsAllowed && (
+              <p className="muted">Password changes are turned off on the public demo, so visitors cannot change the demo passwords.</p>
+            )}
             {accounts.length === 0 ? <p className="muted">No accounts match your search.</p> : (
               <DataTable caption="University accounts" columns={["Username", "Name", "Role", "Status", "Last sign-in", "Actions"]}>
                 {accounts.map((account) => (
@@ -252,7 +256,7 @@ export function RegistrarAccounts() {
                     <td>{account.locked ? "Locked" : "Active"}</td>
                     <td>{formatUtc(account.last_login_at)}</td>
                     <td className="table-actions">
-                      <button
+                      {resetsAllowed && <button
                         type="button"
                         className="btn-secondary"
                         disabled={disabled || reset !== null}
@@ -264,7 +268,7 @@ export function RegistrarAccounts() {
                         }}
                       >
                         Reset password
-                      </button>
+                      </button>}
                       {(account.locked !== 0 || account.failed_logins > 0) && (
                         <ConfirmButton
                           label="Unlock"

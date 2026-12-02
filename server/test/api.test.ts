@@ -5,6 +5,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { gradeCsvTemplate } from "../../client/src/pages/GradeCsvImport";
 import { createApp } from "../src/app.js";
+import { config } from "../src/config.js";
 import { pool, query } from "../src/db.js";
 import { deliverNotifications, expireProofs } from "../src/jobs.js";
 import { publishCheckpoint } from "../src/publish.js";
@@ -206,6 +207,32 @@ describe("registrar accounts", () => {
     profile: {
       create: { firstName: "Casey", lastName: "Lee", email: `${username}@example.test`, dateOfBirth: "2004-12-01" },
     },
+  });
+
+  // Resets are off by default in demo mode; these tests cover a deployment that turned them on.
+  const resetsDefault = config.passwordResets;
+  beforeAll(() => { config.passwordResets = true; });
+  afterAll(() => { config.passwordResets = resetsDefault; });
+
+  it("refuses every password change while the public demo has resets turned off", async () => {
+    expect(resetsDefault).toBe(process.env.PASSWORD_RESETS === "on" || process.env.DEMO_MODE === "false");
+    config.passwordResets = false;
+    try {
+      const registrar = await signIn("registrar1");
+      const before = await query<{ password_hash: string }>("SELECT password_hash FROM APP_USER WHERE username = 'student1'");
+      const [student] = await query<{ user_id: number }>("SELECT user_id FROM APP_USER WHERE username = 'student1'");
+      const [self] = await query<{ user_id: number }>("SELECT user_id FROM APP_USER WHERE username = 'registrar1'");
+      for (const id of [student!.user_id, self!.user_id]) {
+        const refused = await registrar.post(path + `/${id}/password`).send({ password }).expect(403);
+        expect(refused.body.error).toBe("Password changes are turned off on the public demo.");
+      }
+      expect(await query("SELECT password_hash FROM APP_USER WHERE username = 'student1'")).toEqual(before);
+      const listed = await registrar.get(path).expect(200);
+      expect(listed.body.resetsAllowed).toBe(false);
+      await signIn("student1");
+    } finally {
+      config.passwordResets = true;
+    }
   });
 
   it("creates a student profile and account, audits both, and signs in with the initial password", async () => {
