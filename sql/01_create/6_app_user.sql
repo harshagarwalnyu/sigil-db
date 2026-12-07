@@ -13,6 +13,8 @@ CREATE TABLE APP_USER (
     last_login_at DATETIME,
     failed_logins INT NOT NULL DEFAULT 0,   -- wrong passwords in a row; reset on success
     locked_until DATETIME,                  -- sign-in refused until then (account lockout)
+    disabled_at DATETIME NULL,
+    session_version INT UNSIGNED NOT NULL DEFAULT 0,
     FOREIGN KEY (student_id) REFERENCES STUDENT(student_id),
     FOREIGN KEY (instructor_id) REFERENCES INSTRUCTOR(instructor_id),
     FOREIGN KEY (university_id) REFERENCES UNIVERSITY(university_id),

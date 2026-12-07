@@ -199,6 +199,9 @@ def main() -> None:
     registrar_id = root("SELECT user_id FROM APP_USER WHERE username = 'registrar1';")
     local_student = root("SELECT user_id FROM APP_USER WHERE username = 'student1';")
     foreign_student = root("SELECT user_id FROM APP_USER WHERE username = 'student2';")
+    local_profile = root("SELECT student_id FROM APP_USER WHERE username = 'student1';")
+    local_instructor = root("SELECT instructor_id FROM APP_USER WHERE username = 'instructor1';")
+    foreign_instructor = root("SELECT instructor_id FROM APP_USER WHERE username = 'instructor2';")
     foreign_profile = root(
         "SELECT s.student_id FROM STUDENT s LEFT JOIN APP_USER a USING (student_id) "
         "WHERE s.university_id <> 1 AND a.user_id IS NULL ORDER BY s.student_id LIMIT 1;"
@@ -230,20 +233,32 @@ def main() -> None:
         UPDATE APP_USER SET failed_logins = 1 WHERE user_id = @student_user_id;
         CALL unlock_account({registrar_id}, @student_user_id);
         CALL reset_account_password({registrar_id}, @student_user_id, {hash_sql});
+        CALL update_student_profile({registrar_id}, @student_id, JSON_OBJECT('firstName', 'Edited'));
+        CALL update_instructor_profile({registrar_id}, @instructor_id, JSON_OBJECT('department', 'Math'));
+        CALL set_account_active({registrar_id}, @student_user_id, FALSE, 'Security check');
+        CALL set_account_active({registrar_id}, @student_user_id, TRUE, 'Security check');
+        CALL archive_student_profile({registrar_id}, @student_id, 'Security check');
+        CALL archive_instructor_profile({registrar_id}, @instructor_id, 'Security check');
+        SELECT COUNT(*) FROM APP_USER
+        WHERE username IN ('{student_name}', '{instructor_name}') AND disabled_at IS NOT NULL;
         SELECT COUNT(*) FROM AUDIT_LOG
         WHERE actor_user_id = {registrar_id} AND JSON_EXTRACT(detail, '$.universityId') = 1
-          AND ((entity = 'STUDENT' AND entity_id = @student_id AND action = 'student_created')
-            OR (entity = 'INSTRUCTOR' AND entity_id = @instructor_id AND action = 'instructor_created')
+          AND ((entity = 'STUDENT' AND entity_id = @student_id
+                AND action IN ('student_created', 'student_updated', 'student_archived'))
+            OR (entity = 'INSTRUCTOR' AND entity_id = @instructor_id
+                AND action IN ('instructor_created', 'instructor_updated', 'instructor_archived'))
             OR (entity = 'APP_USER' AND entity_id = @student_user_id
-                AND action IN ('account_created', 'account_password_reset', 'account_unlocked'))
-            OR (entity = 'APP_USER' AND action = 'account_created'
+                AND action IN ('account_created', 'account_password_reset', 'account_unlocked',
+                               'account_deactivated', 'account_reactivated'))
+            OR (entity = 'APP_USER' AND action IN ('account_created', 'account_deactivated')
                 AND entity_id = (SELECT user_id FROM APP_USER WHERE username = '{instructor_name}')));
         ROLLBACK;
     """)
-    if result.returncode or result.stdout.splitlines()[-1:] != ["6"]:
-        failures.append(f"sigil_app: all six account routines should work and audit their writes: {result.stderr.strip()!r}")
+    if result.returncode or result.stdout.splitlines()[-2:] != ["2", "14"]:
+        failures.append(f"sigil_app: profile and account routines should work and audit their writes: "
+                        f"{result.stderr.strip() or result.stdout.splitlines()[-2:]!r}")
     else:
-        print("ok   allowed  sigil_app: all six registrar account routines and their audit entries")
+        print("ok   allowed  sigil_app: registrar profile and account routines and their audit entries")
     if root(f"SELECT COUNT(*) FROM APP_USER WHERE username IN ('{student_name}', '{instructor_name}');") != "0":
         failures.append("Account writes escaped their caller transaction")
 
@@ -258,6 +273,21 @@ def main() -> None:
     for target in (registrar_id, foreign_student):
         rejected_call(f"CALL reset_account_password({registrar_id}, {target}, {hash_sql})", 51004)
         rejected_call(f"CALL unlock_account({registrar_id}, {target})", 51004)
+        rejected_call(f"CALL set_account_active({registrar_id}, {target}, FALSE, 'Security check')", 51004)
+        rejected_call(f"CALL set_account_active({registrar_id}, {target}, TRUE, 'Security check')", 51004)
+    for role, profile, local in (("student", foreign_profile, local_profile),
+                                 ("instructor", foreign_instructor, local_instructor)):
+        rejected_call(f"CALL update_{role}_profile({registrar_id}, {profile}, JSON_OBJECT('firstName', 'Other'))", 51004)
+        rejected_call(f"CALL archive_{role}_profile({registrar_id}, {profile}, 'Security check')", 51004)
+        rejected_call(f"CALL archive_{role}_profile({local_student}, {local}, 'Security check')", 51003)
+        denied("sigil_app", f"START TRANSACTION; UPDATE {role.upper()} SET archived_at = NOW() "
+               f"WHERE {role}_id = {local}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; UPDATE {role.upper()} SET first_name = 'Other' "
+               f"WHERE {role}_id = {local}; ROLLBACK;")
+    denied("sigil_app", f"START TRANSACTION; UPDATE APP_USER SET disabled_at = NOW() "
+           f"WHERE user_id = {local_student}; ROLLBACK;")
+    denied("sigil_app", f"START TRANSACTION; UPDATE APP_USER SET session_version = session_version + 1 "
+           f"WHERE user_id = {local_student}; ROLLBACK;")
     rejected_call(f"CALL create_student_account({registrar_id}, 'check_foreign', {hash_sql}, {foreign_profile})", 51004)
     rejected_call(f"CALL unlock_account({local_student}, {local_student})", 51003)
     rejected_call(f"CALL reset_account_password({registrar_id}, {local_student}, 'invalid')", 51000)

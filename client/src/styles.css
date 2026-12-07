@@ -773,3 +773,12 @@ legend { padding-inline: var(--s-1); font-weight: 700; }
   th, td { padding-inline: var(--s-3); }
   .table-wrap table { white-space: nowrap; }
 }
+.reason-dialog {
+  width: min(32rem, calc(100% - 2rem));
+  margin: auto;
+  color: inherit;
+}
+
+.reason-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}

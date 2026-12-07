@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
 import { ApiError, api } from "../api";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
+import { ReasonDialog } from "../components/ReasonDialog";
 import { StatusBanner } from "../components/StatusBanner";
 import { useAction } from "../components/useAction";
 import { formatUtc } from "../format";
@@ -18,6 +20,8 @@ interface Account {
   role: AccountRole;
   display_name: string;
   last_login_at: string | null;
+  disabled_at: string | null;
+  profile_archived_at: string | null;
   failed_logins: number;
   locked: number;
 }
@@ -170,6 +174,8 @@ function CreateAccount({ onChange }: { onChange: () => void }) {
 }
 
 export function RegistrarAccounts() {
+  const { userId } = useParams();
+  const [statusAccount, setStatusAccount] = useState<Account | null>(null);
   const [search, setSearch] = useState("");
   const [cursors, setCursors] = useState<number[]>([]);
   const [reset, setReset] = useState<Account | null>(null);
@@ -179,7 +185,8 @@ export function RegistrarAccounts() {
   const params = new URLSearchParams({ q: search.trim() });
   const cursor = cursors.at(-1);
   if (cursor !== undefined) params.set("cursor", String(cursor));
-  const { data, apiError, loading, refreshing, reload } = useApi<AccountPage>(`${accountsPath}?${params}`);
+  const { data, apiError, loading, refreshing, reload } = useApi<AccountPage | { account: Account }>(userId ? `${accountsPath}/${userId}` : `${accountsPath}?${params}`);
+  const page = data && ("account" in data ? { accounts: [data.account], nextCursor: null } : data);
   const disabled = action.busy || refreshing;
 
   useEffect(() => {
@@ -215,10 +222,18 @@ export function RegistrarAccounts() {
     if (saved) reload();
   }
 
+  async function reactivate(account: Account) {
+    const saved = await action.run(
+      () => api(`${accountsPath}/${account.user_id}/reactivate`, { method: "POST", body: {} }),
+      `Reactivated ${account.username}.`,
+    );
+    if (saved) reload();
+  }
+
   return (
     <section className="stack">
       <PageHeader title="Accounts" subtitle="Manage student and instructor accounts at your university." />
-      <CreateAccount onChange={() => { setCursors([]); reload(); }} />
+      {userId ? <Link to={accountsPath}>All accounts</Link> : <CreateAccount onChange={() => { setCursors([]); reload(); }} />}
       {action.done && <StatusBanner kind="success" onDismiss={action.clear}>{action.done}</StatusBanner>}
       {!reset && action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
       {reset && (
@@ -233,13 +248,25 @@ export function RegistrarAccounts() {
           </div>
         </form>
       )}
-      <div className="toolbar">
-        <label>
-          Search accounts by name or username
-          <input type="search" value={search} maxLength={201} onChange={(event) => { setSearch(event.target.value); setCursors([]); }} />
-        </label>
-      </div>
-      <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
+      {statusAccount && (
+        <ReasonDialog
+          title={`Deactivate ${statusAccount.username}`}
+          message="Turn off this account and end the user's sessions?"
+          confirmLabel="Deactivate account"
+          path={`${accountsPath}/${statusAccount.user_id}/deactivate`}
+          onCancel={() => setStatusAccount(null)}
+          onSuccess={() => { setStatusAccount(null); reload(); }}
+        />
+      )}
+      {!userId && (
+        <div className="toolbar">
+          <label>
+            Search accounts by name or username
+            <input type="search" value={search} maxLength={201} onChange={(event) => { setSearch(event.target.value); setCursors([]); }} />
+          </label>
+        </div>
+      )}
+      <PageState loading={loading} error={apiError} data={page} onRetry={reload}>
         {({ accounts, nextCursor }) => (
           <>
             {accounts.length === 0 ? <p className="muted">No accounts match your search.</p> : (
@@ -249,10 +276,23 @@ export function RegistrarAccounts() {
                     <th scope="row">{account.username}</th>
                     <td>{account.display_name || "—"}</td>
                     <td>{account.role === "student" ? "Student" : "Instructor"}</td>
-                    <td>{account.locked ? "Locked" : "Active"}</td>
+                    <td>{account.disabled_at ? "Deactivated" : account.locked ? "Locked" : "Active"}</td>
                     <td>{formatUtc(account.last_login_at)}</td>
                     <td className="table-actions">
-                      <button
+                      {account.profile_archived_at && <span className="muted">Profile archived</span>}
+                      {account.disabled_at && !account.profile_archived_at && (
+                        <ConfirmButton label="Reactivate" confirmLabel="Reactivate account"
+                          question={`Allow ${account.username} to sign in again?`}
+                          onConfirm={() => reactivate(account)} disabled={disabled || reset !== null} />
+                      )}
+                      {!account.disabled_at && (
+                        <button type="button" className="btn-secondary" disabled={disabled || reset !== null}
+                          aria-label={`Deactivate ${account.username}`}
+                          onClick={() => { action.clear(); setStatusAccount(account); }}>
+                          Deactivate
+                        </button>
+                      )}
+                      {!account.disabled_at && <button
                         type="button"
                         className="btn-secondary"
                         disabled={disabled || reset !== null}
@@ -264,8 +304,8 @@ export function RegistrarAccounts() {
                         }}
                       >
                         Reset password
-                      </button>
-                      {(account.locked !== 0 || account.failed_logins > 0) && (
+                      </button>}
+                      {!account.disabled_at && (account.locked !== 0 || account.failed_logins > 0) && (
                         <ConfirmButton
                           label="Unlock"
                           confirmLabel="Unlock account"
@@ -279,7 +319,7 @@ export function RegistrarAccounts() {
                 ))}
               </DataTable>
             )}
-            {(cursors.length > 0 || nextCursor !== null) && (
+            {!userId && (cursors.length > 0 || nextCursor !== null) && (
               <div className="form-actions">
                 <button type="button" className="btn-secondary" disabled={cursors.length === 0} onClick={() => setCursors(cursors.slice(0, -1))}>
                   Previous page

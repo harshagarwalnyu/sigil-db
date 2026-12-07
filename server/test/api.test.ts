@@ -1098,3 +1098,203 @@ describe("registrar courses", () => {
     }
   });
 });
+
+describe("registrar people and account lifecycle", () => {
+  const base = "/api/registrar";
+  const accounts = base + "/accounts";
+  const courses = base + "/courses";
+  const reason = { reason: "The profile is no longer in use." };
+  const password = "profile-test-password";
+  const course = {
+    instructorId: 1, courseCode: "PEOPLE-TEST", title: "Profile test", creditHours: 3,
+    term: "Fall 2090", section: "001", submissionDeadline: null,
+  };
+
+  async function createPerson(registrar: Awaited<ReturnType<typeof signIn>>, role: "student" | "instructor", username: string) {
+    const created = await registrar.post(accounts).send({
+      role, username, password,
+      profile: { create: {
+        firstName: "Morgan", lastName: "Profile", email: `${username}@example.test`,
+        ...(role === "student" ? { dateOfBirth: "2001-02-03" } : {}),
+      } },
+    }).expect(201);
+    const userId = Number(created.body.userId);
+    const [linked] = await query<{ id: number }>(`SELECT ${role}_id AS id FROM APP_USER WHERE user_id = ?`, [userId]);
+    return { userId, id: linked!.id, path: `${base}/${role}s/${linked!.id}` };
+  }
+
+  it("registrar edits scoped profiles and archives them only when academic obligations allow it", async () => {
+    const registrar = await signIn("registrar1");
+    const student = await createPerson(registrar, "student", "people_student");
+    const instructor = await createPerson(registrar, "instructor", "people_instructor");
+    await registrar.patch(student.path).send({}).expect(400);
+    await registrar.patch(student.path).send({ dateOfBirth: "2099-01-01" }).expect(400);
+    await registrar.patch(student.path).send({ firstName: "Riley", universityId: 2 }).expect(400);
+    await registrar.patch(student.path).send({
+      firstName: "Riley", lastName: "Test", email: "riley.people@example.test", dateOfBirth: "2002-03-04", netid: "rp7310",
+    }).expect(200);
+    await registrar.patch(instructor.path).send({ firstName: "Avery", lastName: "Test", email: null, department: "Math" }).expect(200);
+
+    const found = await registrar.get(base + "/students").query({ q: "rp7310" }).expect(200);
+    expect(found.body.students).toMatchObject([{ id: student.id, first_name: "Riley", user_id: student.userId }]);
+    const details = await registrar.get(student.path).expect(200);
+    expect(details.body.profile).toMatchObject({ date_of_birth: "2002-03-04", email: "riley.people@example.test" });
+    const staff = await registrar.get(base + "/instructors").query({ q: "Math" }).expect(200);
+    expect(staff.body.instructors).toContainEqual(expect.objectContaining({ id: instructor.id, email: null, department: "Math" }));
+
+    const { body: { courseId } } = await registrar.post(courses).send({ ...course, instructorId: instructor.id }).expect(201);
+    const enrollment = `${courses}/${courseId}/enrollments`;
+    await registrar.post(enrollment).send({ studentId: student.id }).expect(201);
+    await registrar.post(student.path + "/archive").send({ reason: " " }).expect(400);
+    await registrar.post(student.path + "/archive").send(reason).expect(409);
+    await registrar.post(instructor.path + "/archive").send(reason).expect(409);
+
+    const teacher = await signIn("people_instructor", password);
+    await teacher.post(`/api/instructor/courses/${courseId}/submit`).send({
+      grades: [{ student_id: student.id, letter_grade: "A" }],
+    }).expect(200);
+    const { body: { terms } } = await registrar.get(base + "/publish").expect(200);
+    const term = terms.find((row: { term: string }) => row.term === course.term);
+    await registrar.post(base + "/publish").send({
+      term: course.term, expected_count: Number(term.unpublished), expected_version: Number(term.latest_version) + 1,
+    }).expect(201);
+    const learner = await signIn("people_student", password);
+    const transcript = await learner.get("/api/student/transcript").expect(200);
+    expect(transcript.body.transcript).toMatchObject([{ course_id: courseId, letter_grade: "A", grade_status: "Sealed" }]);
+    const gradeId = transcript.body.transcript[0].grade_id as number;
+    const proof = await learner.post("/api/student/proofs").send({
+      grade_ids: [gradeId], organization_name: "Acme", contact_email: "hr@acme.test", expires_in_days: 7,
+    }).expect(201);
+
+    await registrar.post(student.path + "/archive").send(reason).expect(200);
+    await registrar.post(student.path + "/archive").send(reason).expect(200);
+    await registrar.post(`${courses}/${courseId}/archive`).send(reason).expect(200);
+    await registrar.post(instructor.path + "/archive").send(reason).expect(200);
+    await registrar.patch(student.path).send({ firstName: "Other" }).expect(409);
+    const lookup = await request(app).post("/api/public/proofs/lookup").send({ token: proof.body.token }).expect(200);
+    expect(lookup.body.proof.status).toBe("Valid");
+    expect(lookup.body.grades).toMatchObject([{ grade_id: gradeId }]);
+    const ledger = await registrar.get(base + "/ledger").query({ q: course.courseCode }).expect(200);
+    expect(ledger.body.rows).toMatchObject([{ grade_id: gradeId, letter_grade: "A" }]);
+
+    const hidden = await registrar.get(base + "/students").query({ q: "rp7310" }).expect(200);
+    expect(hidden.body.students).toEqual([]);
+    const archived = await registrar.get(base + "/students").query({ q: "rp7310", includeArchived: true }).expect(200);
+    expect(archived.body.students).toMatchObject([{ id: student.id, archived_at: expect.any(String) }]);
+    for (const person of [student, instructor]) {
+      const account = await registrar.get(`${accounts}/${person.userId}`).expect(200);
+      expect(account.body.account.disabled_at).toBeTruthy();
+      expect(account.body.account.profile_archived_at).toBeTruthy();
+    }
+    const events = await query(
+      `SELECT action, detail FROM AUDIT_LOG
+       WHERE (entity = 'STUDENT' AND entity_id = ?)
+          OR (entity = 'APP_USER' AND entity_id = ? AND action IN ('account_created', 'account_deactivated'))
+       ORDER BY audit_id`,
+      [student.id, student.userId],
+    );
+    expect(events).toMatchObject([
+      { action: "student_created" }, { action: "account_created" },
+      { action: "student_updated", detail: { universityId: 1 } },
+      { action: "student_archived", detail: { universityId: 1, ...reason } },
+      { action: "account_deactivated", detail: { universityId: 1, ...reason } },
+    ]);
+  });
+
+  it("refuses new accounts, enrollments, and assignments for archived profiles", async () => {
+    const registrar = await signIn("registrar1");
+    const { body: { user: { userId: actorId } } } = await registrar.get("/api/auth/me").expect(200);
+    const db = await pool.getConnection();
+    let studentId: number;
+    let instructorId: number;
+    try {
+      await db.query("CALL create_student_profile(?, ?, ?, ?, ?, ?, @student)", [actorId, "Sam", "Archive", "sam.archive@example.test", "2000-01-01", null]);
+      await db.query("CALL create_instructor_profile(?, ?, ?, ?, @instructor)", [actorId, "Sam", "Archive", "staff.archive@example.test"]);
+      const [rows] = await db.query<import("mysql2/promise").RowDataPacket[]>("SELECT @student AS studentId, @instructor AS instructorId");
+      ({ studentId, instructorId } = rows[0] as { studentId: number; instructorId: number });
+    } finally {
+      db.release();
+    }
+    const { body: { courseId } } = await registrar.post(courses).send({ ...course, courseCode: "PEOPLE-NO-ENROLL" }).expect(201);
+    const enrollment = `${courses}/${courseId}/enrollments`;
+    await registrar.post(enrollment).send({ studentId }).expect(201);
+    await registrar.post(`${enrollment}/${studentId}/drop`).send(reason).expect(200);
+    await registrar.post(`${base}/students/${studentId}/archive`).send(reason).expect(200);
+    await registrar.post(`${base}/instructors/${instructorId}/archive`).send(reason).expect(200);
+
+    for (const [role, id] of [["student", studentId], ["instructor", instructorId]] as const) {
+      await registrar.post(accounts).send({ role, username: `archived_${role}`, password, profile: { id } }).expect(409);
+      const picker = await registrar.get(accounts + "/profiles").query({ role, q: String(id) }).expect(200);
+      expect(picker.body.profiles).toEqual([]);
+    }
+    await registrar.post(enrollment).send({ studentId }).expect(409);
+    await registrar.post(courses).send({ ...course, instructorId }).expect(409);
+    await expect(query("UPDATE ENROLLMENT SET dropped_at = NULL WHERE student_id = ? AND course_id = ?", [studentId, courseId]))
+      .rejects.toThrow(/student is archived/);
+    await expect(query("INSERT INTO COURSE (instructor_id, course_code, title, credit_hours, term) VALUES (?, ?, ?, ?, ?)",
+      [instructorId, "PEOPLE-DB", "Profile check", 3, "Fall 2090"])).rejects.toThrow(/instructor is archived/);
+  });
+
+  it("returns the wrong-password 401 for a deactivated account and ends existing sessions", async () => {
+    const registrar = await signIn("registrar1");
+    const username = "people_deactivate";
+    const { userId } = await createPerson(registrar, "student", username);
+    const session = await signIn(username, password);
+    const oldSession = await signIn(username, password);
+    const login = (password: string) => request(app).post("/api/auth/login").send({ username, password }).expect(401);
+    const wrong = await login("wrong password");
+    await registrar.post(`${accounts}/${userId}/deactivate`).send({}).expect(400);
+    await registrar.post(`${accounts}/${userId}/deactivate`).send(reason).expect(200);
+    await registrar.post(`${accounts}/${userId}/deactivate`).send(reason).expect(200);
+    const disabled = await login(password);
+    expect(disabled.body.error).toBe(wrong.body.error);
+    expect((await session.get("/api/auth/me").expect(200)).body.user).toBeNull();
+    await session.get("/api/student/transcript").expect(401);
+    await registrar.post(`${accounts}/${userId}/reactivate`).send({}).expect(200);
+    expect((await oldSession.get("/api/auth/me").expect(200)).body.user).toBeNull();
+    await signIn(username, password);
+    const events = await query(
+      "SELECT action FROM AUDIT_LOG WHERE entity = 'APP_USER' AND entity_id = ? AND action IN ('account_deactivated', 'account_reactivated') ORDER BY audit_id",
+      [userId],
+    );
+    expect(events).toEqual([{ action: "account_deactivated" }, { action: "account_reactivated" }]);
+  });
+
+  it("refuses reactivation when the linked profile is archived", async () => {
+    const registrar = await signIn("registrar1");
+    const person = await createPerson(registrar, "student", "people_archived_login");
+    await registrar.post(person.path + "/archive").send(reason).expect(200);
+    await registrar.post(`${accounts}/${person.userId}/reactivate`).send({}).expect(409);
+    await request(app).post("/api/auth/login").send({ username: "people_archived_login", password }).expect(401);
+  });
+
+  it("returns the same 404 for missing and cross-university profiles and excludes registrar accounts", async () => {
+    const registrar = await signIn("registrar1");
+    for (const directory of ["students", "instructors"]) {
+      const missing = await registrar.get(`${base}/${directory}/2147483647`).expect(404);
+      const foreign = await registrar.get(`${base}/${directory}/2`).expect(404);
+      expect(foreign.body.error).toBe(missing.body.error);
+      await registrar.patch(`${base}/${directory}/2`).send({ firstName: "Foreign" }).expect(404);
+      await registrar.post(`${base}/${directory}/2/archive`).send(reason).expect(404);
+    }
+    const [foreign] = await query<{ user_id: number }>("SELECT user_id FROM APP_USER WHERE username = ?", ["student2"]);
+    const [actor] = await query<{ user_id: number }>("SELECT user_id FROM APP_USER WHERE username = ?", ["registrar1"]);
+    for (const id of [foreign!.user_id, actor!.user_id]) {
+      await registrar.get(`${accounts}/${id}`).expect(404);
+      await registrar.post(`${accounts}/${id}/deactivate`).send(reason).expect(404);
+      await registrar.post(`${accounts}/${id}/reactivate`).send(reason).expect(404);
+    }
+  });
+
+  it("returns 403 for student and instructor access to registrar people and account actions", async () => {
+    for (const username of ["student1", "instructor1"]) {
+      const agent = await signIn(username);
+      for (const directory of ["students", "instructors"]) {
+        await agent.get(`${base}/${directory}`).expect(403);
+        await agent.patch(`${base}/${directory}/1`).send({ firstName: "Other" }).expect(403);
+        await agent.post(`${base}/${directory}/1/archive`).send(reason).expect(403);
+      }
+      await agent.post(accounts + "/1/deactivate").send(reason).expect(403);
+    }
+  });
+});

@@ -26,7 +26,7 @@ BEGIN
     ROLLBACK;
     SET v_errno = CASE
         WHEN p_errno = 1062 THEN 51009
-        WHEN p_errno IN (51003, 51004, 51009) THEN p_errno
+        WHEN p_errno IN (1205, 1213, 51003, 51004, 51009, 51010, 51011, 51012, 51013) THEN p_errno
         ELSE 51000
     END;
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = v_errno;
@@ -38,7 +38,7 @@ SQL SECURITY DEFINER
 BEGIN
     SET p_university_id = NULL;
     SELECT university_id INTO p_university_id FROM APP_USER
-    WHERE user_id = p_actor_user_id AND role = 'registrar' FOR SHARE;
+    WHERE user_id = p_actor_user_id AND role = 'registrar' AND disabled_at IS NULL FOR SHARE;
     IF p_university_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51003;
     END IF;
@@ -72,6 +72,9 @@ BEGIN
     IF p_needs_unlock IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51004;
     END IF;
+    IF EXISTS (SELECT 1 FROM APP_USER WHERE user_id = p_target_user_id AND disabled_at IS NOT NULL FOR UPDATE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51010;
+    END IF;
 END$$
 
 DROP PROCEDURE IF EXISTS create_student_account$$
@@ -99,6 +102,10 @@ BEGIN
     WHERE student_id = p_student_id AND university_id = v_university_id FOR UPDATE;
     IF v_profile_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51004;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM STUDENT WHERE student_id = v_profile_id AND archived_at IS NOT NULL FOR UPDATE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51011;
     END IF;
 
     INSERT INTO APP_USER (username, password_hash, role, student_id)
@@ -177,6 +184,10 @@ BEGIN
     WHERE instructor_id = p_instructor_id AND university_id = v_university_id FOR UPDATE;
     IF v_profile_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51004;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM INSTRUCTOR WHERE instructor_id = v_profile_id AND archived_at IS NOT NULL FOR UPDATE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Account operation failed', MYSQL_ERRNO = 51011;
     END IF;
 
     INSERT INTO APP_USER (username, password_hash, role, instructor_id)

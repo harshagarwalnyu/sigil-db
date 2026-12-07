@@ -12,16 +12,24 @@ DROP PROCEDURE IF EXISTS submit_original_grade;
 DROP PROCEDURE IF EXISTS submit_course_grades;
 DROP PROCEDURE IF EXISTS review_correction;
 DELIMITER $$
-CREATE PROCEDURE check_enrollment_open(IN p_student INT, IN p_course INT)
+CREATE PROCEDURE check_enrollment_open(IN p_student INT, IN p_course INT, IN p_new_enrollment BOOLEAN)
 BEGIN
     DECLARE v_instructor INT DEFAULT NULL;
     DECLARE v_archived DATETIME;
     DECLARE v_deadline DATETIME;
+    DECLARE v_student_archived DATETIME;
+    DECLARE v_student_university INT;
+    DECLARE v_instructor_university INT;
     SELECT instructor_id, archived_at, submission_deadline INTO v_instructor, v_archived, v_deadline
     FROM COURSE WHERE course_id=p_course FOR UPDATE;
-    IF NOT EXISTS (SELECT 1 FROM STUDENT s JOIN INSTRUCTOR i ON i.university_id=s.university_id
-          WHERE s.student_id=p_student AND i.instructor_id=v_instructor) THEN
+    SELECT university_id, archived_at INTO v_student_university, v_student_archived
+    FROM STUDENT WHERE student_id = p_student FOR SHARE;
+    SELECT university_id INTO v_instructor_university FROM INSTRUCTOR WHERE instructor_id = v_instructor FOR SHARE;
+    IF v_student_university IS NULL OR NOT (v_student_university <=> v_instructor_university) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Enrollment requires the same university';
+    END IF;
+    IF p_new_enrollment AND v_student_archived IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='This student is archived';
     END IF;
     IF v_archived IS NOT NULL OR (v_deadline IS NOT NULL AND NOW()>v_deadline) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='This course is closed';
@@ -34,14 +42,14 @@ END$$
 CREATE TRIGGER enrollment_before_insert BEFORE INSERT ON ENROLLMENT
 FOR EACH ROW
 BEGIN
-    CALL check_enrollment_open(NEW.student_id, NEW.course_id);
+    CALL check_enrollment_open(NEW.student_id, NEW.course_id, TRUE);
 END$$
 
 CREATE TRIGGER enrollment_before_update BEFORE UPDATE ON ENROLLMENT
 FOR EACH ROW
 BEGIN
     IF (OLD.dropped_at IS NULL) <> (NEW.dropped_at IS NULL) THEN
-        CALL check_enrollment_open(NEW.student_id, NEW.course_id);
+        CALL check_enrollment_open(NEW.student_id, NEW.course_id, NEW.dropped_at IS NULL);
         IF NEW.dropped_at IS NOT NULL AND EXISTS (
             SELECT 1 FROM GRADE_DRAFT WHERE student_id=NEW.student_id AND course_id=NEW.course_id FOR SHARE
         ) THEN
@@ -52,7 +60,7 @@ END$$
 
 CREATE PROCEDURE check_grade_draft(IN p_student INT, IN p_course INT)
 BEGIN
-    CALL check_enrollment_open(p_student, p_course);
+    CALL check_enrollment_open(p_student, p_course, FALSE);
     IF NOT EXISTS (SELECT 1 FROM ENROLLMENT
         WHERE student_id=p_student AND course_id=p_course AND dropped_at IS NULL FOR SHARE
     ) THEN

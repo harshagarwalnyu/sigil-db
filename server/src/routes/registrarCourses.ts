@@ -96,13 +96,16 @@ async function scopedCourse(universityId: number, courseId: number, db?: PoolCon
   return rows[0]!;
 }
 
-async function lockProfile(db: PoolConnection, role: keyof typeof profiles, universityId: number, profileId: number) {
+async function lockProfile(db: PoolConnection, role: keyof typeof profiles, universityId: number, profileId: number, requireActive = true) {
   const { table, key } = profiles[role];
   const [rows] = await db.query<RowDataPacket[]>(
-    `SELECT ${key} FROM ${table} WHERE ${key} = ? AND university_id = ? FOR UPDATE`,
+    `SELECT archived_at FROM ${table} WHERE ${key} = ? AND university_id = ? FOR UPDATE`,
     [profileId, universityId],
   );
   if (!rows.length) throw new HttpError(404, role === "student" ? "Student not found." : "Instructor not found.");
+  if (requireActive && rows[0]!.archived_at !== null) {
+    throw new HttpError(409, role === "student" ? "This student is archived." : "This instructor is archived.");
+  }
 }
 
 async function dbDeadline(db: PoolConnection, input: string | null) {
@@ -147,7 +150,7 @@ coursesRouter.get("/profiles", asyncHandler(async (req, res) => {
   const { table, key } = profiles[role];
   const rows = await query(
     `SELECT p.${key} AS id, CONCAT_WS(' ', p.first_name, p.last_name) AS name, p.email
-     FROM ${table} p WHERE p.university_id = ?
+     FROM ${table} p WHERE p.university_id = ? AND p.archived_at IS NULL
        AND (INSTR(CONCAT_WS(' ', p.first_name, p.last_name), ?) > 0 OR INSTR(p.email, ?) > 0
             OR CAST(p.${key} AS CHAR) = ?)
      ORDER BY p.last_name, p.first_name, p.${key} LIMIT 101`,
@@ -295,7 +298,7 @@ coursesRouter.post("/:courseId/enrollments/:studentId/drop", asyncHandler(async 
   const { reason } = parse(ReasonBody, req.body ?? {});
   await courseWrite(req, async (db, { userId, universityId }) => {
     const course = await scopedCourse(universityId, courseId, db);
-    await lockProfile(db, "student", universityId, studentId);
+    await lockProfile(db, "student", universityId, studentId, false);
     const enrollment = await lockEnrollment(db, courseId, studentId);
     if (!enrollment) throw new HttpError(404, "Enrollment not found.");
     if (enrollment.dropped_at !== null) return;

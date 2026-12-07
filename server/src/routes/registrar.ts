@@ -8,11 +8,13 @@ import { clearRegistryCache } from "./public.js";
 import { asyncHandler, parse } from "../http.js";
 import { accountsRouter } from "./registrarAccounts.js";
 import { coursesRouter } from "./registrarCourses.js";
+import { peopleRouter } from "./registrarPeople.js";
 
 export const registrarRouter = Router();
 registrarRouter.use(requireRole("registrar"));
 registrarRouter.use("/accounts", accountsRouter);
 registrarRouter.use("/courses", coursesRouter);
+registrarRouter.use(peopleRouter);
 
 // Screen 9: dashboard. Unpublished grades per term and pending correction requests.
 registrarRouter.get(

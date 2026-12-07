@@ -119,7 +119,7 @@ publicRouter.get(
     }
     const accounts = await query<{ role: string; username: string }>(
       `SELECT role, username FROM APP_USER
-       WHERE username IN ('student1', 'instructor1', 'registrar1')
+       WHERE disabled_at IS NULL AND username IN ('student1', 'instructor1', 'registrar1')
        ORDER BY FIELD(role, 'student', 'instructor', 'registrar')`,
     );
     res.json({ enabled: accounts.length > 0, accounts });

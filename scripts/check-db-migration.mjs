@@ -8,9 +8,9 @@ async function snapshot(db) {
   const [columns] = await db.query(
     `SELECT TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA
      FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?)
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?, ?, ?)
      ORDER BY TABLE_NAME, ORDINAL_POSITION`,
-    ["COURSE", "ENROLLMENT"],
+    ["COURSE", "ENROLLMENT", "STUDENT", "INSTRUCTOR", "APP_USER"],
   );
   const [triggers] = await db.query(
     `SELECT TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_TIMING, ACTION_STATEMENT
@@ -19,26 +19,34 @@ async function snapshot(db) {
   const [keys] = await db.query(
     `SELECT TABLE_NAME, CONSTRAINT_NAME, COLUMN_NAME, ORDINAL_POSITION, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
      FROM information_schema.KEY_COLUMN_USAGE
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?)
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?, ?, ?)
      ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION`,
-    ["COURSE", "ENROLLMENT"],
+    ["COURSE", "ENROLLMENT", "STUDENT", "INSTRUCTOR", "APP_USER"],
   );
   const [routines] = await db.query(
     `SELECT ROUTINE_NAME, ROUTINE_TYPE, ROUTINE_DEFINITION
      FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() ORDER BY ROUTINE_NAME`,
+  );
+  const [uniqueIndexes] = await db.query(
+    `SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?) AND NON_UNIQUE = 0
+     ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`,
+    ["STUDENT", "INSTRUCTOR", "APP_USER"],
   );
   const [views] = await db.query(
     `SELECT TABLE_NAME, VIEW_DEFINITION FROM information_schema.VIEWS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?) ORDER BY TABLE_NAME`,
     ["COURSE_CONTEXT", "my_roster"],
   );
-  return { columns, keys, triggers, routines, views: views.map(({ TABLE_NAME, VIEW_DEFINITION }) =>
+  return { columns, keys, uniqueIndexes, triggers, routines, views: views.map(({ TABLE_NAME, VIEW_DEFINITION }) =>
     [TABLE_NAME, VIEW_DEFINITION.replaceAll(`\`${db.config.database}\`.`, "")]) };
 }
 
 function data(db) {
   return db.query(
-    `SELECT (SELECT COUNT(*) FROM COURSE) AS courses, (SELECT COUNT(*) FROM ENROLLMENT) AS enrollments,
+    `SELECT (SELECT COUNT(*) FROM STUDENT) AS students, (SELECT COUNT(*) FROM INSTRUCTOR) AS instructors,
+            (SELECT COUNT(*) FROM APP_USER) AS accounts, (SELECT COUNT(*) FROM COURSE) AS courses, (SELECT COUNT(*) FROM ENROLLMENT) AS enrollments,
             (SELECT COUNT(*) FROM GRADE) AS grades, (SELECT COUNT(*) FROM AUDIT_LOG) AS audit_entries`,
   ).then(([rows]) => rows);
 }
@@ -58,7 +66,9 @@ async function check(previousRoot) {
     const [[{ count }]] = await oldDb.query(
       `SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
        AND ((TABLE_NAME = 'COURSE' AND COLUMN_NAME = 'archived_at')
-         OR (TABLE_NAME = 'ENROLLMENT' AND COLUMN_NAME = 'dropped_at'))`,
+         OR (TABLE_NAME = 'ENROLLMENT' AND COLUMN_NAME = 'dropped_at')
+         OR (TABLE_NAME IN ('STUDENT', 'INSTRUCTOR') AND COLUMN_NAME = 'archived_at')
+         OR (TABLE_NAME = 'APP_USER' AND COLUMN_NAME IN ('disabled_at', 'session_version')))`,
     );
     assert.equal(count, 0, "The fixture must use the schema before the migration");
     await migrateDatabase(old);

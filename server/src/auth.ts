@@ -25,6 +25,8 @@ declare module "express-session" {
     user?: SessionUser;
     // Fingerprint of the password hash at sign-in: a password reset ends older sessions.
     pwTag?: string;
+    // Deactivation advances the version so old sessions stay closed after reactivation.
+    accountVersion?: number;
   }
 }
 
@@ -34,6 +36,7 @@ interface AppUserRow {
   user_id: number;
   username: string;
   password_hash: string;
+  session_version: number;
   role: Role;
   student_id: number | null;
   instructor_id: number | null;
@@ -48,12 +51,12 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-account", 10);
 // Route guards. The role always comes from the server-side session, never from
 // the browser, so a student can't call instructor or registrar endpoints.
 // Each request also re-reads the account: if it was removed, its role or scope
-// changed, or its password was reset since sign-in, the session ends (401).
+// changed, or it was deactivated or its password was reset, the session ends (401).
 async function currentUser(req: Request): Promise<SessionUser> {
   const user = req.session.user;
   if (!user) throw new HttpError(401, "Sign in to continue");
-  const [row] = await query<Pick<AppUserRow, "role" | "student_id" | "instructor_id" | "university_id" | "password_hash">>(
-    "SELECT role, student_id, instructor_id, university_id, password_hash FROM APP_USER WHERE user_id = ?",
+  const [row] = await query<Pick<AppUserRow, "role" | "student_id" | "instructor_id" | "university_id" | "password_hash" | "session_version">>(
+    "SELECT role, student_id, instructor_id, university_id, password_hash, session_version FROM APP_USER WHERE user_id = ? AND disabled_at IS NULL",
     [user.userId],
   );
   const same =
@@ -62,7 +65,8 @@ async function currentUser(req: Request): Promise<SessionUser> {
     row.student_id === user.studentId &&
     row.instructor_id === user.instructorId &&
     row.university_id === user.universityId &&
-    req.session.pwTag === pwTag(row.password_hash);
+    req.session.pwTag === pwTag(row.password_hash) &&
+    (req.session.accountVersion ?? 0) === row.session_version;
   if (!same) {
     await new Promise<void>((resolve) => req.session.destroy(() => resolve()));
     throw new HttpError(401, "Your account changed. Sign in again.");
@@ -161,13 +165,13 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       if (Buffer.byteLength(password, "utf8") > 72) throw new HttpError(401, "Wrong username or password");
 
       const [row] = await query<AppUserRow & { lock_seconds: number | null }>(
-        `SELECT a.user_id, a.username, a.password_hash, a.role, a.student_id, a.instructor_id, a.university_id,
+        `SELECT a.user_id, a.username, a.password_hash, a.role, a.student_id, a.instructor_id, a.university_id, a.session_version,
                 COALESCE(CONCAT(s.first_name, ' ', s.last_name), NULLIF(CONCAT_WS(' ', i.first_name, i.last_name), '')) AS display_name,
                 IF(a.locked_until > NOW(), TIMESTAMPDIFF(SECOND, NOW(), a.locked_until) + 1, NULL) AS lock_seconds
          FROM APP_USER a
          LEFT JOIN STUDENT s ON s.student_id = a.student_id
          LEFT JOIN INSTRUCTOR i ON i.instructor_id = a.instructor_id
-         WHERE a.username = ?`,
+         WHERE a.username = ? AND a.disabled_at IS NULL`,
         [username],
       );
       // Account lockout is checked before bcrypt, so a locked account costs no hashing.
@@ -188,13 +192,14 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
              SET locked_until = IF(failed_logins + 1 >= ?, NOW() + INTERVAL ? MINUTE, locked_until),
                  failed_logins = IF(failed_logins + 1 >= ?, 0, failed_logins + 1)
              WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY)
+               AND disabled_at IS NULL AND session_version = ?
                AND (locked_until IS NULL OR locked_until <= NOW())`,
-            [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id, row.password_hash],
+            [config.lockoutThreshold, config.lockoutMinutes, config.lockoutThreshold, row.user_id, row.password_hash, row.session_version],
           );
           if (missed.affectedRows === 0) throw new HttpError(401, "Wrong username or password");
           const [now] = await query<{ locked: number }>(
-            "SELECT locked_until > NOW() AS locked FROM APP_USER WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY)",
-            [row.user_id, row.password_hash],
+            "SELECT locked_until > NOW() AS locked FROM APP_USER WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY) AND disabled_at IS NULL AND session_version = ?",
+            [row.user_id, row.password_hash, row.session_version],
           );
           if (!now) throw new HttpError(401, "Wrong username or password");
           await audit(null, now?.locked ? "login_locked" : "login_failed", "APP_USER", row.user_id);
@@ -219,8 +224,9 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       const [cleared] = await pool.query<ResultSetHeader>(
         `UPDATE APP_USER SET last_login_at = NOW(), failed_logins = 0, locked_until = NULL
          WHERE user_id = ? AND CAST(password_hash AS BINARY) = CAST(? AS BINARY)
+           AND disabled_at IS NULL AND session_version = ?
            AND (locked_until IS NULL OR locked_until <= NOW())`,
-        [user.userId, row.password_hash],
+        [user.userId, row.password_hash, row.session_version],
       );
       if (cleared.affectedRows === 0) throw new HttpError(401, "Wrong username or password");
       await audit(user.userId, "login_succeeded", "APP_USER", user.userId);
@@ -228,6 +234,7 @@ export function createAuthRouter(loginLimit = config.loginRateLimit) {
       await new Promise<void>((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
       req.session.user = user;
       req.session.pwTag = pwTag(row.password_hash);
+      req.session.accountVersion = row.session_version;
       // Make sure the session is really stored before telling the browser it's signed in.
       await new Promise<void>((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
       res.json({ user });

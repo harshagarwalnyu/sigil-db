@@ -4,10 +4,14 @@ create TABLE STUDENT (
     university_id   INT         NOT NULL,
     first_name      VARCHAR(25) NOT NULL,
     last_name       VARCHAR(25) NOT NULL,
-    email           VARCHAR(50) NOT NULL UNIQUE,
+    email           VARCHAR(50) NOT NULL,
     date_of_birth   DATE        NOT NULL,
-    netid           VARCHAR(25) UNIQUE,
-    student_number  CHAR(9) UNIQUE,
+    netid           VARCHAR(25),
+    student_number  CHAR(9),
+    archived_at     DATETIME NULL,
+    UNIQUE KEY student_university_email (university_id, email),
+    UNIQUE KEY student_university_netid (university_id, netid),
+    UNIQUE KEY student_university_number (university_id, student_number),
     PRIMARY KEY(student_id),
     FOREIGN KEY(university_id) REFERENCES UNIVERSITY(university_id)
 );

@@ -10,8 +10,10 @@ CREATE TABLE INSTRUCTOR (
     university_id INT NOT NULL,
     first_name VARCHAR(100),
     last_name VARCHAR(100),
-    email VARCHAR(255) UNIQUE,
+    email VARCHAR(255),
     department VARCHAR(255),
+    archived_at DATETIME NULL,
+    UNIQUE KEY instructor_university_email (university_id, email),
     FOREIGN KEY (university_id) REFERENCES UNIVERSITY(university_id)
 );
 

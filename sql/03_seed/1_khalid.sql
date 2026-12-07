@@ -12,7 +12,7 @@ INSERT INTO UNIVERSITY VALUES
 (9, 'Cornell University', 'key9'),
 (10, 'Carnegie Mellon University', 'key10');
 
-INSERT INTO INSTRUCTOR VALUES
+INSERT INTO INSTRUCTOR (instructor_id, university_id, first_name, last_name, email, department) VALUES
 (1, 1, 'Salim', 'Arfoui', 'salim.arfoui@nyu.edu', 'Computer Science'),
 (2, 2, 'Sarah', 'Johnson', 'sarah.johnson@stanford.edu', 'Mathematics'),
 (3, 3, 'Michael', 'Brown', 'michael.brown@harvard.edu', 'Economics'),

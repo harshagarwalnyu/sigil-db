@@ -33,7 +33,7 @@ SELECT c.course_code, c.title, c.term, c.credit_hours, g.letter_grade,
 FROM GRADE g
 JOIN COURSE c ON c.course_id = g.course_id
 JOIN APP_USER a ON a.student_id = g.student_id
-WHERE a.role = 'student' AND a.username = SUBSTRING_INDEX(USER(), '@', 1)
+WHERE a.role = 'student' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1)
   AND NOT EXISTS (SELECT 1 FROM GRADE n WHERE n.supersedes_grade_id = g.grade_id);
 
 -- Student: my proof links (who can see my grades, and until when).
@@ -42,14 +42,14 @@ SELECT p.proof_id, v.organization_name, p.status, p.created_at, p.expires_at, p.
 FROM DISCLOSURE_PROOF p
 JOIN VERIFIER v ON v.verifier_id = p.verifier_id
 JOIN APP_USER a ON a.student_id = p.student_id
-WHERE a.role = 'student' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+WHERE a.role = 'student' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
 
 -- Student: my contact phone numbers.
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW my_phones AS
 SELECT p.phone_number
 FROM STUDENT_PHONE p
 JOIN APP_USER a ON a.student_id = p.student_id
-WHERE a.role = 'student' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+WHERE a.role = 'student' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
 
 -- Instructor: the roster of the courses I teach, with each student's current grade.
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW my_roster AS
@@ -61,7 +61,7 @@ FROM ENROLLMENT e
 JOIN COURSE c ON c.course_id = e.course_id
 JOIN STUDENT s ON s.student_id = e.student_id
 JOIN APP_USER a ON a.instructor_id = c.instructor_id
-WHERE a.role = 'instructor' AND a.username = SUBSTRING_INDEX(USER(), '@', 1)
+WHERE a.role = 'instructor' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1)
   AND e.dropped_at IS NULL;
 
 -- Instructor: the correction requests I sent.
@@ -73,7 +73,7 @@ JOIN GRADE g ON g.grade_id = r.grade_id
 JOIN COURSE c ON c.course_id = g.course_id
 JOIN STUDENT s ON s.student_id = g.student_id
 JOIN APP_USER a ON a.instructor_id = r.instructor_id
-WHERE a.role = 'instructor' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+WHERE a.role = 'instructor' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
 
 -- Registrar: every grade version at my university (the full ledger, without salts).
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW university_ledger AS
@@ -83,7 +83,7 @@ FROM GRADE g
 JOIN STUDENT s ON s.student_id = g.student_id
 JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
 JOIN APP_USER a ON a.university_id = c.university_id
-WHERE a.role = 'registrar' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+WHERE a.role = 'registrar' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
 
 -- Registrar: correction requests waiting for a decision at my university.
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW university_pending_corrections AS
@@ -94,7 +94,7 @@ JOIN GRADE g ON g.grade_id = r.grade_id
 JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
 JOIN STUDENT s ON s.student_id = g.student_id
 JOIN APP_USER a ON a.university_id = c.university_id
-WHERE r.status = 'pending' AND a.role = 'registrar' AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
+WHERE r.status = 'pending' AND a.role = 'registrar' AND a.disabled_at IS NULL AND a.username = SUBSTRING_INDEX(USER(), '@', 1);
 
 -- Verifier (employer) and everyone: the public, signed checkpoints. No student data.
 CREATE OR REPLACE SQL SECURITY DEFINER VIEW public_checkpoints AS
@@ -134,6 +134,11 @@ GRANT EXECUTE ON PROCEDURE sigil.create_student_profile TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.create_instructor_profile TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.reset_account_password TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.unlock_account TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.set_account_active TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.update_student_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.update_instructor_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.archive_student_profile TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.archive_instructor_profile TO role_app;
 GRANT EXECUTE ON FUNCTION sigil.is_proof_valid TO role_app;
 GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
 GRANT INSERT (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) ON sigil.GRADE TO role_app;
