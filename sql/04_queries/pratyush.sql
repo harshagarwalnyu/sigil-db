@@ -36,7 +36,7 @@ ORDER BY s.last_name,s.first_name,s.student_id;
 -- Autosave, edit, and remove an unsubmitted draft; never modify a final Grade.
 START TRANSACTION;
 SET @open_course=(SELECT course_id FROM COURSE WHERE course_id=@course_id AND instructor_id=@instructor_id
-  AND archived_at IS NULL AND (submission_deadline IS NULL OR NOW()<=submission_deadline) FOR UPDATE);
+  AND archived_at IS NULL AND (submission_deadline IS NULL OR UTC_TIMESTAMP()<=submission_deadline) FOR UPDATE);
 INSERT INTO GRADE_DRAFT (student_id,course_id,letter_grade,saved_at)
 SELECT e.student_id,e.course_id,'A-',NOW() FROM ENROLLMENT e
 WHERE e.student_id=1 AND e.course_id=@open_course AND e.dropped_at IS NULL

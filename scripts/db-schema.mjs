@@ -29,7 +29,7 @@ export function dbConfig() {
 export async function connect(cfg) {
   const ssl = process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined;
   try {
-    return await mysql.createConnection({ ...cfg, ssl });
+    return await openConnection({ ...cfg, ssl });
   } catch (err) {
     if (err.code !== "ER_BAD_DB_ERROR" || process.env.DATABASE_URL || process.env.JAWSDB_URL) throw err;
     // Local MySQL without the database yet: create it, then connect to it.
@@ -39,7 +39,18 @@ export async function connect(cfg) {
     } finally {
       await admin.end();
     }
-    return mysql.createConnection({ ...cfg, ssl });
+    return openConnection({ ...cfg, ssl });
+  }
+}
+
+async function openConnection(cfg) {
+  const db = await mysql.createConnection({ ...cfg, dateStrings: true, timezone: "Z" });
+  try {
+    await db.query("SET SESSION time_zone = '+00:00'");
+    return db;
+  } catch (error) {
+    await db.end();
+    throw error;
   }
 }
 
@@ -81,5 +92,5 @@ export function rosterView() {
   const view = schemaStatements("sql/05_security/grants.sql").map(sqlCode)
     .find((statement) => /^CREATE OR REPLACE SQL SECURITY DEFINER VIEW my_roster AS\b/i.test(statement));
   if (!view) throw new Error("Missing my_roster definition in grants.sql");
-  return view.replace(/^CREATE OR REPLACE/, "CREATE");
+  return view;
 }

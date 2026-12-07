@@ -23,7 +23,7 @@ def run(target, user, password, sql):
         cmd = [target.mysql, "--protocol=TCP", f"--host={target.host}", f"--port={target.port}"]
     return subprocess.run(
         cmd + ["--batch", "--raw", "--skip-column-names", f"--user={user}", "sigil"],
-        input=sql, text=True, capture_output=True, env=env,
+        input="SET SESSION time_zone = '+00:00';\n" + sql, text=True, capture_output=True, env=env,
     )
 
 
@@ -138,7 +138,7 @@ def main() -> None:
     denied("sigil_app", "SELECT merkle_root_of(1);")
     denied("sigil_app", "CALL submit_original_grade(1, -1, 1, 1, 'A');")
     invalid_batch = run(args, "sigil_app", pw["sigil_app"], "CALL submit_course_grades(1, -1, JSON_ARRAY());")
-    if invalid_batch.returncode and invalid_batch.stderr.startswith("ERROR 1644"):
+    if invalid_batch.returncode and invalid_batch.stderr.startswith("ERROR 51004"):
         print("ok   constraint  sigil_app: submit_course_grades rejects an invalid course")
     else:
         failures.append("sigil_app: submit_course_grades should run and reject an invalid course")
@@ -147,13 +147,8 @@ def main() -> None:
             "INSERT INTO sessions VALUES ('chk', 1, '{}') ON DUPLICATE KEY UPDATE expires = VALUES(expires); "
             "UPDATE sessions SET expires = 2 WHERE session_id = 'chk'; DELETE FROM sessions WHERE session_id = 'chk';",
             label="sigil_app: session store create/insert/update/delete")
-    allowed("sigil_app", "INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) "
-            "SELECT grade_id, student_id, course_id, letter_grade, salt, leaf_hash FROM GRADE WHERE FALSE;",
-            label="sigil_app: INSERT a new grade (the six API columns)")
-    allowed("sigil_app", "INSERT INTO GRADE_DRAFT (student_id, course_id, letter_grade, saved_at) "
-            "SELECT student_id, course_id, 'A', NOW() FROM ENROLLMENT WHERE FALSE "
-            "ON DUPLICATE KEY UPDATE letter_grade = VALUES(letter_grade), saved_at = NOW(); "
-            "DELETE FROM GRADE_DRAFT WHERE student_id = -1;", label="sigil_app: save and clear drafts")
+    denied("sigil_app", "START TRANSACTION; INSERT INTO GRADE (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) "
+           "VALUES (2147483600, 1, 11, 'A', 's', SHA2('2147483600|1|11|A|s',256)); ROLLBACK;")
     allowed("sigil_app", "INSERT INTO STUDENT_PHONE (student_id, phone_number) SELECT student_id, phone_number FROM STUDENT_PHONE WHERE FALSE; "
             "DELETE FROM STUDENT_PHONE WHERE student_id = -1;", label="sigil_app: add and delete phone numbers")
     denied("sigil_app", "UPDATE STUDENT_PHONE SET phone_number = '0000000' WHERE student_id = -1;")
@@ -163,40 +158,63 @@ def main() -> None:
     allowed("sigil_app", "UPDATE APP_USER SET failed_logins = failed_logins, locked_until = NULL, last_login_at = NOW() WHERE user_id = -1;",
             label="sigil_app: update login counters")
     course_columns = "instructor_id, course_code, title, credit_hours, term, section, submission_deadline"
-    allowed("sigil_app", f"INSERT INTO COURSE ({course_columns}) SELECT {course_columns} FROM COURSE WHERE FALSE;",
-            label="sigil_app: create a course")
-    course_updates = course_columns.split(", ") + ["archived_at"]
-    allowed("sigil_app", "UPDATE COURSE SET " + ", ".join(f"{column}={column}" for column in course_updates)
-            + " WHERE course_id = -1;", label="sigil_app: edit and archive a course")
     enrollment_columns = "student_id, course_id, enrolled_at"
-    allowed("sigil_app", f"INSERT INTO ENROLLMENT ({enrollment_columns}) "
-            f"SELECT {enrollment_columns} FROM ENROLLMENT WHERE FALSE;", label="sigil_app: enroll a student")
-    allowed("sigil_app", "UPDATE ENROLLMENT SET dropped_at=NOW() WHERE student_id=-1 AND course_id=-1; "
-            "UPDATE ENROLLMENT SET dropped_at=NULL, enrolled_at=NOW() WHERE student_id=-1 AND course_id=-1;",
-            label="sigil_app: drop and re-enroll a student")
-    allowed("sigil_app", "START TRANSACTION; "
-            f"INSERT INTO COURSE ({course_columns}) VALUES (1, UUID(), 'Security check', 1, 'Fall 2099', '001', NULL); "
-            "SET @course = LAST_INSERT_ID(); "
-            "SELECT c.course_id FROM COURSE c JOIN INSTRUCTOR i ON i.instructor_id=c.instructor_id "
-            "WHERE c.course_id=@course AND i.university_id=1 FOR UPDATE OF c; "
-            f"INSERT INTO ENROLLMENT ({enrollment_columns}) VALUES (1, @course, NOW()); "
-            "UPDATE ENROLLMENT SET dropped_at=NOW() WHERE student_id=1 AND course_id=@course; "
-            "UPDATE ENROLLMENT SET dropped_at=NULL, enrolled_at=NOW() WHERE student_id=1 AND course_id=@course; "
-            "ROLLBACK;", label="sigil_app: create, lock, enroll, drop and re-enroll with database guards")
-    denied("sigil_app", f"INSERT INTO COURSE (course_id, {course_columns}) "
-           f"SELECT course_id, {course_columns} FROM COURSE WHERE FALSE;")
-    denied("sigil_app", f"INSERT INTO COURSE (archived_at, {course_columns}) "
-           f"SELECT archived_at, {course_columns} FROM COURSE WHERE FALSE;")
-    denied("sigil_app", f"INSERT INTO ENROLLMENT ({enrollment_columns}, dropped_at) "
-           f"SELECT {enrollment_columns}, dropped_at FROM ENROLLMENT WHERE FALSE;")
-    denied("sigil_app", "UPDATE COURSE SET course_id=course_id WHERE course_id=-1;")
-    for column in ("student_id", "course_id"):
-        denied("sigil_app", f"UPDATE ENROLLMENT SET {column}={column} WHERE course_id=-1;")
-    for table in ("COURSE", "ENROLLMENT"):
-        denied("sigil_app", f"DELETE FROM {table} WHERE course_id=-1;")
-    # Use valid writes against real profiles and accounts. A rollback also keeps a
-    # failed privilege check from leaving behind a change.
-    registrar_id = root("SELECT user_id FROM APP_USER WHERE username = 'registrar1';")
+    registrar_id = int(root("SELECT user_id FROM APP_USER WHERE username = 'registrar1';"))
+    course_code = "CHECK-" + secrets.token_hex(6)
+    allowed("sigil_app", f"CALL registrar_create_course({registrar_id}, 1, '{course_code}', 'Security check', 1, "
+            "'Fall 2099', '001', NULL);", label="sigil_app: create course through the definer")
+    fixture = root(f"SELECT course_id FROM COURSE WHERE course_code='{course_code}';")
+    if not fixture:
+        raise SystemExit("Course routine fixture was not created")
+    course = int(fixture)
+    try:
+        denied("sigil_app", f"START TRANSACTION; INSERT INTO COURSE ({course_columns}) "
+               f"VALUES (1, UUID(), 'Direct write', 1, 'Fall 2099', '001', NULL); ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; UPDATE COURSE SET instructor_id=2 WHERE course_id={course}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; UPDATE COURSE SET archived_at=UTC_TIMESTAMP() WHERE course_id={course}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; INSERT INTO ENROLLMENT ({enrollment_columns}) "
+               f"VALUES (1, {course}, UTC_TIMESTAMP(6)); ROLLBACK;")
+        allowed("sigil_app", f"CALL registrar_edit_course({registrar_id}, {course}, NULL, NULL, 'Edited', "
+                "NULL, NULL, NULL, FALSE, NULL);", label="sigil_app: edit course through the definer")
+        enroll = f"CALL registrar_write_enrollment({registrar_id}, {course}, 1, FALSE, NULL, NULL);"
+        allowed("sigil_app", enroll, label="sigil_app: enroll through the definer")
+        denied("sigil_app", f"START TRANSACTION; UPDATE ENROLLMENT SET dropped_at=UTC_TIMESTAMP() "
+               f"WHERE student_id=1 AND course_id={course}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; DELETE FROM ENROLLMENT WHERE student_id=1 AND course_id={course}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; DELETE FROM COURSE WHERE course_id={course}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; INSERT INTO GRADE_DRAFT VALUES (1, {course}, 'A', UTC_TIMESTAMP()); ROLLBACK;")
+        draft = f"CALL save_course_drafts(1, {course}, JSON_ARRAY(JSON_OBJECT('student_id',1,'letter_grade',"
+        allowed("sigil_app", draft + "'A')));", label="sigil_app: save a draft through the definer")
+        denied("sigil_app", f"START TRANSACTION; UPDATE GRADE_DRAFT SET letter_grade='B' WHERE student_id=1 AND course_id={course}; ROLLBACK;")
+        denied("sigil_app", f"START TRANSACTION; DELETE FROM GRADE_DRAFT WHERE student_id=1 AND course_id={course}; ROLLBACK;")
+        allowed("sigil_app", draft + "NULL)));", label="sigil_app: clear a draft through the definer")
+        drop = (f"SET @confirmed=(SELECT enrolled_at FROM ENROLLMENT WHERE course_id={course} AND student_id=1); "
+                f"CALL registrar_write_enrollment({registrar_id}, {course}, 1, TRUE, @confirmed, 'Security check');")
+        allowed("sigil_app", drop + enroll + drop + f"CALL registrar_archive_course({registrar_id}, {course}, 'Security check');",
+                label="sigil_app: drop, re-enroll and archive through definers")
+        observed_audits = root(f"SELECT COUNT(*) FROM AUDIT_LOG WHERE actor_user_id={registrar_id} "
+                               f"AND entity IN ('COURSE','ENROLLMENT') AND entity_id={course};")
+        if observed_audits != "7":
+            failures.append(f"Expected 7 registrar course/enrollment audit records, got {observed_audits}")
+        for sql, errno in (
+            (f"CALL registrar_create_course({registrar_id}, 2, UUID(), 'Foreign', 1, 'Fall 2099', '001', NULL);", 51004),
+            (f"CALL registrar_edit_course({registrar_id}, {course}, 2, NULL, NULL, NULL, NULL, NULL, FALSE, NULL);", 51004),
+            (f"CALL registrar_archive_course({registrar_id}, 2, 'Foreign course');", 51004),
+            (f"CALL registrar_write_enrollment({registrar_id}, {course}, 2, FALSE, NULL, NULL);", 51004),
+            (f"CALL registrar_write_enrollment({registrar_id}, 2, 1, FALSE, NULL, NULL);", 51004),
+            (f"CALL registrar_archive_course(-1, {course}, 'Missing registrar');", 51003),
+            (f"CALL submit_selected_grades(1, {course}, JSON_ARRAY());", 51001),
+        ):
+            result = run(args, "sigil_app", pw["sigil_app"], sql)
+            if not result.returncode or not result.stderr.startswith(f"ERROR {errno} (45000)"):
+                failures.append(f"Expected SQLSTATE 45000 and error {errno} for {sql}, got {result.stderr.strip()!r}")
+            else:
+                print(f"ok   rejected {sql.split('(')[0]} ({errno})")
+        denied("registrar1", f"CALL registrar_archive_course({registrar_id}, {course}, 'Direct end-user call');")
+    finally:
+        root(f"DELETE FROM GRADE_DRAFT WHERE course_id={course}; DELETE FROM ENROLLMENT WHERE course_id={course}; "
+             f"DELETE FROM COURSE WHERE course_id={course};")
+
     local_student = root("SELECT user_id FROM APP_USER WHERE username = 'student1';")
     foreign_student = root("SELECT user_id FROM APP_USER WHERE username = 'student2';")
     foreign_profile = root(

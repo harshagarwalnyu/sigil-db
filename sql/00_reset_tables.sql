@@ -2,6 +2,7 @@
 -- can be rebuilt with the build.sql statements. WIPES ALL DATA. Not run by build.sql.
 -- Order is reverse dependency order (children first), so it works even with FK checks on.
 DROP EVENT IF EXISTS expire_proofs_hourly;
+DROP TABLE IF EXISTS SCHEMA_VERSION;
 DROP TABLE IF EXISTS AUDIT_LOG;
 DROP TABLE IF EXISTS NOTIFICATION;
 DROP TABLE IF EXISTS PROOF_VIEW;

@@ -2,7 +2,7 @@
 
 The registrar **Courses** page lists courses in the registrar’s university. It includes search, a term filter, an archive filter, course creation and editing, and a roster for each course. The roster shows active and dropped enrollments and whether a draft or final grade exists. Registrars can find students by name, email, or ID, enroll or re-enroll them, and drop them with a reason.
 
-Course and roster writes share the grade lock with saves, submission, correction, and publication. The API audits each change in its transaction. Dropping clears a draft within the same transaction. A prior enrollment, including a dropped row, prevents reassignment. After any final grade, course metadata is fixed and a changed deadline must be in the past. The form displays deadlines in UTC and MySQL compares them using its own clock.
+Course and roster writes share the grade lock with draft saves, submission, correction, and publication. The SQL routines audit each course or roster change in its transaction. Dropping clears a draft within the same transaction and requires the exact enrollment timestamp shown in the confirmation. A prior enrollment, including a dropped row, prevents reassignment. After any final grade, course metadata is fixed and a changed deadline must be in the past.
 
 Archiving requires a final grade for every active enrollment. It closes enrollment and original grading while keeping existing grades available for transcripts, proofs, publication, and correction. Instructor and student enrollment reads exclude dropped rows.
 
@@ -23,10 +23,11 @@ Archiving requires a final grade for every active enrollment. It closes enrollme
 ## Migration and deployment
 
 1. Heroku runs `npm run db:migrate` during the release phase using `DATABASE_URL`, `JAWSDB_URL`, or the local `DB_*` variables. On an empty database the release step exits successfully and the existing postdeploy setup loads the current schema.
-2. For an existing database, the migration checks for each column before adding it. It recreates the affected triggers, procedures, and `my_roster` from the same definitions used by fresh setup. Run the migration with the schema owner. On local installations using the optional SQL roles, apply `sql/05_security/grants.sql` as the database administrator after the upgrade to install the new column grants.
-3. If the release fails during DDL, correct the reported database error and rerun the release migration. If the database uses the optional SQL roles, reapply `grants.sql` after recovery to restore the configured routine and view permissions.
+2. Run the migration with the schema owner. It acquires the app’s grade lock and probes trigger, routine, and view creation and removal with scratch objects. On a managed server, the provider must permit trigger creation under its binary logging policy. On installations with `role_app`, the migration owner also needs to inspect and grant its privileges. The migration reinstalls the runtime EXECUTE grants from `grants.sql` and removes the legacy direct write grants. Compose runs the migration before starting the application against an existing volume.
+3. Schedule the upgrade during a maintenance window if SQL callers run independently of the app lock. MySQL commits each DDL statement. The migration stages procedures before cutover, replaces views with `CREATE OR REPLACE VIEW`, and swaps other objects one at a time. It attempts to restore the previous definition if replacement creation fails. If the process is interrupted between DROP and CREATE, rerun `npm run db:migrate` before reopening writes. The version row is written after the migration verifies the installed objects and applicable role grants.
+4. The application and setup use UTC sessions. Course deadlines use UTC DATETIME at second precision, with the deadline second inclusive. Enrollment revisions use UTC DATETIME at microsecond precision. The migration interprets legacy course and enrollment times in the previous MySQL server default zone, or in the zone supplied by the optional `SIGIL_LEGACY_TIME_ZONE` override. It rejects ambiguous legacy times or unsupported conversions for operator resolution. The SQL deadline checks use a post-lock `SYSDATE()` clock and are intended for row-based binary logging.
 
-For local verification, pass a directory containing the previous `build.sql` and its `sql/` tree to `npm run db:check-migration -- .migtest`. The check uses two temporary schemas on the configured local server. It loads the previous schema with its seed data, migrates it twice, checks that existing row counts are preserved, and compares columns, keys, trigger and routine names and definitions, and the two course-related views against fresh setup. It also runs the migration on an empty database and after fresh setup. The verification fixture came from the checked-out SQL copied before edits, without using Git.
+For local verification, run `npm run db:check-migration -- .migtest-main`. The check uses two temporary schemas on the configured local server. It verifies the capability preflight against a restricted account, interrupts the upgrade after dropping the existing submission procedure, and verifies that retry restores both the procedure and its role grant. It also checks that the migration preserves rows, converts legacy deadlines once, and produces the same schema as a fresh setup.
 
 ## Verification and scope
 
@@ -35,3 +36,20 @@ For local verification, pass a directory containing the previous `build.sql` and
 - The SQL grant checks and the two-run migration comparison passed.
 - Student and instructor profile editing and archiving are out of scope. The current profile schema treats existing profiles as active. The course and roster flows check that each selected profile belongs to the registrar’s university.
 - Verification used local MySQL. The Heroku release was not run against the live database.
+
+## Review fixes
+
+| Finding | Result |
+| --- | --- |
+| High — Failed release can remove live grading objects | Fixed. Added capability probes, staged and verified procedure definitions, adjacent swaps with restoration on creation error, atomic roster view replacement, and a version marker after verification. |
+| High — Upgrades can lose grants and Compose can start on an outdated schema | Fixed. Retry reinstalls grants from the manifest, verifies the runtime role, and removes direct writes on the migrated tables. Compose migrates before starting the app. |
+| High — Direct course and enrollment writes bypass tenant and ledger rules | Fixed. Registrar writes and audit entries use scoped definer transactions. The SQL role checks exercise real-row write denials, allowed routine calls, and cross-university rejection. |
+| Medium — Direct original-grade and draft writes can bypass enrollment or archive checks | Fixed. The original-grade trigger rejects dropped and archived targets, and the runtime role writes grades and drafts through checked routines. Historical imports of sealed grades and subsequent corrections remain supported. |
+| Medium — Direct writes can reverse the row lock order | Fixed. The checked course, enrollment, draft, and original-grade writers acquire the course lock first. Deadlock or lock timeout returns a retryable HTTP 503. |
+| Medium — Instructor roster ownership can change between reads | Fixed. Course and roster data come from one instructor-scoped SQL statement. |
+| Medium — Local DATETIME handling changes deadlines | Fixed. UTC storage, UTC setup and runtime sessions, legacy conversion, and the post-lock database clock cover explicit offsets, future dates, and lock waits. |
+| Medium — A stale drop confirmation can remove a later enrollment | Fixed. The routine compares the confirmed microsecond timestamp under lock and the UI reloads the roster on conflict. The confirmation receives keyboard focus and explains draft cleanup. |
+| Fixture note — The invalid-hash test could select a dropped enrollment | Fixed. The fixture now selects active enrollments only. |
+| Inventory note — Privileged SQL could rewrite an existing non-null drop timestamp | The runtime role’s direct enrollment UPDATE grant was removed. Schema-owner timestamp updates remain available for legacy UTC conversion. |
+
+Verification on MySQL 8.4 at port 3405 passed typecheck, production build, a schema reset and **87 tests**, the SQL security check, and the migration check against `.migtest-main`.

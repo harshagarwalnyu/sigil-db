@@ -18,5 +18,5 @@ COPY sql ./sql
 COPY scripts/db-setup.mjs scripts/db-schema.mjs scripts/db-migrate.mjs ./scripts/
 USER node
 EXPOSE 3000
-# Load the schema and seed data the first time, then start the server.
-CMD ["sh", "-c", "node scripts/db-setup.mjs --if-empty && node server/dist/index.js"]
+# Load a fresh database or upgrade an existing volume before starting the server.
+CMD ["sh", "-c", "node scripts/db-setup.mjs --if-empty && node scripts/db-migrate.mjs && exec node server/dist/index.js"]

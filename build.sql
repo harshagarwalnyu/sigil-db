@@ -5,6 +5,7 @@
 DROP DATABASE IF EXISTS sigil;
 CREATE DATABASE sigil;
 USE sigil;
+SET SESSION time_zone = '+00:00';
 
 -- 1. Tables (order matters: referenced tables first)
 SOURCE sql/01_create/1_khalid.sql;
@@ -20,6 +21,7 @@ SOURCE sql/02_advanced/harsh.sql;
 SOURCE sql/02_advanced/ui_workflows.sql;
 SOURCE sql/02_advanced/platform.sql;
 SOURCE sql/02_advanced/accounts.sql;
+SOURCE sql/02_advanced/registrar_courses.sql;
 
 -- 3. Seed data
 SOURCE sql/03_seed/1_khalid.sql;

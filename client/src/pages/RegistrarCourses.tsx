@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorBanner, PageState } from "../components/PageState";
@@ -162,29 +162,44 @@ function CourseForm({ course, onChange, onCancel }: {
   );
 }
 
-function ReasonForm({ heading, actionLabel, path, message, onChange, onCancel }: {
+function ReasonForm({ heading, actionLabel, path, message, enrolledAt, clearsDraft, onConflict, onChange, onCancel }: {
   heading: string;
   actionLabel: string;
   path: string;
   message: string;
+  enrolledAt?: string;
+  clearsDraft?: boolean;
+  onConflict?: (error: ApiError) => void;
   onChange: (message: string) => void;
   onCancel: () => void;
 }) {
   const action = useAction();
+  const reasonInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { reasonInput.current?.focus(); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const reason = new FormData(event.currentTarget).get("reason");
-    const saved = await action.run(() => api(path, { method: "POST", body: { reason } }), message);
+    const saved = await action.run(async () => {
+      try {
+        await api(path, { method: "POST", body: { reason, enrolledAt } });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) onConflict?.(error);
+        throw error;
+      }
+    }, message);
     if (saved) onChange(message);
   }
 
   return (
     <form className="card stack" onSubmit={submit}>
       <h2>{heading}</h2>
+      {enrolledAt && <p>{clearsDraft
+        ? "Dropping this enrollment will clear its saved draft grade."
+        : "Dropping this enrollment clears any saved draft grade."}</p>}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
       <fieldset className="stack" disabled={action.busy}>
-        <label>Reason<textarea name="reason" required maxLength={500} /></label>
+        <label>Reason<textarea ref={reasonInput} name="reason" required maxLength={500} /></label>
         <div className="form-actions">
           <button type="submit">{action.busy ? "Saving…" : actionLabel}</button>
           <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
@@ -202,6 +217,8 @@ export function RegistrarCourses() {
   const [edit, setEdit] = useState<Course | null>(null);
   const [archive, setArchive] = useState<Course | null>(null);
   const [message, setMessage] = useState("");
+  const archiveButton = useRef<HTMLButtonElement>(null);
+  const catalogHeading = useRef<HTMLDivElement>(null);
   const params = new URLSearchParams({ q: search.trim(), includeArchived: String(includeArchived) });
   const cursor = cursors.at(-1);
   if (term) params.set("term", term);
@@ -209,6 +226,7 @@ export function RegistrarCourses() {
   const { data, apiError, loading, refreshing, reload } = useApi<Catalog>(`${coursesPath}?${params}`);
 
   function saved(text: string) {
+    if (archive) catalogHeading.current?.focus();
     setMessage(text);
     setEdit(null);
     setArchive(null);
@@ -217,7 +235,9 @@ export function RegistrarCourses() {
 
   return (
     <section className="stack">
-      <PageHeader title="Courses" subtitle="Manage courses at your university." />
+      <div ref={catalogHeading} tabIndex={-1}>
+        <PageHeader title="Courses" subtitle="Manage courses at your university." />
+      </div>
       <details className="card">
         <summary>Create course</summary>
         <CourseForm onChange={(text) => { setCursors([]); saved(text); }} />
@@ -232,7 +252,10 @@ export function RegistrarCourses() {
       {archive && (
         <ReasonForm key={archive.course_id} heading={`Archive ${archive.course_code}`} actionLabel="Archive course"
           path={`${coursesPath}/${archive.course_id}/archive`} message={`Archived ${archive.course_code}.`}
-          onChange={saved} onCancel={() => setArchive(null)} />
+          onChange={saved} onCancel={() => {
+            setArchive(null);
+            requestAnimationFrame(() => (archiveButton.current ?? catalogHeading.current)?.focus());
+          }} />
       )}
       <div className="toolbar">
         <label>
@@ -273,7 +296,10 @@ export function RegistrarCourses() {
                         aria-label={`Edit ${course.course_code}`} onClick={() => setEdit(course)}>Edit</button>
                       {!course.archived_at && (
                         <button type="button" className="btn-secondary" disabled={refreshing || Boolean(edit || archive)}
-                          aria-label={`Archive ${course.course_code}`} onClick={() => setArchive(course)}>Archive</button>
+                          aria-label={`Archive ${course.course_code}`} onClick={(event) => {
+                            archiveButton.current = event.currentTarget;
+                            setArchive(course);
+                          }}>Archive</button>
                       )}
                     </td>
                   </tr>
@@ -329,13 +355,22 @@ export function RegistrarCourseRoster() {
   const path = `${coursesPath}/${courseId}/enrollments`;
   const [drop, setDrop] = useState<Enrollment | null>(null);
   const [message, setMessage] = useState("");
+  const [dropError, setDropError] = useState<ApiError | null>(null);
+  const dropButton = useRef<HTMLButtonElement>(null);
+  const rosterHeading = useRef<HTMLDivElement>(null);
   const action = useAction();
   const { data, apiError, loading, refreshing, reload } = useApi<{ course: Course; enrollments: Enrollment[] }>(path);
 
   function saved(text: string) {
+    if (drop) rosterHeading.current?.focus();
     setDrop(null);
     setMessage(text);
     reload();
+  }
+
+  function cancelDrop() {
+    setDrop(null);
+    requestAnimationFrame(() => (dropButton.current ?? rosterHeading.current)?.focus());
   }
 
   async function reenroll(row: Enrollment) {
@@ -347,10 +382,13 @@ export function RegistrarCourseRoster() {
   return (
     <section className="stack">
       <Link to={coursesPath}>Back to courses</Link>
-      <PageHeader title={data ? `Roster for ${data.course.course_code}` : "Course roster"}
-        subtitle={data && `${data.course.title} · ${data.course.term} · Section ${data.course.section}`} />
+      <div ref={rosterHeading} tabIndex={-1}>
+        <PageHeader title={data ? `Roster for ${data.course.course_code}` : "Course roster"}
+          subtitle={data && `${data.course.title} · ${data.course.term} · Section ${data.course.section}`} />
+      </div>
       {message && <StatusBanner kind="success" onDismiss={() => setMessage("")}>{message}</StatusBanner>}
       {action.error && <ErrorBanner error={action.error} onDismiss={action.clear} />}
+      {dropError && <ErrorBanner error={dropError} onDismiss={() => setDropError(null)} />}
       <PageState loading={loading} error={apiError} data={data} onRetry={reload}>
         {({ course, enrollments }) => (
           <>
@@ -360,7 +398,13 @@ export function RegistrarCourseRoster() {
             {drop && (
               <ReasonForm key={drop.student_id} heading={`Drop ${drop.first_name} ${drop.last_name}`} actionLabel="Drop student"
                 path={`${path}/${drop.student_id}/drop`} message={`Dropped ${drop.first_name} ${drop.last_name}.`}
-                onChange={saved} onCancel={() => setDrop(null)} />
+                enrolledAt={drop.enrolled_at} clearsDraft={!!drop.has_draft} onChange={saved} onCancel={cancelDrop}
+                onConflict={(error) => {
+                  rosterHeading.current?.focus();
+                  setDropError(error);
+                  setDrop(null);
+                  reload();
+                }} />
             )}
             {!enrollments.length ? <p className="muted">No students have enrolled in this course.</p> : (
               <DataTable caption="Course roster" columns={["Student", "NetID", "Status", "Enrolled", "Grade", "Actions"]}>
@@ -374,7 +418,11 @@ export function RegistrarCourseRoster() {
                     <td className="table-actions">
                       {Boolean(course.open && !row.dropped_at && !row.has_final) && (
                         <button type="button" className="btn-secondary" disabled={refreshing || action.busy || drop !== null}
-                          aria-label={`Drop ${row.first_name} ${row.last_name}`} onClick={() => setDrop(row)}>Drop</button>
+                          aria-label={`Drop ${row.first_name} ${row.last_name}`} onClick={(event) => {
+                            dropButton.current = event.currentTarget;
+                            setDropError(null);
+                            setDrop(row);
+                          }}>Drop</button>
                       )}
                       {Boolean(course.open && row.dropped_at && !row.has_final) && (
                         <button type="button" className="btn-secondary" disabled={refreshing || action.busy || drop !== null}

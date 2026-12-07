@@ -41,8 +41,8 @@ CALL workflow_reject('CALL submit_original_grade(1,700003,1,11,''A'')');
 INSERT INTO STUDENT (student_id,university_id,first_name,last_name,email,date_of_birth)
 VALUES (800101,1,'Batch','Student','batch@example.edu','2004-01-01');
 INSERT INTO COURSE (course_id,instructor_id,course_code,title,credit_hours,term,submission_deadline)
-VALUES (800101,1,'BATCH101','Batch Test',3,'TEST-2026',NOW()+INTERVAL 1 DAY);
-INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at) VALUES (1,800101,NOW()),(800101,800101,NOW());
+VALUES (800101,1,'BATCH101','Batch Test',3,'TEST-2026',UTC_TIMESTAMP()+INTERVAL 1 DAY);
+INSERT INTO ENROLLMENT (student_id,course_id,enrolled_at) VALUES (1,800101,UTC_TIMESTAMP(6)),(800101,800101,UTC_TIMESTAMP(6));
 CALL workflow_reject('CALL submit_course_grades(1,800101,''[{"grade_id":700101,"student_id":1,"letter_grade":"A"},{"grade_id":700102,"student_id":800101,"letter_grade":"Q"}]'')');
 CALL workflow_reject('CALL submit_course_grades(1,800101,''[{"grade_id":700101,"student_id":1,"letter_grade":"A"},{"grade_id":700101,"student_id":800101,"letter_grade":"B"}]'')');
 SELECT COUNT(*) INTO @partial FROM GRADE WHERE course_id=800101;

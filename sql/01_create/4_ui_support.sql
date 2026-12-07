@@ -2,7 +2,7 @@
 CREATE TABLE ENROLLMENT (
     student_id INT NOT NULL,
     course_id INT NOT NULL,
-    enrolled_at DATETIME NOT NULL,
+    enrolled_at DATETIME(6) NOT NULL,
     dropped_at DATETIME NULL,
     PRIMARY KEY (student_id, course_id),
     FOREIGN KEY (student_id) REFERENCES STUDENT(student_id),

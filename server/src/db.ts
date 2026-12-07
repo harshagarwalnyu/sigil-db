@@ -1,4 +1,4 @@
-import mysql, { type PoolConnection } from "mysql2/promise";
+import mysql, { type PoolConnection, type RowDataPacket } from "mysql2/promise";
 import { config } from "./config.js";
 import { HttpError } from "./http.js";
 
@@ -12,6 +12,32 @@ export const pool = mysql.createPool({
   dateStrings: true,
   timezone: "Z",
 });
+pool.pool.on("connection", (connection) => {
+  connection.query("SET SESSION time_zone = '+00:00'", (error) => {
+    if (error) connection.destroy();
+  });
+});
+
+export async function callWorkflow(
+  db: PoolConnection, sql: string, params: unknown[],
+): Promise<RowDataPacket[][]> {
+  try {
+    const [result] = await db.query(sql, params);
+    return result as RowDataPacket[][];
+  } catch (error) {
+    const { code, errno, sqlState, sqlMessage } = error as {
+      code?: string; errno?: number; sqlState?: string; sqlMessage?: string;
+    };
+    if (code === "ER_LOCK_DEADLOCK" || code === "ER_LOCK_WAIT_TIMEOUT")
+      throw new HttpError(503, "Someone else is saving the same records. Try again in a moment.");
+    if (code === "ER_DUP_ENTRY") throw new HttpError(409, "This course, enrollment, or grade is already in use.");
+    if (errno === 51003) throw new HttpError(403, "Your account has no university.");
+    if (errno === 51004) throw new HttpError(404, sqlMessage ?? "Record not found.");
+    if (errno === 51001) throw new HttpError(400, sqlMessage ?? "Invalid grading operation.");
+    if (sqlState === "45000") throw new HttpError(409, sqlMessage ?? "The course or enrollment is closed.");
+    throw Object.assign(new Error("Course or grading write failed"), { code });
+  }
+}
 
 // Every query goes through placeholders (?), never string concatenation,
 // so user input can't change the SQL (prevents SQL injection).

@@ -13,6 +13,7 @@ import { createPrivateKey, createPublicKey, hkdfSync, sign } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect, dbConfig, rosterView, schemaStatements, sqlCode } from "./db-schema.mjs";
+import { migrateDatabase } from "./db-migrate.mjs";
 
 const args = new Set(process.argv.slice(2));
 // Written to APP_USER's table comment only after every statement has succeeded.
@@ -130,6 +131,7 @@ export async function setupDatabase(cfg = dbConfig()) {
       "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, " +
         "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB",
     );
+    await migrateDatabase(cfg, { fresh: true });
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
     await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);
     console.log("Done. Demo logins: student1 / student1-demo (see README).");

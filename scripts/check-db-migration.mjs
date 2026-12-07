@@ -52,6 +52,9 @@ async function check(previousRoot) {
   const old = { ...cfg, database: `sigil_migration_old_${suffix}` };
   const fresh = { ...cfg, database: `sigil_migration_fresh_${suffix}` };
   const oldDb = await connect(old);
+  const restricted = `sigil_migration_${suffix}`;
+  const password = randomBytes(20).toString("hex");
+  let createdRole = false;
   try {
     for (const statement of previous) await oldDb.query(statement);
     const before = await data(oldDb);
@@ -61,7 +64,52 @@ async function check(previousRoot) {
          OR (TABLE_NAME = 'ENROLLMENT' AND COLUMN_NAME = 'dropped_at'))`,
     );
     assert.equal(count, 0, "The fixture must use the schema before the migration");
+    const [[{ zone }]] = await oldDb.query("SELECT @@global.time_zone AS zone");
+    await oldDb.query("SET SESSION time_zone=?", [process.env.SIGIL_LEGACY_TIME_ZONE ?? zone]);
+    const [[{ deadlineEpoch }]] = await oldDb.query("SELECT UNIX_TIMESTAMP(submission_deadline) AS deadlineEpoch FROM COURSE WHERE course_id=1");
+    await oldDb.query("SET SESSION time_zone='+00:00'");
+    const beforeSchema = await snapshot(oldDb);
+    await oldDb.query("CREATE USER ?@'%' IDENTIFIED BY ?", [restricted, password]);
+    await oldDb.query("GRANT SELECT, CREATE, DROP ON ??.* TO ?@'%'", [old.database, restricted]);
+    await assert.rejects(
+      migrateDatabase({ ...old, user: restricted, password }),
+      /capability preflight failed before live DDL/,
+    );
+    assert.deepEqual(await snapshot(oldDb), beforeSchema, "Failed preflight must leave live objects unchanged");
+    const [[{ probes }]] = await oldDb.query(
+      "SELECT COUNT(*) AS probes FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME LIKE 'sigil\\_probe\\_%'",
+    );
+    assert.equal(probes, 0, "A denied preflight must clean up its scratch table");
+
+    await oldDb.query("SHOW GRANTS FOR role_app").catch(async (error) => {
+      if (error.code !== "ER_NONEXISTING_GRANT") throw error;
+      await oldDb.query("CREATE ROLE role_app");
+      createdRole = true;
+    });
+    await oldDb.query("GRANT EXECUTE ON PROCEDURE ??.submit_course_grades TO role_app", [old.database]);
+    await oldDb.query("GRANT UPDATE (instructor_id) ON ??.COURSE TO role_app", [old.database]);
+    await oldDb.query("GRANT INSERT (student_id, course_id, enrolled_at) ON ??.ENROLLMENT TO role_app", [old.database]);
+    await assert.rejects(migrateDatabase(old, { afterDrop(_db, { name }) {
+      if (name === "submit_course_grades") throw new Error("injected interruption after DROP PROCEDURE");
+    } }), /injected interruption/);
+    await assert.rejects(oldDb.query("SHOW CREATE PROCEDURE submit_course_grades"), { code: "ER_SP_DOES_NOT_EXIST" });
+    await assert.rejects(oldDb.query("SELECT version FROM SCHEMA_VERSION"), { code: "ER_NO_SUCH_TABLE" });
+    const submissionGrant = `GRANT EXECUTE ON PROCEDURE \`${old.database}\`.\`submit_course_grades\` TO \`role_app\`@\`%\``;
+    const [interruptedGrants] = await oldDb.query("SHOW GRANTS FOR role_app");
+    assert.ok(!interruptedGrants.some((row) => Object.values(row).includes(submissionGrant)), "DROP must remove the old grant");
     await migrateDatabase(old);
+    const [recoveredGrants] = await oldDb.query("SHOW GRANTS FOR role_app");
+    assert.ok(recoveredGrants.some((row) => Object.values(row).includes(submissionGrant)), "Retry must restore EXECUTE");
+    assert.ok(recoveredGrants.some((row) => Object.values(row)[0].includes(".`registrar_write_enrollment`")), "Retry must grant the new write routine");
+    for (const row of recoveredGrants) {
+      const grant = Object.values(row)[0];
+      if (grant.includes(`ON \`${old.database}\`.`)) assert.doesNotMatch(grant, /\b(?:UPDATE|INSERT|DELETE)\b/);
+    }
+    const [[{ version }]] = await oldDb.query("SELECT version FROM SCHEMA_VERSION");
+    assert.equal(version, "registrar-courses-v2");
+    const [[{ submission_deadline }]] = await oldDb.query("SELECT submission_deadline FROM COURSE WHERE course_id=1");
+    assert.equal(submission_deadline, new Date(Number(deadlineEpoch) * 1000).toISOString().slice(0, 19).replace("T", " "),
+      "The retry must convert legacy deadlines to UTC exactly once");
     const first = await snapshot(oldDb);
     await migrateDatabase(old);
     assert.deepEqual(await snapshot(oldDb), first, "The second migration must leave the schema unchanged");
@@ -76,9 +124,16 @@ async function check(previousRoot) {
     } finally {
       await freshDb.end();
     }
-    console.log("PASS: two migrations preserved existing rows and matched fresh setup");
+    console.log("PASS: failed preflight left live objects unchanged; interrupted swap recovered objects and grants; migration preserved rows and matched fresh setup");
   } finally {
     try {
+      await oldDb.query("DROP USER IF EXISTS ?@'%'", [restricted]);
+      if (createdRole) await oldDb.query("DROP ROLE role_app");
+      else {
+        for (const cfg of [old, fresh]) {
+          await oldDb.query("REVOKE IF EXISTS SELECT, LOCK TABLES ON ??.* FROM role_app", [cfg.database]);
+        }
+      }
       await oldDb.query("DROP DATABASE IF EXISTS ??", [fresh.database]);
       await oldDb.query("DROP DATABASE IF EXISTS ??", [old.database]);
     } finally {

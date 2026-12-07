@@ -117,14 +117,19 @@ REVOKE IF EXISTS role_dba, role_app, role_developer, role_student, role_instruct
 -- DBA: owns the schema (build.sql, migrations, these grants).
 GRANT ALL PRIVILEGES ON sigil.* TO role_dba WITH GRANT OPTION;
 
--- App server: only what the Express API needs. It reads everything, but it can only
--- INSERT grades, never UPDATE or DELETE them, and only the columns the API writes.
--- Corrections (supersedes_grade_id) go through review_correction, which checks the rules.
+-- App server: only what the Express API needs. Grade, draft, course and enrollment
+-- writes go through checked routines.
 -- No DDL (ALTER/DROP) on the ledger and no GRANT.
 GRANT SELECT ON sigil.* TO role_app;
--- EXECUTE only on the five routines the API calls, not schema-wide: test helpers and internal
+-- EXECUTE only on the routines the API calls, not schema-wide: test helpers and internal
 -- routines such as merkle_root_of stay out of reach of the web account.
 GRANT EXECUTE ON PROCEDURE sigil.submit_course_grades TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.submit_selected_grades TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.save_course_drafts TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.registrar_create_course TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.registrar_edit_course TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.registrar_archive_course TO role_app;
+GRANT EXECUTE ON PROCEDURE sigil.registrar_write_enrollment TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.review_correction TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.publish_checkpoint TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.expire_proofs TO role_app;
@@ -136,7 +141,6 @@ GRANT EXECUTE ON PROCEDURE sigil.reset_account_password TO role_app;
 GRANT EXECUTE ON PROCEDURE sigil.unlock_account TO role_app;
 GRANT EXECUTE ON FUNCTION sigil.is_proof_valid TO role_app;
 GRANT LOCK TABLES ON sigil.* TO role_app;                     -- needed for SELECT ... FOR UPDATE
-GRANT INSERT (grade_id, student_id, course_id, letter_grade, salt, leaf_hash) ON sigil.GRADE TO role_app;
 GRANT INSERT (proof_id, grade_id) ON sigil.DISCLOSED_GRADE TO role_app;
 GRANT INSERT (proof_id, student_id, verifier_id, status, created_at, expires_at, share_token)
   ON sigil.DISCLOSURE_PROOF TO role_app;
@@ -145,12 +149,6 @@ GRANT INSERT (grade_id, instructor_id, proposed_letter_grade, change_reason, evi
   ON sigil.CORRECTION_REQUEST TO role_app;
 GRANT INSERT (actor_user_id, action, entity, entity_id, detail) ON sigil.AUDIT_LOG TO role_app;  -- append only
 GRANT INSERT (proof_id, outcome) ON sigil.PROOF_VIEW TO role_app;                                -- append only
-GRANT INSERT, DELETE, UPDATE (letter_grade, saved_at) ON sigil.GRADE_DRAFT TO role_app;
-GRANT INSERT (instructor_id, course_code, title, credit_hours, term, section, submission_deadline),
-      UPDATE (instructor_id, course_code, title, credit_hours, term, section, submission_deadline, archived_at)
-  ON sigil.COURSE TO role_app;
-GRANT INSERT (student_id, course_id, enrolled_at), UPDATE (dropped_at, enrolled_at)
-  ON sigil.ENROLLMENT TO role_app;
 GRANT INSERT, DELETE ON sigil.STUDENT_PHONE TO role_app;      -- students add/delete their own numbers
 GRANT UPDATE (last_login_at, failed_logins, locked_until) ON sigil.APP_USER TO role_app;
 GRANT UPDATE (status) ON sigil.DISCLOSURE_PROOF TO role_app;  -- a trigger sets revoked_at
