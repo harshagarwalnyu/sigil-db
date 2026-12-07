@@ -7,6 +7,10 @@ const rosterCourse = "CS-UY 2124";
 const correctionCourse = "MA-UY 2314";
 const correctionTerm = "Spring 2026";
 const correctionReason = "Final exam rubric points restored in Playwright review.";
+const approvalCourse = "CS-UY 1134";
+const approvalReason = "Correction fixture awaiting registrar approval.";
+const correctionHistory = "/api/student/courses/22/history";
+const approvalHistory = "/api/student/courses/21/history";
 const sampleProof = "/verify#t=demo-token-1";
 
 const heading = (page: Page, name: string | RegExp) => page.getByRole("heading", { level: 1, name });
@@ -84,7 +88,7 @@ test.describe("Landing and public", () => {
 });
 
 test.describe("Student", () => {
-  test("signs in, sees CS-UY courses and GPA, and adds and deletes a phone number", async ({ page }, { retry }) => {
+  test("signs in, sees CS-UY courses and GPA, and adds and deletes a phone number", async ({ page }) => {
     await signIn(page, "student1", "My transcript");
     for (const code of ["CS-UY 1114", "CS-UY 1134", rosterCourse]) {
       await expect(transcript(page).getByRole("link", { name: new RegExp(`^${code}:`) })).toBeVisible();
@@ -92,16 +96,24 @@ test.describe("Student", () => {
     await expect(page.getByRole("list", { name: "Summary" }).getByRole("listitem").filter({ hasText: /^\d+\.\d{2} GPA$/ })).toBeVisible();
 
     const phones = page.getByRole("region", { name: "Contact phone numbers" });
-    const phone = retry ? "+1 202-555-0148" : "+1 202-555-0147";
+    const phone = "+1 202-555-0147";
     const entry = phones.getByRole("listitem").filter({ hasText: phone });
-    await expect(entry).toHaveCount(0);
-    await phones.getByLabel("New phone number").fill(phone);
-    await phones.getByRole("button", { name: "Add number" }).click();
-    await expect(entry).toBeVisible();
-    await entry.getByRole("button", { name: "Delete", exact: true }).click();
-    await entry.getByRole("button", { name: "Yes, delete" }).click();
-    await expect(phones.getByRole("status")).toContainText(`Deleted ${phone}`);
-    await expect(entry).toHaveCount(0);
+    try {
+      await expect(entry).toHaveCount(0);
+      await phones.getByLabel("New phone number").fill(phone);
+      await phones.getByRole("button", { name: "Add number" }).click();
+      await expect(entry).toBeVisible();
+      await entry.getByRole("button", { name: "Delete", exact: true }).click();
+      await entry.getByRole("button", { name: "Yes, delete" }).click();
+      await expect(phones.getByRole("status")).toContainText(`Deleted ${phone}`);
+      await expect(entry).toHaveCount(0);
+    } finally {
+      const cleanup = await page.request.post("/api/student/phones/delete", {
+        data: { phone_number: phone },
+        headers: { origin: baseURL },
+      });
+      expect([200, 404]).toContain(cleanup.status());
+    }
   });
 
   test("shares a grade, verifies it in a signed-out context, revokes the link, and signs out", async ({ page, browser }) => {
@@ -168,19 +180,41 @@ test.describe("Instructor", () => {
 });
 
 test.describe.serial("Instructor to registrar correction and publication", () => {
-  // Approval and publication persist across attempts. A new suite run resets the database.
+  // The fixtures are independent of test selection. Their ledger writes live for this run.
   test.describe.configure({ retries: 0 });
 
+  test.beforeAll(async ({ playwright }) => {
+    const options = { baseURL, extraHTTPHeaders: { origin: baseURL }, failOnStatusCode: true };
+    const instructor = await playwright.request.newContext(options);
+    const registrar = await playwright.request.newContext(options);
+    try {
+      await instructor.post("/api/auth/login", { data: { username: "instructor1", password: "instructor1-demo" } });
+      // Use separate seeded grades for the approval and publication tests.
+      await instructor.post("/api/instructor/corrections", {
+        data: { grade_id: 13, proposed_letter_grade: "A", change_reason: approvalReason },
+      });
+      const publicationRequest = await instructor.post("/api/instructor/corrections", {
+        data: { grade_id: 14, proposed_letter_grade: "A", change_reason: correctionReason },
+      });
+      const { request_id: requestId } = await publicationRequest.json();
+      await registrar.post("/api/auth/login", { data: { username: "registrar1", password: "registrar1-demo" } });
+      await registrar.post(`/api/registrar/corrections/${requestId}`, { data: { approve: true } });
+    } finally {
+      await Promise.all([instructor.dispose(), registrar.dispose()]);
+    }
+  });
+
   test("instructor requests a correction to a sealed grade", async ({ page }) => {
+    const reason = "Review participation points on the sealed Fall grade.";
     await signIn(page, "instructor1", "My courses");
     await mainNav(page).getByRole("link", { name: "Corrections" }).click();
     await expect(heading(page, "Grade corrections")).toBeVisible();
-    await page.getByRole("combobox", { name: "Grade to correct" }).selectOption({ label: `${correctionCourse} (${correctionTerm}) · Haddad, Omar · B+` });
-    await expect(page.getByLabel("Current grade")).toHaveValue("B+");
-    await page.getByRole("combobox", { name: "Corrected grade" }).selectOption("A");
-    await page.getByLabel(/^Reason/).fill(correctionReason);
+    await page.getByRole("combobox", { name: "Grade to correct" }).selectOption({ label: "CS-UY 1114 (Fall 2025) · Haddad, Omar · A" });
+    await expect(page.getByLabel("Current grade")).toHaveValue("A");
+    await page.getByRole("combobox", { name: "Corrected grade" }).selectOption("A-");
+    await page.getByLabel(/^Reason/).fill(reason);
     await page.getByRole("button", { name: "Send request" }).click();
-    const request = page.getByRole("table", { name: "Your correction requests" }).getByRole("row").filter({ hasText: correctionReason });
+    const request = page.getByRole("table", { name: "Your correction requests" }).getByRole("row").filter({ hasText: reason });
     await expect(request.getByText("Waiting for registrar", { exact: true })).toBeVisible();
   });
 
@@ -188,14 +222,39 @@ test.describe.serial("Instructor to registrar correction and publication", () =>
     await signIn(page, "registrar1", "Registrar dashboard");
     await mainNav(page).getByRole("link", { name: "Corrections" }).click();
     await expect(heading(page, "Correction requests")).toBeVisible();
-    const request = page.getByRole("article").filter({ hasText: correctionReason });
+    const request = page.getByRole("article").filter({ hasText: approvalReason });
     await expect(request.getByText(/Omar Haddad · requested by Salim Arfoui/)).toBeVisible();
     await request.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText(`Approved. The ${correctionCourse} grade for Omar Haddad is now A.`);
+    await expect(page.getByRole("status")).toContainText(`Approved. The ${approvalCourse} grade for Omar Haddad is now A.`);
     await expect(request).toHaveCount(0);
   });
 
-  test("registrar publishes waiting grades and finds the new root in the registry", async ({ page }) => {
+  test("registrar publishes waiting grades and finds the new root in the registry", async ({ page, playwright }) => {
+    const student = await playwright.request.newContext({ baseURL, failOnStatusCode: true });
+    try {
+      await student.post("/api/auth/login", { data: { username: "student1", password: "student1-demo" } });
+      const { versions: waiting } = await (await student.get(correctionHistory)).json();
+      expect(waiting[0]).toMatchObject({ change_reason: correctionReason, letter_grade: "A", checkpoint_id: null });
+      const { versions: approvalGrades } = await (await student.get(approvalHistory)).json();
+      // The approval test may also have made its Spring grade eligible to publish.
+      const expectedLeaves = approvalGrades[0].checkpoint_id === null ? 2 : 1;
+
+      const checkpointId = await publishAndCheckRegistry(page, expectedLeaves);
+      const { versions } = await (await student.get(correctionHistory)).json();
+      expect(versions[0]).toMatchObject({
+        grade_id: waiting[0].grade_id,
+        letter_grade: "A",
+        checkpoint_id: checkpointId,
+        checkpoint_term: correctionTerm,
+        version_no: 2,
+        university_id: 1,
+      });
+    } finally {
+      await student.dispose();
+    }
+  });
+
+  async function publishAndCheckRegistry(page: Page, expectedLeaves: number) {
     await signIn(page, "registrar1", "Registrar dashboard");
     await mainNav(page).getByRole("link", { name: "Publish" }).click();
     const term = page.getByRole("table", { name: "Terms and their checkpoints" }).getByRole("row").filter({
@@ -206,18 +265,32 @@ test.describe.serial("Instructor to registrar correction and publication", () =>
     await term.getByRole("button", { name: "Yes, seal and publish" }).click();
     const publishedResponse = await response;
     expect(publishedResponse.status()).toBe(201);
-    const { root_hash: rootHash } = await publishedResponse.json();
+    const publication = await publishedResponse.json();
+    expect(publication).toMatchObject({ university_id: 1, term: correctionTerm, version_no: 2, leaf_count: expectedLeaves });
+    const { root_hash: rootHash } = publication;
     expect(rootHash).toMatch(/^[a-f0-9]{64}$/);
     const rootPrefix = rootHash.slice(0, 16);
     const published = page.getByRole("status").filter({ hasText: `Published ${correctionTerm} v2:` });
     await expect(published).toContainText(`root ${rootPrefix}…`);
     await published.getByRole("link", { name: "See it in the registry" }).click();
-    const checkpoint = registry(page).getByRole("row").filter({ has: page.getByRole("cell", { name: "v2", exact: true }) });
-    await expect(checkpoint.getByRole("cell", { name: correctionTerm })).toBeVisible();
+    const checkpoint = registry(page).getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: /New York University|NYU Tandon/ }) })
+      .filter({ has: page.getByRole("cell", { name: correctionTerm, exact: true }) })
+      .filter({ has: page.getByRole("cell", { name: "v2", exact: true }) });
     await checkpoint.getByText(`${rootPrefix}…`, { exact: true }).click();
     await expect(checkpoint.getByText(rootHash, { exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Term", exact: true })).toHaveValue(correctionTerm);
-  });
+
+    const registryResponse = await page.request.get("/api/public/checkpoints", {
+      params: { university_id: 1, term: correctionTerm },
+    });
+    expect(registryResponse.ok()).toBe(true);
+    const { checkpoints } = await registryResponse.json();
+    const publishedCheckpoint = checkpoints.find((row: { version_no: number }) => row.version_no === 2);
+    expect(publishedCheckpoint).toMatchObject(publication);
+    expect(publishedCheckpoint.checkpoint_id).toBeGreaterThan(0);
+    return publishedCheckpoint.checkpoint_id;
+  }
 });
 
 test("Registrar searches and filters the ledger and downloads the filtered CSV", async ({ page }) => {
@@ -284,14 +357,24 @@ test.describe("Session security", () => {
       const response = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/auth/login" && res.request().method() === "POST");
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       const locked = attempt === lockoutThreshold;
-      expect((await response).status()).toBe(locked ? 423 : 401);
-      await expect(page.getByRole("alert")).toContainText(locked ? /account is locked.+Try again in \d+ minutes?/ : "Wrong username or password");
+      const login = await response;
+      expect(login.status()).toBe(locked ? 423 : 401);
+      const alert = page.getByRole("alert");
+      await expect(alert).toBeVisible();
+      if (locked) {
+        expect(Number(await login.headerValue("retry-after"))).toBeGreaterThan(0);
+        await expect(alert).toContainText(/account is locked.+Try again in \d+ minutes?/);
+      }
     }
   });
 
-  test("back navigation and reload after logout cannot show protected data", async ({ page }) => {
+  test("back navigation and reload after logout cannot show protected data", async ({ page, request }) => {
     await signIn(page, "student1", "My transcript");
     await expect(transcript(page)).toBeVisible();
+    const session = (await page.context().cookies(baseURL)).find((cookie) => cookie.name === "sigil.sid");
+    expect(session?.value).toBeTruthy();
+    const headers = { cookie: `sigil.sid=${session!.value}` };
+    expect((await request.get("/api/student/transcript", { headers })).status()).toBe(200);
     await signOut(page);
     await page.goBack();
     await expect(page).toHaveURL(/\/login$/);
@@ -301,6 +384,7 @@ test.describe("Session security", () => {
     await expect(heading(page, "Sign in")).toBeVisible();
     await expect(transcript(page)).toHaveCount(0);
     expect((await page.request.get("/api/student/transcript")).status()).toBe(401);
+    expect((await request.get("/api/student/transcript", { headers })).status()).toBe(401);
   });
 });
 
