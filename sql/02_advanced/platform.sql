@@ -40,18 +40,8 @@ BEGIN
     END IF;
 END$$
 
--- Sealing can only fill a free slot inside the checkpoint's declared size,
--- so nothing can be added to a checkpoint after it was published.
-CREATE TRIGGER grade_seal_bounds BEFORE UPDATE ON GRADE
-FOR EACH ROW FOLLOWS grade_before_update
-BEGIN
-    IF NEW.checkpoint_id IS NOT NULL AND OLD.checkpoint_id IS NULL AND (
-           NEW.leaf_index >= (SELECT leaf_count FROM MERKLE_CHECKPOINT WHERE checkpoint_id = NEW.checkpoint_id)
-        OR (SELECT COUNT(*) FROM GRADE WHERE checkpoint_id = NEW.checkpoint_id)
-           >= (SELECT leaf_count FROM MERKLE_CHECKPOINT WHERE checkpoint_id = NEW.checkpoint_id)) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='This checkpoint is full; publish a new version instead';
-    END IF;
-END$$
+-- grade_before_update enforces 0 <= leaf_index < leaf_count; the unique key
+-- on (checkpoint_id, leaf_index) prevents two grades from taking the same slot.
 
 -- Published checkpoints are permanent. The only allowed change is replacing a
 -- DEMO-ONLY placeholder signature with a real one (db:setup signs the seed data).

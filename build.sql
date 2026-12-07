@@ -14,6 +14,7 @@ SOURCE sql/01_create/4_ui_support.sql;
 SOURCE sql/01_create/5_views.sql;
 SOURCE sql/01_create/6_app_user.sql;
 SOURCE sql/01_create/7_platform.sql;
+SOURCE sql/01_create/7_indexes.sql;
 
 -- 2. Advanced commands (before data, so triggers/checks validate the seed rows)
 SOURCE sql/02_advanced/harsh.sql;

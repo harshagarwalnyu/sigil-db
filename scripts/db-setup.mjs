@@ -21,7 +21,7 @@ const args = new Set(process.argv.slice(2));
 // Bump the version when the schema changes, so an older database is not mistaken for current.
 const DONE_MARK = "sigil-setup-v2";
 
-function dbConfig() {
+export function dbConfig() {
   const url = process.env.DATABASE_URL ?? process.env.JAWSDB_URL;
   if (url) {
     const u = new URL(url);
@@ -76,7 +76,7 @@ export function splitStatements(sql) {
 // Same key derivation and signed message as server/src/signing.ts (keep in step).
 // Replaces the seed's DEMO-ONLY placeholders with real Ed25519 signatures.
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
-function universityKey(id, secret) {
+export function universityKey(id, secret) {
   const seed = Buffer.from(hkdfSync("sha256", secret, "sigil", `university-key:${id}`, 32));
   const privateKey = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519_PREFIX, seed]), format: "der", type: "pkcs8" });
   const spki = createPublicKey(privateKey).export({ format: "der", type: "spki" });
@@ -192,12 +192,6 @@ async function main() {
     // The landing page links to demo proof 1; keep it valid for 90 days from setup.
     await db.query(
       "UPDATE DISCLOSURE_PROOF SET expires_at = GREATEST(expires_at, NOW() + INTERVAL 90 DAY) WHERE proof_id = 1 AND status = 'active'",
-    );
-    // The reset dropped the login sessions; recreate the table now so an app that is
-    // already running can sign people in without a restart (same schema as express-mysql-session).
-    await db.query(
-      "CREATE TABLE IF NOT EXISTS sessions (session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL, " +
-        "expires INT UNSIGNED NOT NULL, data MEDIUMTEXT COLLATE utf8mb4_bin, PRIMARY KEY (session_id)) ENGINE=InnoDB",
     );
     // Mark success last, so --if-empty can tell a finished load from one that stopped part-way.
     await db.query(`ALTER TABLE APP_USER COMMENT = '${DONE_MARK}'`);

@@ -48,6 +48,14 @@ CREATE TABLE NOTIFICATION (
     INDEX idx_notification_unsent (sent_at)
 );
 
+-- Same columns and collation as the Express MySQL store's auto-created table.
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+    expires INT UNSIGNED NOT NULL,
+    data MEDIUMTEXT COLLATE utf8mb4_bin,
+    PRIMARY KEY (session_id)
+) ENGINE=InnoDB;
+
 -- Indexes from EXPLAIN (MySQL 8.4, seed data):
 -- registry filtered by term did a full index scan + filesort
 CREATE INDEX idx_checkpoint_term ON MERKLE_CHECKPOINT (term, university_id, version_no);

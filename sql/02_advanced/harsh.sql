@@ -245,6 +245,18 @@ BEGIN
     DECLARE v_checkpoint INT;
     DECLARE v_grade      INT;
     DECLARE v_leaf       INT DEFAULT 0;
+    DECLARE v_done       BOOLEAN DEFAULT FALSE;
+
+    -- Read the candidate set once, in the same order used to sign the root.
+    DECLARE pending_grades CURSOR FOR
+        SELECT g.grade_id
+        FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
+        WHERE g.checkpoint_id IS NULL
+          AND c.university_id = p_university_id
+          AND c.term = p_term
+        ORDER BY g.grade_id;
+
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = TRUE;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -275,15 +287,10 @@ BEGIN
         (p_university_id, p_term, v_version, p_root_hash, v_count, p_signature, NOW());
     SET v_checkpoint = LAST_INSERT_ID();
 
+    OPEN pending_grades;
     seal_loop: LOOP
-        SET v_grade = NULL;
-        SELECT MIN(g.grade_id) INTO v_grade
-        FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
-        WHERE g.checkpoint_id IS NULL
-          AND c.university_id = p_university_id
-          AND c.term = p_term;
-
-        IF v_grade IS NULL THEN
+        FETCH pending_grades INTO v_grade;
+        IF v_done THEN
             LEAVE seal_loop;
         END IF;
 
@@ -293,12 +300,19 @@ BEGIN
 
         SET v_leaf = v_leaf + 1;
     END LOOP;
+    CLOSE pending_grades;
 
     -- The root was computed by the app from the grades it saw. Recompute it here from
     -- exactly the grades just sealed, so a grade added in between can't leave a
     -- published root that nobody can verify. Same rule as the verifier: pair hashes
     -- left to right, parent = SHA-256(left || right), an odd last hash is paired with itself.
-    IF v_leaf <> v_count OR NOT (LOWER(merkle_root_of(v_checkpoint)) <=> LOWER(p_root_hash)) THEN
+    IF v_leaf <> v_count OR EXISTS (
+        SELECT 1
+        FROM GRADE g JOIN COURSE_CONTEXT c ON c.course_id = g.course_id
+        WHERE g.checkpoint_id IS NULL
+          AND c.university_id = p_university_id
+          AND c.term = p_term
+    ) OR NOT (LOWER(merkle_root_of(v_checkpoint)) <=> LOWER(p_root_hash)) THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'Root hash does not match the grades being sealed; recompute and try again';
     END IF;
